@@ -21,7 +21,7 @@
   "
     />
 
-    <meta name="theme-color" content="#F4F4F2" />
+    <meta name="theme-color" content="#FAFAF8" />
     <meta name="color-scheme" content="light" />
     <title>Kadu｜卡度記帳</title>
 
@@ -30,7 +30,7 @@
     <link rel="apple-touch-icon" href="./logo.png" />
 
     <!-- PWA Manifest 實體綁定 -->
-    <link rel="manifest" href="./manifest.json?v=1.1.30" />
+    <link rel="manifest" href="./manifest.json?v=1.1.31" />
 
     <!-- 外部樣式表 -->
     <link rel="stylesheet" href="./styles.css" />
@@ -70,8 +70,8 @@
             colors: {
               blue: {
                 50: "#F5EFEA", 100: "#EAE0D8", 200: "#D8C4B4", 300: "#BFA08C",
-                400: "#A6846E", 500: "#93755F", 600: "#80665A", 700: "#6F594E",
-                800: "#5A463C", 900: "#46362E", 950: "#332820",
+                400: "#B08E78", 500: "#9B7D6A", 600: "#8A7163", 700: "#7A6254",
+                800: "#665044", 900: "#46362E", 950: "#332820",
               },
               indigo: {
                 50: "#F7F3EE", 100: "#EFE7E1", 200: "#E0D2C4", 300: "#CBB39E",
@@ -79,7 +79,7 @@
                 800: "#5F4639", 900: "#4A372D", 950: "#372920",
               },
               slate: {
-                50: "#F4F4F2", 100: "#ECECEA", 200: "#D8D8D3", 300: "#B8B8B1",
+                50: "#FAFAF8", 100: "#F3F3F0", 200: "#E7E7E3", 300: "#B8B8B1",
                 400: "#85857E", 500: "#62625C", 600: "#4C4C47", 700: "#3A3A36",
                 800: "#2C2C29", 900: "#211F1E", 950: "#171615",
               },
@@ -696,7 +696,7 @@ localStorage.clear();
 
         <!-- ================= 底部輕量導覽列 (原生 SVG 內聯) ================= -->
         <nav
-          class="fixed bottom-0 left-0 right-0 mx-auto w-full max-w-md bg-[#FAFAF8] dark:bg-slate-800 border-t dark:border-slate-700 flex justify-between px-2 py-2 z-40 shadow-[0_-5px_20px_rgba(0,0,0,0.05)] pb-[calc(env(safe-area-inset-bottom)+8px)] rounded-t-2xl"
+          class="fixed bottom-0 left-0 right-0 mx-auto w-full max-w-md bg-white dark:bg-slate-800 border-t dark:border-slate-700 flex justify-between px-2 py-2 z-40 shadow-[0_-5px_20px_rgba(0,0,0,0.05)] pb-[calc(env(safe-area-inset-bottom)+8px)] rounded-t-2xl"
         >
           <button
             @click="changeTab('dashboard')"
@@ -933,7 +933,7 @@ localStorage.clear();
             </div>
 
         <!-- 真實淨資產 (Net Worth) 總覽卡片 -->
-        <div class="bg-gradient-to-br from-[#80665A] to-[#5A463C] dark:from-[#6F594E] dark:to-[#46362E] rounded-2xl p-5 text-white shadow-lg relative overflow-hidden mb-4 border border-blue-500/20 dark:border-slate-700 transition-all duration-300">
+        <div class="bg-gradient-to-br from-[#8A7163] to-[#665044] dark:from-[#6F594E] dark:to-[#46362E] rounded-2xl p-5 text-white shadow-lg relative overflow-hidden mb-4 border border-blue-500/20 dark:border-slate-700 transition-all duration-300">
           <!-- 裝飾光暈 (保持乾淨) -->
           <div class="absolute top-0 right-0 w-48 h-48 bg-blue-400/20 dark:bg-blue-400/10 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none"></div>
           
@@ -3030,7 +3030,7 @@ localStorage.clear();
 
               <!-- 結算報告 (最佳化路徑) -->
               <div
-                class="bg-gradient-to-br from-[#80665A] to-[#5A463C] text-white p-4 rounded-xl shadow-lg mb-4 relative overflow-hidden"
+                class="bg-gradient-to-br from-[#8A7163] to-[#665044] text-white p-4 rounded-xl shadow-lg mb-4 relative overflow-hidden"
               >
                 <div
                   class="absolute top-0 right-0 w-24 h-24 bg-white opacity-5 rounded-full -mr-5 -mt-5"
@@ -3861,7 +3861,7 @@ localStorage.clear();
                 </div>
 
 <div
-                  class="bg-gradient-to-br from-[#80665A] to-[#5A463C] dark:from-[#6F594E] dark:to-[#46362E] rounded-2xl p-5 shadow-lg border border-blue-500/20 dark:border-slate-700 relative overflow-hidden mb-4 transition-all duration-300"
+                  class="bg-gradient-to-br from-[#8A7163] to-[#665044] dark:from-[#6F594E] dark:to-[#46362E] rounded-2xl p-5 shadow-lg border border-blue-500/20 dark:border-slate-700 relative overflow-hidden mb-4 transition-all duration-300"
                 >
                   <!-- 裝飾用背景光暈 (乾淨透亮版) -->
                   <div class="absolute top-0 right-0 w-48 h-48 bg-blue-400/20 dark:bg-blue-400/10 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none"></div>
@@ -8815,7 +8815,7 @@ localStorage.clear();
               >
                 結算圖
                 <span class="block text-xs font-normal opacity-80 mt-0.5"
-                  >圖片＋連結文字一起分享，連結也會先複製</span
+                  >圖片＋明細連結，連結也會先複製</span
                 >
               </button>
               <button
@@ -8838,7 +8838,7 @@ localStorage.clear();
           >
             <!-- 頂部視覺 Header -->
             <div
-              class="bg-gradient-to-r from-[#80665A] to-[#5A463C] p-6 text-white flex justify-between items-start relative overflow-hidden shrink-0"
+              class="bg-gradient-to-r from-[#8A7163] to-[#665044] p-6 text-white flex justify-between items-start relative overflow-hidden shrink-0"
             >
               <div
                 class="absolute top-0 right-0 w-32 h-32 bg-white opacity-10 rounded-full -mr-10 -mt-10"

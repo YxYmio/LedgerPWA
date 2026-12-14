@@ -4,7 +4,7 @@
 body {
   margin: 0;
   padding: 0;
-  background-color: #f4f4f2;
+  background-color: #fafaf8;
   font-family:
     -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial,
     sans-serif;
@@ -64,7 +64,7 @@ body {
 .spinner {
   width: 45px;
   height: 45px;
-  border: 5px solid #80665a;
+  border: 5px solid #8a7163;
   border-top-color: transparent;
   border-radius: 50%;
   animation: spin 1s linear infinite;
