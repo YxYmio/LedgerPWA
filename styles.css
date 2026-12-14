@@ -154,27 +154,16 @@ html[data-appearance="royal"] {
   --app-bg-hex: #F8FAFC;
   --surface-muted-rgb: 239 246 255;
 }
-html[data-appearance="cream"] {
-  --primary-50-rgb: 251 246 236; --primary-100-rgb: 246 237 220; --primary-200-rgb: 232 214 188;
-  --primary-300-rgb: 211 184 145; --primary-400-rgb: 184 150 105; --primary-500-rgb: 154 120 79;
-  --primary-500-hex: #9A784F; --primary-600-rgb: 138 109 75; --primary-600-hex: #8A6D4B;
-  --primary-700-rgb: 115 90 62; --primary-800-rgb: 94 74 52; --primary-900-rgb: 74 58 42; --primary-950-rgb: 52 40 29;
-  --accent-50-rgb: 245 247 240; --accent-100-rgb: 232 238 222; --accent-200-rgb: 211 224 196;
-  --accent-300-rgb: 183 203 166; --accent-400-rgb: 150 178 132; --accent-500-rgb: 120 152 104;
-  --accent-500-hex: #789868; --accent-600-rgb: 98 128 84; --accent-600-hex: #628054;
-  --accent-700-rgb: 80 105 69; --accent-800-rgb: 65 86 57; --accent-900-rgb: 52 68 46; --accent-950-rgb: 35 47 31;
-  --app-bg-rgb: 251 246 236; --app-bg-hex: #FBF6EC; --surface-muted-rgb: 243 234 217;
-}
 html[data-appearance="lake"] {
-  --primary-50-rgb: 236 247 245; --primary-100-rgb: 214 238 234; --primary-200-rgb: 176 221 214;
-  --primary-300-rgb: 131 199 190; --primary-400-rgb: 84 170 160; --primary-500-rgb: 55 143 134;
-  --primary-500-hex: #378F86; --primary-600-rgb: 47 118 109; --primary-600-hex: #2F766D;
-  --primary-700-rgb: 40 97 91; --primary-800-rgb: 34 79 75; --primary-900-rgb: 29 63 60; --primary-950-rgb: 18 43 41;
-  --accent-50-rgb: 238 246 250; --accent-100-rgb: 219 236 245; --accent-200-rgb: 186 219 235;
-  --accent-300-rgb: 143 195 220; --accent-400-rgb: 98 166 198; --accent-500-rgb: 70 140 172;
-  --accent-500-hex: #468CAC; --accent-600-rgb: 56 117 145; --accent-600-hex: #387591;
-  --accent-700-rgb: 47 97 120; --accent-800-rgb: 40 80 99; --accent-900-rgb: 34 65 80; --accent-950-rgb: 22 44 55;
-  --app-bg-rgb: 244 249 248; --app-bg-hex: #F4F9F8; --surface-muted-rgb: 226 240 238;
+  --primary-50-rgb: 232 250 249; --primary-100-rgb: 204 245 243; --primary-200-rgb: 153 235 231;
+  --primary-300-rgb: 92 222 217; --primary-400-rgb: 45 203 197; --primary-500-rgb: 10 186 181;
+  --primary-500-hex: #0ABAB5; --primary-600-rgb: 7 145 141; --primary-600-hex: #07918D;
+  --primary-700-rgb: 6 116 113; --primary-800-rgb: 7 92 90; --primary-900-rgb: 8 72 71; --primary-950-rgb: 5 48 47;
+  --accent-50-rgb: 240 250 250; --accent-100-rgb: 216 244 244; --accent-200-rgb: 173 232 231;
+  --accent-300-rgb: 116 214 211; --accent-400-rgb: 64 191 187; --accent-500-rgb: 20 160 155;
+  --accent-500-hex: #14A09B; --accent-600-rgb: 13 128 124; --accent-600-hex: #0D807C;
+  --accent-700-rgb: 11 103 100; --accent-800-rgb: 12 82 80; --accent-900-rgb: 13 64 63; --accent-950-rgb: 7 42 41;
+  --app-bg-rgb: 244 251 250; --app-bg-hex: #F4FBFA; --surface-muted-rgb: 224 244 242;
 }
 .theme-gradient { background-image: linear-gradient(135deg, rgb(var(--primary-600-rgb)), rgb(var(--primary-800-rgb))); }
 .theme-gradient-r { background-image: linear-gradient(90deg, rgb(var(--primary-600-rgb)), rgb(var(--primary-800-rgb))); }
