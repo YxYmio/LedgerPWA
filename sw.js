@@ -1,18 +1,18 @@
-const CACHE_NAME = "ledger-pwa-v1.1.33"; // 升級版本號以強制更新
+const CACHE_NAME = "ledger-pwa-v1.1.34"; // 升級版本號以強制更新
 
-// 將本地化的第三方套件全數納入離線快取名單
+// 核心檔案使用版本參數，避免瀏覽器 HTTP cache 或舊 Service Worker 長期供應舊程式。
 const urlsToCache = [
   "./",
   "./index.html",
-  "./manifest.json?v=1.1.33",
-  "./styles.css",
-  "./constants.js",
-  "./helpers.js",
-  "./reports.js",
-  "./charts.js",
-  "./app.js",
-  "./syncService.js",
-  "./worker.js",
+  "./manifest.json?v=1.1.34",
+  "./styles.css?v=1.1.34",
+  "./constants.js?v=1.1.34",
+  "./helpers.js?v=1.1.34",
+  "./reports.js?v=1.1.34",
+  "./charts.js?v=1.1.34",
+  "./app.js?v=1.1.34",
+  "./syncService.js?v=1.1.34",
+  "./worker.js?v=1.1.34",
   "./logo.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
@@ -23,95 +23,127 @@ const urlsToCache = [
   "./lib/vue.global.prod.min.js",
 ];
 
-// 1. 安裝階段：將靜態資源寫入快取
+const CORE_PATHS = new Set([
+  "/",
+  "/index.html",
+  "/manifest.json",
+  "/styles.css",
+  "/constants.js",
+  "/helpers.js",
+  "/reports.js",
+  "/charts.js",
+  "/app.js",
+  "/syncService.js",
+  "/worker.js",
+]);
+
+const isCoreRequest = (request) => {
+  if (request.mode === "navigate") return true;
+  const url = new URL(request.url);
+  const scopePath = new URL(self.registration.scope).pathname;
+  let path = url.pathname;
+  if (scopePath !== "/" && path.indexOf(scopePath) === 0) {
+    path = "/" + path.slice(scopePath.length);
+  }
+  return CORE_PATHS.has(path);
+};
+
+const putInCache = async (request, response) => {
+  if (!response || !response.ok || request.method !== "GET") return;
+  const cache = await caches.open(CACHE_NAME);
+  await cache.put(request, response.clone());
+};
+
+const offlineResponse = async (request) => {
+  const cached = await caches.match(request, { ignoreSearch: true });
+  if (cached) return cached;
+  if (request.mode === "navigate") {
+    const fallback = await caches.match("./index.html");
+    if (fallback) return fallback;
+  }
+  return new Response("目前離線，且此資源尚未快取。", {
+    status: 503,
+    statusText: "Offline",
+    headers: { "Content-Type": "text/plain; charset=utf-8" },
+  });
+};
+
+// 1. 安裝階段：將靜態資源寫入快取；等待前端確認後才接管。
 self.addEventListener("install", (event) => {
-  // 移除原本這裡的 self.skipWaiting(); 讓它乖乖等待前端發送更新確認指令
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      console.log("Service Worker: 快取本地檔案中 (包含 lib 套件)");
-      return cache.addAll(urlsToCache);
-    }),
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(urlsToCache)),
   );
 });
 
-// [新增] 監聽來自前端介面的更新指令
+// 前端確認更新後，強制新版本立即接管。
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") {
-    // 收到使用者確認後，強制新版本立即接管
     self.skipWaiting();
   }
 });
 
-// 2. 啟用階段：自動清理舊版本快取
+// 2. 啟用階段：只清理本 App 的舊版本快取。
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((cacheNames) => {
-        return Promise.all(
+      .then((cacheNames) =>
+        Promise.all(
           cacheNames.map((cacheName) => {
             if (
               cacheName !== CACHE_NAME &&
               cacheName.indexOf("ledger-pwa-") === 0
             ) {
-              console.log("Service Worker: 刪除舊快取 ->", cacheName);
               return caches.delete(cacheName);
             }
+            return undefined;
           }),
-        );
-      })
+        ),
+      )
       .then(() => self.clients.claim()),
   );
 });
 
-// 3. 攔截請求階段：Stale-While-Revalidate (快取優先，背景更新)
+// 3. 核心程式 network-first，確保部署後優先取得新版；離線才回退快取。
+// 第三方 lib、圖示等靜態資源維持 stale-while-revalidate。
 self.addEventListener("fetch", (event) => {
-  // 外部 API 直接放行
+  const request = event.request;
   if (
-    event.request.url.includes("googleapis.com") ||
-    event.request.url.includes("accounts.google.com") ||
-    event.request.url.includes("api.exchangerate-api.com") ||
-    event.request.url.includes("api.allorigins.win") ||
-    event.request.url.includes("corsproxy.io") ||
-    event.request.url.includes("api.codetabs.com") ||
-    event.request.url.includes("twse.com.tw") ||
-    event.request.url.includes("tpex.org.tw") ||
-    event.request.url.includes("yahoo.com") ||
-    event.request.url.startsWith("chrome-extension")
+    request.method !== "GET" ||
+    request.url.includes("googleapis.com") ||
+    request.url.includes("accounts.google.com") ||
+    request.url.includes("api.exchangerate-api.com") ||
+    request.url.includes("api.allorigins.win") ||
+    request.url.includes("corsproxy.io") ||
+    request.url.includes("api.codetabs.com") ||
+    request.url.includes("twse.com.tw") ||
+    request.url.includes("tpex.org.tw") ||
+    request.url.includes("yahoo.com") ||
+    request.url.startsWith("chrome-extension")
   ) {
     return;
   }
 
-  event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      const fetchPromise = fetch(event.request)
-        .then((networkResponse) => {
-          if (
-            event.request.method === "GET" &&
-            networkResponse &&
-            networkResponse.ok
-          ) {
-            const responseToCache = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(event.request, responseToCache);
-            });
-          }
+  if (isCoreRequest(request)) {
+    event.respondWith(
+      fetch(request, { cache: "no-cache" })
+        .then(async (networkResponse) => {
+          await putInCache(request, networkResponse);
           return networkResponse;
         })
-        .catch(async () => {
-          if (cachedResponse) return cachedResponse;
-          if (event.request.mode === "navigate") {
-            const fallback = await caches.match("./index.html");
-            if (fallback) return fallback;
-          }
-          return new Response("目前離線，且此資源尚未快取。", {
-            status: 503,
-            statusText: "Offline",
-            headers: { "Content-Type": "text/plain; charset=utf-8" },
-          });
-        });
+        .catch(() => offlineResponse(request)),
+    );
+    return;
+  }
 
-      // 如果有快取就立刻回傳（秒開），沒有的話才等網路
+  event.respondWith(
+    caches.match(request).then((cachedResponse) => {
+      const fetchPromise = fetch(request)
+        .then(async (networkResponse) => {
+          await putInCache(request, networkResponse);
+          return networkResponse;
+        })
+        .catch(() => cachedResponse || offlineResponse(request));
       return cachedResponse || fetchPromise;
     }),
   );
