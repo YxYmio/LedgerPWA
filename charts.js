@@ -158,7 +158,7 @@ const renderAssetChart = (instanceRef, canvasId, cTot, sTot, fTot, rTot) => {
 
   // 資產配置只放正值；應收款項獨立顯示，不混入流動資金。
   const entries = [
-    { label: "流動資金總額", value: Number(cTot) || 0, color: "#80665A" },
+    { label: "流動資金總額", value: Number(cTot) || 0, color: "#8A7163" },
     { label: "應收款項", value: Number(rTot) || 0, color: "#C2A878" },
     { label: "股票現值", value: Number(sTot) || 0, color: "#9B9B7A" },
     { label: "固定資產", value: Number(fTot) || 0, color: "#8A6D4B" },
@@ -222,12 +222,12 @@ const renderNetWorthChart = (instanceRef, canvasId, histLabels, histData) => {
         {
           label: "淨資產",
           data: values,
-          borderColor: "#80665A",
-          backgroundColor: "rgba(128,102,90,0.16)",
+          borderColor: "#8A7163",
+          backgroundColor: "rgba(138,113,99,0.16)",
           fill: true,
           tension: 0.4,
           pointRadius: 2,
-          pointBackgroundColor: "#80665A",
+          pointBackgroundColor: "#8A7163",
         },
       ],
     },
@@ -292,7 +292,7 @@ const renderProjectChart = (chartInstance, canvasId, projectStats) => {
         {
           data: projectStats.map((p) => Number(p.spent) || 0),
           backgroundColor: [
-            "#80665A",
+            "#8A7163",
             "#C2A878",
             "#9B9B7A",
             "#B5838D",

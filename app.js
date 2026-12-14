@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.30"); // 新增：此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.31"); // 新增：此處與 sw.js 中的 CACHE_NAME 保持一致
     const deferredPrompt = ref(null);
     const showInstallBanner = ref(false);
 
@@ -1569,7 +1569,7 @@ const app = createApp({
           await navigator.share(sharePayload);
           if (copied) {
             alert(
-              "✅ 結算圖已分享，連結文字也已複製。若對話裡只出現圖片，請再貼上連結文字。",
+              "✅ 結算圖已分享，明細連結也已複製。若對話裡只出現圖片，請再貼上連結。",
             );
           }
           return;
@@ -1634,11 +1634,11 @@ const app = createApp({
         size +
         "px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
 
-      ctx.fillStyle = "#F4F4F2";
+      ctx.fillStyle = "#FAFAF8";
       ctx.fillRect(0, 0, width, height);
-      ctx.fillStyle = "#80665A";
+      ctx.fillStyle = "#8A7163";
       ctx.fillRect(0, 0, width, 330);
-      ctx.fillStyle = "#93755F";
+      ctx.fillStyle = "#9B7D6A";
       ctx.beginPath();
       ctx.arc(980, -40, 300, 0, Math.PI * 2);
       ctx.fill();
@@ -1694,7 +1694,7 @@ const app = createApp({
         ctx.fillStyle = "#FFFFFF";
         roundRect(72, y, 936, 132, 32);
         ctx.fill();
-        ctx.fillStyle = "#80665A";
+        ctx.fillStyle = "#8A7163";
         ctx.font = font(42, true);
         ctx.textAlign = "center";
         ctx.fillText("大家互不相欠", width / 2, y + 84);
@@ -1715,7 +1715,7 @@ const app = createApp({
             ctx.beginPath();
             ctx.arc(pair[0], y + 66, 46, 0, Math.PI * 2);
             ctx.fill();
-            ctx.fillStyle = "#80665A";
+            ctx.fillStyle = "#8A7163";
             ctx.font = font(40, true);
             ctx.textAlign = "center";
             ctx.fillText(String(pair[1] || ""), pair[0], y + 82, 82);
@@ -1759,7 +1759,7 @@ const app = createApp({
       const file = new File([blob], safeName + "-結算圖.png", {
         type: "image/png",
       });
-      const text = buildShareText("concise", magicLink);
+      const text = magicLink;
       // LINE 等 App 分享圖片時常忽略文字，先複製連結文字，傳圖後可直接貼上。
       const copied = await copyShareText(text);
       const sharePayload = {
@@ -1777,7 +1777,7 @@ const app = createApp({
           await navigator.share(sharePayload);
           if (copied) {
             alert(
-              "✅ 結算圖已分享，連結文字也已複製。若對話裡只出現圖片，請再貼上連結文字。",
+              "✅ 結算圖已分享，明細連結也已複製。若對話裡只出現圖片，請再貼上連結。",
             );
           }
           return;
@@ -1795,7 +1795,7 @@ const app = createApp({
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       alert(
         copied
-          ? "✅ 結算圖已下載，連結文字也已複製。傳圖後請再貼上連結文字。"
+          ? "✅ 結算圖已下載，明細連結也已複製。傳圖後請再貼上連結。"
           : "✅ 結算圖已下載，可手動傳到 LINE 或其他通訊軟體。",
       );
     };
