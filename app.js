@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.25"); // 新增：此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.26"); // 新增：此處與 sw.js 中的 CACHE_NAME 保持一致
     const deferredPrompt = ref(null);
     const showInstallBanner = ref(false);
 
@@ -65,6 +65,12 @@ const app = createApp({
     const isProcessingLocal = ref(false);
     const showAmounts = ref(false);
     const maskData = ref(false);
+    const syncStatusText = computed(() => {
+      if (isSyncing.value) return "同步中";
+      if (syncStatus.value === "ok") return "已同步";
+      if (syncStatus.value === "offline") return "離線";
+      return "同步失敗";
+    });
     const dashboardMonth = ref(getLocalISODate().substring(0, 7));
     const trendRange = ref(6); // 🌟 新增：淨資產走勢的時間跨度 (預設 6 個月)
     const fxRate = ref(1);
@@ -237,6 +243,11 @@ const app = createApp({
       saveSettings(false);
       showOnboardingModal.value = false;
       changeTab("assets"); // 點擊後直接跳轉至資產頁面
+    };
+    const dismissOnboarding = () => {
+      settings.hasSeenOnboarding = true;
+      saveSettings(false);
+      showOnboardingModal.value = false;
     };
 
     const showAddGoalModal = ref(false);
@@ -593,13 +604,27 @@ const app = createApp({
     const isActionSheetOpen = ref(false);
     const activeActionTx = ref(null);
 
+    const resetSwipeRows = (exceptEl) => {
+      document.querySelectorAll(".swipe-container").forEach((el) => {
+        if (el !== exceptEl && el.scrollLeft > 0) {
+          el.scrollTo({ left: 0, behavior: "smooth" });
+        }
+      });
+    };
+    const handleSwipeScroll = (event) => {
+      const el = event && event.currentTarget ? event.currentTarget : null;
+      if (el && el.scrollLeft > 24) resetSwipeRows(el);
+    };
+
     const openActionSheet = (tx) => {
       if (!tx) return;
+      resetSwipeRows(null);
       activeActionTx.value = tx;
       isActionSheetOpen.value = true;
     };
 
     const closeActionSheet = () => {
+      resetSwipeRows(null);
       isActionSheetOpen.value = false;
       setTimeout(() => {
         activeActionTx.value = null;
@@ -629,9 +654,7 @@ const app = createApp({
       }
       let deleted = deleteTransaction(tx.id, true);
       cancelDeleteTx();
-      document
-        .querySelectorAll(".swipe-container")
-        .forEach((el) => el.scrollTo({ left: 0, behavior: "smooth" }));
+      resetSwipeRows(null);
       alert(deleted ? "✅ 紀錄已永久刪除" : "⚠️ 找不到要刪除的紀錄");
     };
 
@@ -1348,123 +1371,450 @@ const app = createApp({
       }
     };
 
-    // Phase 4: Magic Link 產生器
-    const generateMagicLink = () => {
-      if (!activeSplitProject.value) return "";
-      let payload = {
-        n: activeSplitProject.value.name,
-        r: activeSplitRecords.value.map((rec) => ({
-          d: rec.desc,
-          p: rec.payer,
-          a: rec.amount,
-        })),
-        s: activeSplitSettlements.value.map((stl) => ({
-          f: stl.from,
-          t: stl.to,
-          a: stl.amount,
-        })),
-      };
-      let b64 =
-        typeof b64EncodeUnicode === "function"
-          ? b64EncodeUnicode(JSON.stringify(payload))
-          : "";
-      return b64
-        ? `${window.location.origin}${window.location.pathname}?shared=${encodeURIComponent(b64)}`
+    // 分帳分享：精簡壓縮連結、簡潔／完整文字、結算圖與只複製連結。
+    const showShareOptionsModal = ref(false);
+    const openShareOptions = () => {
+      if (activeSplitProject.value) showShareOptionsModal.value = true;
+    };
+    const closeShareOptions = () => {
+      showShareOptionsModal.value = false;
+    };
+
+    const buildSharedPayload = () => {
+      if (!activeSplitProject.value) return null;
+      return [
+        activeSplitProject.value.name,
+        activeSplitRecords.value.map((rec) => [
+          rec.desc || "",
+          rec.payer || "",
+          Number(rec.amount) || 0,
+          rec.date || "",
+          getSplitRecordCategory(rec),
+        ]),
+        activeSplitSettlements.value.map((stl) => [
+          stl.from || "",
+          stl.to || "",
+          Number(stl.amount) || 0,
+        ]),
+        activeSplitProject.value.members
+          ? activeSplitProject.value.members.length
+          : 0,
+      ];
+    };
+
+    const generateMagicLink = async () => {
+      const payload = buildSharedPayload();
+      if (!payload) return "";
+      const encoded =
+        typeof encodeSharedPayload === "function"
+          ? await encodeSharedPayload(payload)
+          : b64EncodeUnicode(JSON.stringify(payload));
+      return encoded
+        ? window.location.origin +
+            window.location.pathname +
+            "?shared=" +
+            encodeURIComponent(encoded)
         : "";
     };
 
-    const shareGroupSettlement = async () => {
-      if (!activeSplitProject.value) return;
-      let text = `📍 ${activeSplitProject.value.name} 結算報告\n\n💰 代墊明細：\n`;
-      activeSplitRecords.value.forEach((r) => {
-        text += `- ${r.desc}: ${r.payer} 先付 $${formatNumber(r.amount)}\n`;
-      });
-      text += `\n📊 最佳轉帳路徑：\n`;
-      if (activeSplitSettlements.value.length === 0) {
-        text += `✅ 大家互不相欠！\n`;
-      } else {
-        activeSplitSettlements.value.forEach((s) => {
-          text += `👉 [${s.from}] 需轉帳給 [${s.to}] $${formatNumber(s.amount)}\n`;
+    const buildShareText = (format, magicLink) => {
+      const project = activeSplitProject.value;
+      const records = activeSplitRecords.value;
+      const settlements = activeSplitSettlements.value;
+      const total = records.reduce(
+        (sum, rec) => sum + (Number(rec.amount) || 0),
+        0,
+      );
+      const memberCount =
+        project && project.members ? project.members.length : 0;
+      let text = "📍 " + project.name + " 結算報告\n";
+      text +=
+        "總支出 $" +
+        formatNumber(total) +
+        "｜" +
+        records.length +
+        " 筆代墊｜" +
+        memberCount +
+        " 位成員\n";
+
+      if (format === "complete") {
+        text += "\n💰 代墊明細：\n";
+        records.forEach((r) => {
+          text +=
+            "- " +
+            r.desc +
+            "：" +
+            r.payer +
+            " 先付 $" +
+            formatNumber(r.amount) +
+            "\n";
         });
       }
 
-      let magicLink = generateMagicLink();
-      if (magicLink) {
-        text += `\n🔗 點擊查看動態結算報告：\n${magicLink}\n`;
+      text += "\n📊 轉帳指示：\n";
+      if (settlements.length === 0) {
+        text += "✅ 大家互不相欠！\n";
+      } else {
+        settlements.forEach((s) => {
+          text +=
+            "👉 " +
+            s.from +
+            " → " +
+            s.to +
+            " $" +
+            formatNumber(s.amount) +
+            "\n";
+        });
       }
-      text += `\n(Powered by Kadu｜卡度記帳)`;
+      if (magicLink) {
+        text += "\n🔗 查看代墊明細：\n" + magicLink + "\n";
+      }
+      text += "\n(Powered by Kadu｜卡度記帳)";
+      return text;
+    };
 
-      const copyShareText = async () => {
-        try {
-          if (navigator.clipboard && window.isSecureContext) {
-            await navigator.clipboard.writeText(text);
-            return true;
-          }
-        } catch (err) {
-          // Clipboard API 失敗時，繼續使用傳統 DOM 複製備援。
+    const copyShareText = async (text) => {
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          return true;
         }
+      } catch (err) {
+        // Clipboard API 失敗時，繼續使用傳統 DOM 複製備援。
+      }
+      const textArea = document.createElement("textarea");
+      textArea.value = text;
+      textArea.style.position = "fixed";
+      textArea.style.opacity = "0";
+      document.body.appendChild(textArea);
+      textArea.focus();
+      textArea.select();
+      let copied = false;
+      try {
+        copied = document.execCommand("copy");
+      } catch (err) {
+        copied = false;
+      }
+      document.body.removeChild(textArea);
+      return copied;
+    };
 
-        let textArea = document.createElement("textarea");
-        textArea.value = text;
-        textArea.style.position = "fixed";
-        textArea.style.opacity = "0";
-        document.body.appendChild(textArea);
-        textArea.focus();
-        textArea.select();
-        let copied = false;
-        try {
-          copied = document.execCommand("copy");
-        } catch (err) {
-          copied = false;
-        }
-        document.body.removeChild(textArea);
-        return copied;
-      };
-
-      let sharePayload = {
+    const shareTextWithFallback = async (text, copiedMessage) => {
+      const sharePayload = {
         title: activeSplitProject.value.name,
         text: text,
       };
-      let canUseNativeShare =
+      const canUseNativeShare =
         navigator.share &&
         (!navigator.canShare || navigator.canShare(sharePayload));
-
       if (canUseNativeShare) {
         try {
           await navigator.share(sharePayload);
           return;
         } catch (e) {
-          // 使用者主動取消分享時不跳錯誤，也不改成複製。
           if (e && e.name === "AbortError") return;
         }
       }
-
-      let copied = await copyShareText();
+      const copied = await copyShareText(text);
       alert(
         copied
-          ? "✅ 結算報告已複製至剪貼簿！可直接貼上至 LINE 或其他通訊軟體。"
+          ? copiedMessage
           : "⚠️ 分享與自動複製都失敗，請再試一次或改用其他瀏覽器。",
       );
     };
-    // Phase 4: 攔截與解析網址參數
-    const checkSharedUrl = () => {
+
+    const loadSettlementLogo = () =>
+      new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = "./icons/icon-512.png";
+      });
+
+    const createSettlementImageBlob = async () => {
+      const project = activeSplitProject.value;
+      const records = activeSplitRecords.value;
+      const settlements = activeSplitSettlements.value;
+      const visibleSettlements = settlements.slice(0, 20);
+      const total = records.reduce(
+        (sum, rec) => sum + (Number(rec.amount) || 0),
+        0,
+      );
+      const memberCount =
+        project && project.members ? project.members.length : 0;
+      const width = 1080;
+      const rowHeight = 150;
+      const height =
+        860 +
+        Math.max(1, visibleSettlements.length) * rowHeight +
+        (settlements.length > visibleSettlements.length ? 70 : 0);
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return null;
+
+      const roundRect = (x, y, w, h, r) => {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.lineTo(x + w - r, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+        ctx.lineTo(x + w, y + h - r);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        ctx.lineTo(x + r, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+        ctx.lineTo(x, y + r);
+        ctx.quadraticCurveTo(x, y, x + r, y);
+        ctx.closePath();
+      };
+      const font = (size, bold) =>
+        (bold ? "700 " : "400 ") +
+        size +
+        "px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+
+      ctx.fillStyle = "#F7F5EF";
+      ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = "#315C4D";
+      ctx.fillRect(0, 0, width, 330);
+      ctx.fillStyle = "#3E6B5A";
+      ctx.beginPath();
+      ctx.arc(980, -40, 300, 0, Math.PI * 2);
+      ctx.fill();
+
+      const logo = await loadSettlementLogo();
+      ctx.fillStyle = "#FFFFFF";
+      roundRect(72, 58, 76, 76, 18);
+      ctx.fill();
+      if (logo) ctx.drawImage(logo, 81, 67, 58, 58);
+      ctx.fillStyle = "#E9E2D2";
+      ctx.font = font(34, true);
+      ctx.fillText("Kadu｜卡度記帳", 168, 108);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = font(72, true);
+      const title = project.name + "結算報告";
+      ctx.fillText(title, 72, 252, 936);
+
+      ctx.fillStyle = "#FFFFFF";
+      roundRect(72, 386, 936, 264, 36);
+      ctx.fill();
+      ctx.strokeStyle = "#E7E0D2";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = "#7D7668";
+      ctx.font = font(34, false);
+      ctx.fillText("總支出", 116, 468);
+      ctx.fillStyle = "#22332C";
+      ctx.font = font(76, true);
+      ctx.fillText("$" + formatNumber(total), 116, 566);
+      ctx.strokeStyle = "#E7E0D2";
+      ctx.beginPath();
+      ctx.moveTo(610, 438);
+      ctx.lineTo(610, 598);
+      ctx.stroke();
+      ctx.fillStyle = "#7D7668";
+      ctx.font = font(32, false);
+      ctx.fillText("代墊筆數", 656, 468);
+      ctx.fillText("成員", 842, 468);
+      ctx.fillStyle = "#22332C";
+      ctx.font = font(52, true);
+      ctx.fillText(records.length + " 筆", 656, 552);
+      ctx.fillText(memberCount + " 位", 842, 552);
+
+      ctx.fillStyle = "#22332C";
+      ctx.font = font(52, true);
+      ctx.fillText("轉帳指示", 72, 746);
+      ctx.fillStyle = "#7D7668";
+      ctx.font = font(32, false);
+      ctx.fillText("照下面轉帳，就結清了", 72, 802);
+
+      let y = 846;
+      if (visibleSettlements.length === 0) {
+        ctx.fillStyle = "#FFFFFF";
+        roundRect(72, y, 936, 132, 32);
+        ctx.fill();
+        ctx.fillStyle = "#315C4D";
+        ctx.font = font(42, true);
+        ctx.textAlign = "center";
+        ctx.fillText("大家互不相欠", width / 2, y + 84);
+        ctx.textAlign = "left";
+        y += rowHeight;
+      } else {
+        visibleSettlements.forEach((stl) => {
+          ctx.fillStyle = "#FFFFFF";
+          roundRect(72, y, 936, 132, 32);
+          ctx.fill();
+          ctx.strokeStyle = "#E7E0D2";
+          ctx.stroke();
+          [
+            [150, stl.from],
+            [410, stl.to],
+          ].forEach((pair) => {
+            ctx.fillStyle = "#EEF4F0";
+            ctx.beginPath();
+            ctx.arc(pair[0], y + 66, 46, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#315C4D";
+            ctx.font = font(40, true);
+            ctx.textAlign = "center";
+            ctx.fillText(String(pair[1] || ""), pair[0], y + 82, 82);
+            ctx.textAlign = "left";
+          });
+          ctx.fillStyle = "#A99F8D";
+          ctx.font = font(48, false);
+          ctx.fillText("→", 252, y + 84);
+          ctx.fillStyle = "#22332C";
+          ctx.font = font(56, true);
+          const amount = "$" + formatNumber(stl.amount);
+          ctx.fillText(amount, 952 - ctx.measureText(amount).width, y + 88);
+          y += rowHeight;
+        });
+      }
+      if (settlements.length > visibleSettlements.length) {
+        ctx.fillStyle = "#7D7668";
+        ctx.font = font(30, false);
+        ctx.fillText(
+          "另有 " +
+            (settlements.length - visibleSettlements.length) +
+            " 筆轉帳，請點分享連結查看",
+          72,
+          y + 24,
+        );
+        y += 70;
+      }
+      ctx.fillStyle = "#7D7668";
+      ctx.font = font(32, false);
+      ctx.fillText("完整代墊明細請點分享連結查看", 72, y + 42);
+
+      return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    };
+
+    const shareSettlementImage = async (magicLink) => {
+      const blob = await createSettlementImageBlob();
+      if (!blob) return alert("⚠️ 結算圖產生失敗，請改用文字分享。");
+      const safeName = String(activeSplitProject.value.name || "settlement")
+        .replace(/[\\/:*?"<>|]/g, "-")
+        .trim();
+      const file = new File([blob], safeName + "-結算圖.png", {
+        type: "image/png",
+      });
+      const text = buildShareText("concise", magicLink);
+      const sharePayload = {
+        title: activeSplitProject.value.name,
+        text: text,
+        files: [file],
+      };
+      if (
+        navigator.share &&
+        navigator.canShare &&
+        navigator.canShare(sharePayload)
+      ) {
+        try {
+          await navigator.share(sharePayload);
+          return;
+        } catch (e) {
+          if (e && e.name === "AbortError") return;
+        }
+      }
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = file.name;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      alert("✅ 結算圖已下載，可手動傳到 LINE 或其他通訊軟體。");
+    };
+
+    const shareGroupSettlement = async (format) => {
+      if (!activeSplitProject.value) return;
+      const selectedFormat = format || "concise";
+      closeShareOptions();
+      let magicLink = "";
+      try {
+        magicLink = await generateMagicLink();
+      } catch (e) {
+        console.warn("產生分享連結失敗", e);
+        return alert("⚠️ 分享連結產生失敗，請再試一次。");
+      }
+      if (selectedFormat === "image") {
+        await shareSettlementImage(magicLink);
+        return;
+      }
+      if (selectedFormat === "link") {
+        const copied = await copyShareText(magicLink);
+        alert(
+          copied
+            ? "✅ 分享連結已複製至剪貼簿！"
+            : "⚠️ 自動複製失敗，請再試一次或改用其他瀏覽器。",
+        );
+        return;
+      }
+      const text = buildShareText(selectedFormat, magicLink);
+      await shareTextWithFallback(
+        text,
+        "✅ 結算報告已複製至剪貼簿！可直接貼上至 LINE 或其他通訊軟體。",
+      );
+    };
+
+    const normalizeSharedData = (parsed) => {
+      if (Array.isArray(parsed)) {
+        const records = Array.isArray(parsed[1]) ? parsed[1] : [];
+        const settlements = Array.isArray(parsed[2]) ? parsed[2] : [];
+        return {
+          n: parsed[0] || "",
+          r: records.map((rec) => ({
+            d: rec && rec[0] ? rec[0] : "",
+            p: rec && rec[1] ? rec[1] : "",
+            a: rec && rec[2] ? Number(rec[2]) || 0 : 0,
+            date: rec && rec[3] ? rec[3] : "",
+            category: rec && rec[4] ? rec[4] : "",
+          })),
+          s: settlements.map((stl) => ({
+            f: stl && stl[0] ? stl[0] : "",
+            t: stl && stl[1] ? stl[1] : "",
+            a: stl && stl[2] ? Number(stl[2]) || 0 : 0,
+          })),
+          memberCount: Number(parsed[3]) || 0,
+        };
+      }
+      return parsed;
+    };
+
+    const checkSharedUrl = async () => {
       const params = new URLSearchParams(window.location.search);
       const sharedObj = params.get("shared");
       if (!sharedObj) return;
 
       try {
-        let decoded =
-          typeof b64DecodeUnicode === "function"
-            ? b64DecodeUnicode(sharedObj)
-            : "{}";
-        let parsed = JSON.parse(decoded);
+        const parsed =
+          typeof decodeSharedPayload === "function"
+            ? await decodeSharedPayload(sharedObj)
+            : JSON.parse(b64DecodeUnicode(sharedObj));
+        const normalized = normalizeSharedData(parsed);
         if (
-          parsed &&
-          parsed.n &&
-          Array.isArray(parsed.r) &&
-          Array.isArray(parsed.s)
+          normalized &&
+          normalized.n &&
+          Array.isArray(normalized.r) &&
+          Array.isArray(normalized.s)
         ) {
-          sharedData.value = parsed;
+          normalized.total = normalized.r.reduce(
+            (sum, rec) => sum + (Number(rec.a) || 0),
+            0,
+          );
+          normalized.recordCount = normalized.r.length;
+          if (!normalized.memberCount) {
+            const names = new Set();
+            normalized.r.forEach((rec) => {
+              if (rec.p) names.add(rec.p);
+            });
+            normalized.s.forEach((stl) => {
+              if (stl.f) names.add(stl.f);
+              if (stl.t) names.add(stl.t);
+            });
+            normalized.memberCount = names.size;
+          }
+          sharedData.value = normalized;
         } else {
           sharedData.value = {
             n: "分享連結無法讀取",
@@ -2507,6 +2857,42 @@ const app = createApp({
       let a = (data.accounts || []).find((ac) => ac && ac.id === id);
       return a ? (a.icon ? `${a.icon} ${a.name}` : a.name) : id || "未知";
     };
+    const getSplitRecordCategory = (rec) => {
+      if (!rec || !rec.expenseAcc) return "未分類";
+      return getAccName(rec.expenseAcc);
+    };
+    const getSettlementBreakdown = (tx) => {
+      if (!tx || !tx.desc || tx.desc.indexOf("[群組結算]") !== 0) return "";
+      const debitText = (tx.debits || [])
+        .map(
+          (d) =>
+            getAccName(d.account_id) +
+            " $" +
+            formatNumber(Number(d.amount) || 0),
+        )
+        .join("、");
+      const creditText = (tx.credits || [])
+        .map(
+          (c) =>
+            getAccName(c.account_id) +
+            " $" +
+            formatNumber(Number(c.amount) || 0),
+        )
+        .join("、");
+      if (!debitText && !creditText) return "";
+      return "結算拆解：借 " + debitText + "／貸 " + creditText;
+    };
+    const formatCurrencyRate = (rate) => {
+      const value = Number(rate);
+      if (!isFinite(value)) return "";
+      return String(Math.round(value * 10000) / 10000);
+    };
+    const updateCurrencyRate = (cur, event) => {
+      const value = Number(event && event.target ? event.target.value : 0);
+      if (!cur || !isFinite(value) || value <= 0) return;
+      data.currencyRates[cur] = Math.round(value * 10000) / 10000;
+      autoBackup();
+    };
     const getTxDesc = (tx) =>
       tx && (tx.desc || tx.description) ? tx.desc || tx.description : "無摘要";
     const getDebitAccName = (tx) => {
@@ -3402,6 +3788,7 @@ const app = createApp({
     };
 
     const openEditModal = (tx) => {
+      resetSwipeRows(null);
       if (
         !tx ||
         tx.is_refunded ||
@@ -3471,6 +3858,7 @@ const app = createApp({
 
     const openRefundModal = (tx) => {
       if (!tx) return;
+      resetSwipeRows(null);
       activeRefundTx.value = tx;
       const originalAmt = getDebitAmount(tx);
       const refundedAmt = Number(tx.refunded_amount) || 0;
@@ -3522,6 +3910,7 @@ const app = createApp({
     };
 
     const openReimburseModal = (tx) => {
+      resetSwipeRows(null);
       activeReimburseTx.value = tx;
       reimburseData.account = "";
       let origAmt = getDebitAmount(tx);
@@ -3698,6 +4087,7 @@ const app = createApp({
     };
 
     const duplicateTransaction = (tx) => {
+      resetSwipeRows(null);
       if (
         !tx ||
         tx.is_refunded ||
@@ -5766,6 +6156,11 @@ const app = createApp({
           let fTot =
             calculateBalance("1201", scope) +
             calculateBalance("1201-DEP", scope);
+          // 應收款項獨立顯示，並與總資產使用相同 Scope 口徑。
+          let rTot = getBaseBalance(
+            "1104",
+            calculateBalance("1104", scope),
+          );
           if (typeof renderAssetChart === "function") {
             assetChartInstance.value = renderAssetChart(
               assetChartInstance.value,
@@ -5773,6 +6168,7 @@ const app = createApp({
               cTot,
               sTot,
               fTot,
+              rTot,
             );
           }
 
@@ -6015,6 +6411,7 @@ const app = createApp({
       pinError,
       resetPin,
       syncStatus,
+      syncStatusText,
       isSyncing,
       isProcessingLocal,
       showAmounts,
@@ -6048,6 +6445,7 @@ const app = createApp({
       saveEditBookName,
       showOnboardingModal,
       completeOnboarding,
+      dismissOnboarding,
       editBookForm,
       showAddGoalModal,
       showUpdateGoalModal,
@@ -6075,6 +6473,8 @@ const app = createApp({
       isPinSettingOpen,
       openActionSheet,
       closeActionSheet,
+      resetSwipeRows,
+      handleSwipeScroll,
       openDeleteTxModal,
       cancelDeleteTx,
       confirmDeleteTx,
@@ -6119,6 +6519,9 @@ const app = createApp({
       calculateGroupSplitRecord,
       saveGroupSplitRecord,
       deleteGroupSplitRecord,
+      showShareOptionsModal,
+      openShareOptions,
+      closeShareOptions,
       shareGroupSettlement,
       writeGroupSettlementToLedger,
       netWorthChartInstance,
@@ -6238,6 +6641,10 @@ const app = createApp({
       dashboardBudgets,
       budgetStats,
       getAccName,
+      getSplitRecordCategory,
+      getSettlementBreakdown,
+      formatCurrencyRate,
+      updateCurrencyRate,
       showInstallBanner,
       installPWA,
       formatNumber: safeFormatNumber,

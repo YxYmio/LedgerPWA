@@ -1,3 +1,68 @@
+// Chart.js 共用防呆：先銷毀舊實例，再確認 Canvas 存在、寬高大於 0 且可取得 2D context。
+const prepareChartCanvas = (instanceRef, canvasId) => {
+  if (instanceRef) {
+    instanceRef.destroy();
+    instanceRef = null;
+  }
+  const canvas = document.getElementById(canvasId);
+  if (!canvas || canvas.width <= 0 || canvas.height <= 0) {
+    return { instanceRef: instanceRef, canvas: null, ctx: null };
+  }
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return { instanceRef: instanceRef, canvas: null, ctx: null };
+  return { instanceRef: instanceRef, canvas: canvas, ctx: ctx };
+};
+
+const drawChartEmptyState = (canvas, ctx, message) => {
+  ctx.save();
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#8a8172";
+  ctx.font = "14px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(message, canvas.width / 2, canvas.height / 2);
+  ctx.restore();
+};
+
+const doughnutLegendLabels = (chart) => {
+  const data = chart.data || {};
+  const dataset = data.datasets && data.datasets[0] ? data.datasets[0] : {};
+  const values = dataset.data || [];
+  const total = values.reduce((sum, value) => sum + (Number(value) || 0), 0);
+  return (data.labels || []).map((label, index) => {
+    const value = Number(values[index]) || 0;
+    const percent = total > 0 ? Math.round((value / total) * 100) : 0;
+    return {
+      text: label + " " + percent + "%",
+      fillStyle:
+        dataset.backgroundColor && dataset.backgroundColor[index]
+          ? dataset.backgroundColor[index]
+          : "#94a3b8",
+      strokeStyle: "transparent",
+      lineWidth: 0,
+      hidden: false,
+      index: index,
+    };
+  });
+};
+
+const doughnutTooltipLabel = (context) => {
+  const values =
+    context.dataset && context.dataset.data ? context.dataset.data : [];
+  const total = values.reduce((sum, value) => sum + (Number(value) || 0), 0);
+  const value = Number(context.parsed) || 0;
+  const percent = total > 0 ? ((value / total) * 100).toFixed(1) : "0.0";
+  return (
+    " " +
+    context.label +
+    "：$" +
+    Math.round(value).toLocaleString() +
+    "（" +
+    percent +
+    "%）"
+  );
+};
+
 const renderExpenseChart = (
   instanceRef,
   canvasId,
@@ -6,201 +71,234 @@ const renderExpenseChart = (
   dashboardScope,
   dashboardMonth,
 ) => {
-  const canvas = document.getElementById(canvasId);
-  if (!canvas) return instanceRef;
-  const ctx = canvas.getContext("2d");
-  if (instanceRef) {
-    instanceRef.destroy();
-    instanceRef = null;
-  }
-  if (canvas.width > 0 && canvas.height > 0 && ctx) {
-    const expMonth = dashboardMonth || "";
-    const exp = {};
-    let tot = 0;
-    (transactions || []).forEach((tx) => {
-      let txDate = tx && tx.date ? tx.date : "";
-      if (
-        tx &&
-        !tx.is_refunded &&
-        !tx.is_refund &&
-        txDate.length >= 7 &&
-        expMonth.length >= 7 &&
-        txDate.substring(0, 7) === expMonth.substring(0, 7)
-      ) {
-        if (dashboardScope !== "all" && tx.scope !== dashboardScope) return;
-        (tx.debits || []).forEach((d) => {
-          let a = accounts.find((ac) => ac && ac.id === d.account_id);
-          if (a && a.type === "Expense") {
-            let cat = a.category || "未分類";
-            let amt = Number(d.amount) || 0;
-            if (!exp[cat]) exp[cat] = 0;
-            exp[cat] += amt;
-            tot += amt;
-          }
-        });
-      }
-    });
-    if (tot > 0) {
-      let labels = Object.keys(exp);
-      let values = Object.values(exp);
-      instanceRef = new Chart(ctx, {
-        type: "doughnut",
-        data: {
-          labels: labels,
-          datasets: [
-            {
-              data: values,
-              // 🌟 替換為低飽和的莫蘭迪暖色系 (補齊至8色)
-              backgroundColor: [
-                "#E5989B", // 柔和玫瑰粉
-                "#F8AD9D", // 珊瑚橘粉
-                "#FFB4A2", // 蜜桃色
-                "#FFCDB2", // 奶油杏
-                "#B5838D", // 莫蘭迪紫紅
-                "#6D6875", // 沉穩灰紫
-                "#9B9B7A", // 灰綠
-                "#D4A373", // 焦糖杏
-              ],
-              borderWidth: 0,
-              hoverOffset: 4,
-            },
-          ],
-        },
-        options: {
-          cutout: "65%", // 🌟 讓甜甜圈變細一點，視覺更現代
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: {
-            legend: {
-              position: "right",
-              labels: {
-                color: "#475569",
-                usePointStyle: true, // 🌟 圖例改為圓點形狀
-                boxWidth: 8, // 🌟 縮小圓點尺寸
-                font: { size: 11 }, // 🌟 微調字體大小
-              },
-            },
-          },
-        },
+  const prepared = prepareChartCanvas(instanceRef, canvasId);
+  instanceRef = prepared.instanceRef;
+  if (!prepared.canvas) return instanceRef;
+
+  const expMonth = dashboardMonth || "";
+  const exp = {};
+  let tot = 0;
+  (transactions || []).forEach((tx) => {
+    let txDate = tx && tx.date ? tx.date : "";
+    if (
+      tx &&
+      !tx.is_refunded &&
+      !tx.is_refund &&
+      txDate.length >= 7 &&
+      expMonth.length >= 7 &&
+      txDate.substring(0, 7) === expMonth.substring(0, 7)
+    ) {
+      if (dashboardScope !== "all" && tx.scope !== dashboardScope) return;
+      (tx.debits || []).forEach((d) => {
+        let a = (accounts || []).find((ac) => ac && ac.id === d.account_id);
+        if (a && a.type === "Expense") {
+          let cat = a.category || "未分類";
+          let amt = Number(d.amount) || 0;
+          if (!exp[cat]) exp[cat] = 0;
+          exp[cat] += amt;
+          tot += amt;
+        }
       });
     }
+  });
+
+  if (tot <= 0) {
+    drawChartEmptyState(prepared.canvas, prepared.ctx, "本月尚無支出");
+    return instanceRef;
   }
+
+  instanceRef = new Chart(prepared.ctx, {
+    type: "doughnut",
+    data: {
+      labels: Object.keys(exp),
+      datasets: [
+        {
+          data: Object.values(exp),
+          backgroundColor: [
+            "#B5838D",
+            "#D4A373",
+            "#8FA89A",
+            "#C2A878",
+            "#A26769",
+            "#6D6875",
+            "#9B9B7A",
+            "#BC8A6A",
+          ],
+          borderWidth: 0,
+          hoverOffset: 4,
+        },
+      ],
+    },
+    options: {
+      cutout: "65%",
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          position: "right",
+          labels: {
+            color: "#6b6255",
+            usePointStyle: true,
+            boxWidth: 8,
+            font: { size: 11 },
+            generateLabels: doughnutLegendLabels,
+          },
+        },
+        tooltip: { callbacks: { label: doughnutTooltipLabel } },
+      },
+    },
+  });
   return instanceRef;
 };
 
-const renderAssetChart = (instanceRef, canvasId, cTot, sTot, fTot) => {
-  const canvas = document.getElementById(canvasId);
-  if (!canvas) return instanceRef;
-  const ctx = canvas.getContext("2d");
-  if (instanceRef) {
-    instanceRef.destroy();
-    instanceRef = null;
+const renderAssetChart = (instanceRef, canvasId, cTot, sTot, fTot, rTot) => {
+  const prepared = prepareChartCanvas(instanceRef, canvasId);
+  instanceRef = prepared.instanceRef;
+  if (!prepared.canvas) return instanceRef;
+
+  // 資產配置只放正值；應收款項獨立顯示，不混入流動資金。
+  const entries = [
+    { label: "流動資金總額", value: Number(cTot) || 0, color: "#315C4D" },
+    { label: "應收款項", value: Number(rTot) || 0, color: "#C2A878" },
+    { label: "股票現值", value: Number(sTot) || 0, color: "#7FA6A3" },
+    { label: "固定資產", value: Number(fTot) || 0, color: "#8A6D4B" },
+  ].filter((entry) => entry.value > 0);
+
+  if (entries.length === 0) {
+    drawChartEmptyState(
+      prepared.canvas,
+      prepared.ctx,
+      "目前沒有可顯示的資產配置",
+    );
+    return instanceRef;
   }
-  if (
-    canvas.width > 0 &&
-    canvas.height > 0 &&
-    ctx &&
-    (cTot > 0 || sTot > 0 || fTot > 0)
-  ) {
-    instanceRef = new Chart(ctx, {
-      type: "doughnut",
-      data: {
-        labels: ["流動資金總額", "股票現值", "固定資產"],
-        datasets: [
-          {
-            data: [Math.max(0, cTot), sTot, Math.max(0, fTot)],
-            backgroundColor: ["#3b82f6", "#8b5cf6", "#14b8a6"],
-            borderWidth: 0,
-          },
-        ],
-      },
-      options: {
-        cutout: "65%",
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { position: "right", labels: { color: "#475569" } },
+
+  instanceRef = new Chart(prepared.ctx, {
+    type: "doughnut",
+    data: {
+      labels: entries.map((entry) => entry.label),
+      datasets: [
+        {
+          data: entries.map((entry) => entry.value),
+          backgroundColor: entries.map((entry) => entry.color),
+          borderWidth: 0,
+          hoverOffset: 4,
         },
+      ],
+    },
+    options: {
+      cutout: "65%",
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          position: "right",
+          labels: {
+            color: "#6b6255",
+            usePointStyle: true,
+            boxWidth: 8,
+            generateLabels: doughnutLegendLabels,
+          },
+        },
+        tooltip: { callbacks: { label: doughnutTooltipLabel } },
       },
-    });
-  }
+    },
+  });
   return instanceRef;
 };
 
 const renderNetWorthChart = (instanceRef, canvasId, histLabels, histData) => {
-  const canvas = document.getElementById(canvasId);
-  if (!canvas) return instanceRef;
-  const ctx = canvas.getContext("2d");
-  if (instanceRef) {
-    instanceRef.destroy();
-    instanceRef = null;
-  }
-  if (canvas.width > 0 && canvas.height > 0 && ctx) {
-    instanceRef = new Chart(ctx, {
-      type: "line",
-      data: {
-        labels: histLabels,
-        datasets: [
-          {
-            label: "淨資產",
-            data: histData,
-            borderColor: "#6366f1",
-            backgroundColor: "rgba(99,102,241,0.2)",
-            fill: true,
-            tension: 0.4,
+  const prepared = prepareChartCanvas(instanceRef, canvasId);
+  instanceRef = prepared.instanceRef;
+  if (!prepared.canvas) return instanceRef;
+
+  const values = (histData || []).map((value) => Number(value) || 0);
+  const minValue = values.length ? Math.min.apply(null, values) : 0;
+  instanceRef = new Chart(prepared.ctx, {
+    type: "line",
+    data: {
+      labels: histLabels || [],
+      datasets: [
+        {
+          label: "淨資產",
+          data: values,
+          borderColor: "#315C4D",
+          backgroundColor: "rgba(49,92,77,0.16)",
+          fill: true,
+          tension: 0.4,
+          pointRadius: 2,
+          pointBackgroundColor: "#315C4D",
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: (context) =>
+              " 淨資產：$" +
+              Math.round(Number(context.parsed.y) || 0).toLocaleString(),
           },
-        ],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: {
-          y: { ticks: { color: "#94a3b8" } },
-          x: { ticks: { color: "#94a3b8" } },
         },
       },
-    });
-  }
+      scales: {
+        y: {
+          suggestedMin: minValue < 0 ? minValue * 1.15 : undefined,
+          ticks: {
+            color: "#8a8172",
+            maxTicksLimit: 6,
+            callback: (value) => {
+              const amount = Number(value) || 0;
+              if (Math.abs(amount) >= 10000) {
+                return "$" + Math.round(amount / 1000) + "k";
+              }
+              return "$" + amount.toLocaleString();
+            },
+          },
+          grid: { color: "rgba(138,129,114,0.16)" },
+        },
+        x: {
+          ticks: {
+            color: "#8a8172",
+            autoSkip: true,
+            maxTicksLimit: 6,
+            maxRotation: 0,
+          },
+          grid: { display: false },
+        },
+      },
+    },
+  });
   return instanceRef;
 };
 
 const renderProjectChart = (chartInstance, canvasId, projectStats) => {
-  const canvas = document.getElementById(canvasId);
-  if (chartInstance) {
-    chartInstance.destroy();
-    chartInstance = null;
-  }
-  if (
-    !canvas ||
-    canvas.width <= 0 ||
-    canvas.height <= 0 ||
-    !projectStats ||
-    projectStats.length === 0
-  )
+  const prepared = prepareChartCanvas(chartInstance, canvasId);
+  chartInstance = prepared.instanceRef;
+  if (!prepared.canvas) return chartInstance;
+  if (!projectStats || projectStats.length === 0) {
+    drawChartEmptyState(prepared.canvas, prepared.ctx, "目前沒有專案支出");
     return chartInstance;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return chartInstance;
+  }
 
-  const labels = projectStats.map((p) => p.name || "未命名");
-  const data = projectStats.map((p) => p.spent || 0);
-  const bgColors = [
-    "#f43f5e",
-    "#3b82f6",
-    "#10b981",
-    "#f59e0b",
-    "#8b5cf6",
-    "#06b6d4",
-  ];
-
-  return new Chart(ctx, {
+  return new Chart(prepared.ctx, {
     type: "doughnut",
     data: {
-      labels: labels,
+      labels: projectStats.map((p) => p.name || "未命名"),
       datasets: [
         {
-          data: data,
-          backgroundColor: bgColors,
+          data: projectStats.map((p) => Number(p.spent) || 0),
+          backgroundColor: [
+            "#315C4D",
+            "#C2A878",
+            "#7FA6A3",
+            "#B5838D",
+            "#8A6D4B",
+            "#6D6875",
+          ],
           borderWidth: 0,
           hoverOffset: 4,
         },
@@ -212,8 +310,13 @@ const renderProjectChart = (chartInstance, canvasId, projectStats) => {
       plugins: {
         legend: {
           position: "right",
-          labels: { color: "#64748b", font: { size: 10 } },
+          labels: {
+            color: "#6b6255",
+            font: { size: 10 },
+            generateLabels: doughnutLegendLabels,
+          },
         },
+        tooltip: { callbacks: { label: doughnutTooltipLabel } },
       },
       cutout: "65%",
     },

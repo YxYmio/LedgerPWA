@@ -52,6 +52,83 @@ const b64DecodeUnicode = (str) => {
   }
 };
 
+// 分帳分享連結 v2：精簡陣列 + deflate 壓縮；不支援壓縮時退回 v1 精簡編碼。
+const bytesToBase64Url = (bytes) => {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode.apply(
+      null,
+      bytes.subarray(i, i + chunkSize),
+    );
+  }
+  return btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+};
+
+const base64UrlToBytes = (str) => {
+  let normalized = String(str || "")
+    .replace(/\s/g, "+")
+    .replace(/-/g, "+")
+    .replace(/_/g, "/");
+  while (normalized.length % 4 !== 0) normalized += "=";
+  const binary = atob(normalized);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+};
+
+const encodeSharedPayload = async (payload) => {
+  const json = JSON.stringify(payload);
+  let bytes;
+  try {
+    bytes =
+      typeof TextEncoder === "function"
+        ? new TextEncoder().encode(json)
+        : base64UrlToBytes(b64EncodeUnicode(json));
+  } catch (e) {
+    return "1." + b64EncodeUnicode(json);
+  }
+  try {
+    if (typeof CompressionStream === "function") {
+      const stream = new Blob([bytes])
+        .stream()
+        .pipeThrough(new CompressionStream("deflate-raw"));
+      const compressed = new Uint8Array(
+        await new Response(stream).arrayBuffer(),
+      );
+      return "2." + bytesToBase64Url(compressed);
+    }
+  } catch (e) {
+    // 壓縮失敗時使用未壓縮精簡格式，確保分享仍可使用。
+  }
+  return "1." + bytesToBase64Url(bytes);
+};
+
+const decodeSharedPayload = async (str) => {
+  const value = String(str || "");
+  if (value.indexOf("2.") === 0) {
+    const bytes = base64UrlToBytes(value.substring(2));
+    const stream = new Blob([bytes])
+      .stream()
+      .pipeThrough(new DecompressionStream("deflate-raw"));
+    const text = await new Response(stream).text();
+    return JSON.parse(text);
+  }
+  if (value.indexOf("1.") === 0) {
+    const encoded = value.substring(2);
+    if (typeof TextDecoder !== "function") {
+      return JSON.parse(b64DecodeUnicode(encoded));
+    }
+    const bytes = base64UrlToBytes(encoded);
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+  // 舊版物件格式連結。
+  return JSON.parse(b64DecodeUnicode(value));
+};
+
 const fetchWithTimeout = async (url, options = {}, timeout = 5000) => {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), timeout);

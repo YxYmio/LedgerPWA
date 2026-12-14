@@ -61,7 +61,30 @@
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
     <script>
-      tailwind.config = { darkMode: "class" };
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            colors: {
+              blue: {
+                50: "#EEF4F0", 100: "#DCE8DF", 200: "#B9D0C0", 300: "#8FB09B",
+                400: "#63907A", 500: "#47745F", 600: "#315C4D", 700: "#284B3F",
+                800: "#203C33", 900: "#1A3029", 950: "#12241E",
+              },
+              indigo: {
+                50: "#F3F1E9", 100: "#E8E2D2", 200: "#D5C6A6", 300: "#C2A878",
+                400: "#8FA89A", 500: "#6E8B7C", 600: "#52796A", 700: "#426355",
+                800: "#344F44", 900: "#293F37", 950: "#1C2C26",
+              },
+              slate: {
+                50: "#FAF8F3", 100: "#F3EFE6", 200: "#E7E0D2", 300: "#D6CBB8",
+                400: "#A99F8D", 500: "#7D7668", 600: "#5F594E", 700: "#47423A",
+                800: "#332F2A", 900: "#24211D", 950: "#191713",
+              },
+            },
+          },
+        },
+      };
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {
           navigator.serviceWorker.register("./sw.js").then(reg => {
@@ -146,7 +169,7 @@ localStorage.clear();
       <!-- [修改] 加入 md 與 lg 的最大寬度，解鎖平板與寬螢幕佈局 -->
       <div
         v-if="isAppReady"
-        class="max-w-md md:max-w-3xl lg:max-w-4xl mx-auto min-h-screen bg-slate-50 dark:bg-slate-900 shadow-xl relative pb-[80px] transition-all duration-300"
+        class="max-w-md md:max-w-3xl lg:max-w-4xl mx-auto min-h-screen bg-slate-50 dark:bg-slate-900 shadow-xl relative pb-[calc(env(safe-area-inset-bottom)+104px)] transition-all duration-300"
         v-cloak
       >
         <!-- ================= 全域遮罩與抽屜選單 ================= -->
@@ -569,9 +592,13 @@ localStorage.clear();
 
           <div class="flex gap-4 flex-shrink-0 items-center">
             <!-- 加上 .stop 防止點擊同步按鈕時觸發返回總覽 -->
+            <span class="hidden sm:inline text-xs font-bold text-blue-100">{{
+              syncStatusText
+            }}</span>
             <button
               @click.stop="syncWithGoogleDrive(true)"
-              title="強制同步"
+              :title="'強制同步（目前：' + syncStatusText + '）'"
+              :aria-label="'強制同步，目前' + syncStatusText"
               class="relative bg-blue-800 p-2 rounded-full hover:bg-blue-600 transition"
             >
               <svg
@@ -1253,7 +1280,7 @@ localStorage.clear();
 
                 <select
                   v-model="newTx.paymentAcc"
-                  class="w-full border p-2.5 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white mt-2"
+                  class="w-full min-w-0 truncate border p-2.5 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white mt-2"
                 >
                   <option value="" disabled>請選擇扣款帳戶</option>
                   <option
@@ -1413,7 +1440,7 @@ localStorage.clear();
                 </div>
                 <select
                   v-model="newTx.paymentAcc"
-                  class="w-full border p-2.5 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white mt-2"
+                  class="w-full min-w-0 truncate border p-2.5 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white mt-2"
                 >
                   <option value="" disabled>請選擇入帳帳戶</option>
                   <option
@@ -1817,7 +1844,7 @@ localStorage.clear();
                 <select
                   v-if="newTx.investAction !== 'stock_dividend'"
                   v-model="newTx.paymentAcc"
-                  class="w-full border p-2.5 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white mt-2"
+                  class="w-full min-w-0 truncate border p-2.5 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white mt-2"
                 >
                   <option value="" disabled>請選擇交割扣款/入帳帳戶</option>
                   <option
@@ -2298,6 +2325,7 @@ localStorage.clear();
             <div
               v-for="tx in paginatedTransactions"
               :key="tx && tx.id ? tx.id : ''"
+              @scroll.passive="handleSwipeScroll"
               class="swipe-container mb-3 flex overflow-x-auto snap-x snap-mandatory rounded-xl border dark:border-slate-700 shadow-sm bg-slate-50 dark:bg-slate-900 transition-all hover:border-blue-300"
               style="content-visibility: auto; contain-intrinsic-size: auto 100px;"
               :class="{'opacity-60': tx && (tx.is_refunded || tx.is_refund || tx.is_reimbursed)}"
@@ -2370,6 +2398,12 @@ localStorage.clear();
                   >
                     借: {{ getDebitAccName(tx) }} / 貸: {{ getCreditAccName(tx)
                     }}
+                  </div>
+                  <div
+                    v-if="getSettlementBreakdown(tx)"
+                    class="text-[11px] text-blue-700 dark:text-blue-300 mt-1.5 bg-blue-50 dark:bg-blue-900/30 px-1.5 py-0.5 rounded border border-blue-100 dark:border-blue-800"
+                  >
+                    {{ getSettlementBreakdown(tx) }}
                   </div>
 
                   <div v-if="tx && (tx.receipt_image || tx.receipt_image_id)" class="mt-2">
@@ -2712,10 +2746,11 @@ localStorage.clear();
                   <div class="text-xs text-slate-500 mb-2">
                     成員:
                     <span
-                      v-for="m in (proj && proj.members ? proj.members : [])"
+                      v-for="(m, idx) in (proj && proj.members ? proj.members : [])"
                       :key="m.name"
-                      >{{ m.name }}
-                    </span>
+                      >{{ m.name
+                      }}{{ idx < proj.members.length - 1 ? '、' : '' }}</span
+                    >
                   </div>
 
                   <!-- 狀態標籤與明細按鈕整齊放在底部 -->
@@ -2919,7 +2954,7 @@ localStorage.clear();
                   activeSplitProject.name : '' }}
                 </h2>
                 <button
-                  @click="shareGroupSettlement"
+                  @click="openShareOptions"
                   class="p-2 bg-indigo-100 text-indigo-700 rounded-full dark:bg-indigo-900/40 dark:text-indigo-300"
                 >
                   <svg
@@ -3084,6 +3119,8 @@ localStorage.clear();
                         >{{ rec && rec.payer ? rec.payer : '' }}</span
                       >
                       先付
+                      <span v-if="rec && rec.date">・{{ rec.date }}</span>
+                      <span>・{{ getSplitRecordCategory(rec) }}</span>
                     </div>
                   </div>
                   <div class="flex items-center gap-3">
@@ -5203,8 +5240,8 @@ localStorage.clear();
                     type="number"
                     inputmode="decimal"
                     step="0.0001"
-                    v-model.number="data.currencyRates[cur]"
-                    @change="autoBackup"
+                    :value="formatCurrencyRate(rate)"
+                    @change="updateCurrencyRate(cur, $event)"
                     class="flex-1 border p-2 rounded-lg dark:bg-slate-700 outline-none text-sm bg-slate-50 dark:text-white"
                   />
                   <button
@@ -7934,6 +7971,13 @@ localStorage.clear();
           <div
             class="bg-white dark:bg-slate-800 w-full max-w-sm rounded-3xl p-8 shadow-2xl flex flex-col items-center text-center relative overflow-hidden border border-blue-200 dark:border-slate-700"
           >
+            <button
+              @click="dismissOnboarding"
+              aria-label="關閉歡迎視窗"
+              class="absolute top-4 right-4 w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300 font-black"
+            >
+              ×
+            </button>
             <div
               class="w-16 h-16 bg-blue-100 dark:bg-blue-900/50 rounded-full flex items-center justify-center text-blue-600 dark:text-blue-400 mb-4 shadow-inner"
             >
@@ -7981,6 +8025,12 @@ localStorage.clear();
                 <path d="M5 12h14" />
                 <path d="m12 5 7 7-7 7" />
               </svg>
+            </button>
+            <button
+              @click="dismissOnboarding"
+              class="w-full mt-3 text-slate-500 dark:text-slate-400 p-2.5 rounded-xl font-bold"
+            >
+              稍後再說
             </button>
           </div>
         </div>
@@ -8371,7 +8421,7 @@ localStorage.clear();
                 </div>
                 <select
                   v-model="groupSplitRecordForm.advanceAcc"
-                  class="w-full border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white font-bold text-indigo-700"
+                  class="w-full min-w-0 truncate border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white font-bold text-indigo-700"
                 >
                   <option value="" disabled>請選擇扣款帳戶 (必填)</option>
                   <option
@@ -8667,6 +8717,65 @@ localStorage.clear();
           </div>
         </div>
 
+        <!-- 分帳分享格式選擇 -->
+        <div
+          v-if="showShareOptionsModal"
+          @click.self="closeShareOptions"
+          class="fixed inset-0 bg-black/60 z-[99999] flex items-end sm:items-center justify-center p-4"
+        >
+          <div
+            class="bg-white dark:bg-slate-800 w-full max-w-sm rounded-3xl p-5 shadow-2xl border dark:border-slate-700"
+          >
+            <div class="flex justify-between items-center mb-4">
+              <h3 class="text-lg font-black text-slate-800 dark:text-white">
+                分享結算
+              </h3>
+              <button
+                @click="closeShareOptions"
+                aria-label="關閉分享選項"
+                class="w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300 font-black"
+              >
+                ×
+              </button>
+            </div>
+            <div class="space-y-2.5">
+              <button
+                @click="shareGroupSettlement('concise')"
+                class="w-full text-left bg-blue-600 hover:bg-blue-700 text-white p-3.5 rounded-xl font-bold shadow"
+              >
+                簡潔文字＋連結
+                <span class="block text-xs font-normal opacity-80 mt-0.5"
+                  >總支出、轉帳指示與明細連結</span
+                >
+              </button>
+              <button
+                @click="shareGroupSettlement('complete')"
+                class="w-full text-left bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/30 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 p-3.5 rounded-xl font-bold border border-blue-100 dark:border-blue-800"
+              >
+                完整明細文字＋連結
+                <span class="block text-xs font-normal opacity-80 mt-0.5"
+                  >列出每一筆代墊</span
+                >
+              </button>
+              <button
+                @click="shareGroupSettlement('image')"
+                class="w-full text-left bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-900/30 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 p-3.5 rounded-xl font-bold border border-indigo-100 dark:border-indigo-800"
+              >
+                結算圖
+                <span class="block text-xs font-normal opacity-80 mt-0.5"
+                  >摘要與轉帳指示圖片，明細在連結</span
+                >
+              </button>
+              <button
+                @click="shareGroupSettlement('link')"
+                class="w-full text-left bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 p-3.5 rounded-xl font-bold"
+              >
+                只複製連結
+              </button>
+            </div>
+          </div>
+        </div>
+
         <!-- [全新 Phase 4] 唯讀版：群組動態結算報告 (Magic Link 專用) -->
         <div
           v-if="showSharedSettlementModal"
@@ -8741,6 +8850,29 @@ localStorage.clear();
                 class="text-sm text-red-600 dark:text-red-400 font-bold bg-red-50 dark:bg-red-900/20 border border-red-100 dark:border-red-800/50 p-4 rounded-xl text-center"
               >
                 這條分享連結已損壞或內容不完整，請請分享者重新產生連結。
+              </div>
+              <div
+                v-if="sharedData && !sharedData.error"
+                class="grid grid-cols-3 gap-2 text-center"
+              >
+                <div class="bg-slate-50 dark:bg-slate-900/50 rounded-xl p-3 border dark:border-slate-700">
+                  <div class="text-[11px] text-slate-500 font-bold">總支出</div>
+                  <div class="font-black text-slate-800 dark:text-white">
+                    ${{ formatNumber(sharedData && sharedData.total ? sharedData.total : 0) }}
+                  </div>
+                </div>
+                <div class="bg-slate-50 dark:bg-slate-900/50 rounded-xl p-3 border dark:border-slate-700">
+                  <div class="text-[11px] text-slate-500 font-bold">代墊筆數</div>
+                  <div class="font-black text-slate-800 dark:text-white">
+                    {{ sharedData && sharedData.recordCount ? sharedData.recordCount : 0 }} 筆
+                  </div>
+                </div>
+                <div class="bg-slate-50 dark:bg-slate-900/50 rounded-xl p-3 border dark:border-slate-700">
+                  <div class="text-[11px] text-slate-500 font-bold">成員</div>
+                  <div class="font-black text-slate-800 dark:text-white">
+                    {{ sharedData && sharedData.memberCount ? sharedData.memberCount : 0 }} 位
+                  </div>
+                </div>
               </div>
               <!-- 最佳化轉帳路徑 -->
               <div>
@@ -8856,6 +8988,10 @@ localStorage.clear();
                           >{{ rec && rec.p ? rec.p : '' }}</span
                         >
                         先付
+                        <span v-if="rec && rec.date">・{{ rec.date }}</span>
+                        <span v-if="rec && rec.category"
+                          >・{{ rec.category }}</span
+                        >
                       </div>
                     </div>
                     <span
