@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.32"); // 新增：此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.33"); // 新增：此處與 sw.js 中的 CACHE_NAME 保持一致
     const deferredPrompt = ref(null);
     const showInstallBanner = ref(false);
 
@@ -25,10 +25,12 @@ const app = createApp({
       if (deferredPrompt.value) {
         deferredPrompt.value.prompt();
         const { outcome } = await deferredPrompt.value.userChoice;
-        if (outcome === "accepted") {
-          showInstallBanner.value = false;
-        }
+        // 無論接受或拒絕，prompt 都只能用一次；關閉橫幅避免留下按了沒反應的按鈕。
+        showInstallBanner.value = false;
         deferredPrompt.value = null;
+        if (outcome !== "accepted") {
+          try { localStorage.setItem("kadu_install_dismissed", "1"); } catch (e) {}
+        }
       }
     };
 
@@ -69,6 +71,7 @@ const app = createApp({
       if (isSyncing.value) return "同步中";
       if (syncStatus.value === "ok") return "已同步";
       if (syncStatus.value === "offline") return "離線";
+      if (syncStatus.value === "warning") return "同步警告";
       return "同步失敗";
     });
     const dashboardMonth = ref(getLocalISODate().substring(0, 7));
@@ -685,7 +688,7 @@ const app = createApp({
     const qaList = ref([
       {
         q: "Q1：資料存在哪裡？安全嗎？",
-        a: "卡度記帳是純前端應用，所有資料皆<strong class='text-rose-500 dark:text-rose-400'>預設加密儲存於您的設備本機 (IndexedDB)</strong> 中。如果您開啟了 Google Drive 同步，系統才會將加密後的備份檔上傳至「您自己的」雲端硬碟。開發者無法看見您的任何資料。",
+        a: "卡度記帳是純前端應用，資料預設存於您的設備本機 (IndexedDB)。未啟用 PIN 時本機與 Drive 備份為一般 JSON；啟用 PIN 後，本機帳本備份與 Google Drive 上傳內容會以 PIN 衍生金鑰加密。4 位數 PIN 主要防窺，強度有限，仍請保管好設備與 Google 帳號。",
       },
       {
         q: "Q2：什麼是「公款代墊」與「報銷入帳」？",
@@ -705,7 +708,7 @@ const app = createApp({
       },
       {
         q: "Q6：忘記 PIN 碼防窺鎖怎麼辦？",
-        a: "基於資安設計，密碼僅存於您的設備且單向加密。若忘記密碼，只能在解鎖畫面點擊「強制重置」，輸入大寫「RESET」清空本機資料。重置後，若您先前有啟用 Google Drive，可重新授權連線並一鍵還原雲端備份。",
+        a: "PIN 不以明文儲存，系統只保存加鹽驗證值，解鎖後 PIN 僅保留在目前工作階段記憶體。若忘記 PIN，加密備份無法還原，只能在解鎖畫面點擊「強制重置」清空本機資料；雲端若也是加密備份，仍需要原 PIN 才能讀取。",
       },
       {
         q: "Q7：「個人」與「家庭」的帳務歸屬有何差異？",
@@ -713,7 +716,7 @@ const app = createApp({
       },
       {
         q: "Q8：如何使用「多帳本」功能？",
-        a: "多帳本可以讓您將「公司帳」與「個人帳」完全獨立。在「設定 > 帳本管理與切換」中可建立新帳本，每個帳本皆擁有獨立的資產、明細與 Google Drive 備份檔，切換時系統會自動加密存檔當前進度。",
+        a: "多帳本可以讓您將「公司帳」與「個人帳」完全獨立。在「設定 > 帳本管理與切換」中可建立新帳本，每個帳本皆擁有獨立的資產、明細與 Google Drive 備份檔，啟用 PIN 時，切換帳本會以加密形式存檔當前進度。",
       },
       {
         q: "Q9：什麼是「高頻記帳範本」？",
@@ -775,7 +778,7 @@ const app = createApp({
       googleToken: "",
       fileId: "",
       pinEnabled: false,
-      pinCode: "0000",
+      pinVerifier: null,
       pinHint: "",
       notificationsEnabled: false,
       currentBookId: "default",
@@ -785,12 +788,16 @@ const app = createApp({
       appearanceTheme: "c",
     });
 
+    let sessionPin = "";
+    let legacyPin = "";
     const appearanceOptions = [
-      { id: "a", name: "A 霧海藍灰", desc: "沉穩藍灰", primary: "#486581", accent: "#7FA6A3", bg: "#F7F8F7" },
-      { id: "b", name: "B 深墨綠＋米白", desc: "深綠配米白", primary: "#315C4D", accent: "#C2A878", bg: "#F7F5EF" },
-      { id: "c", name: "C 暖陶土灰", desc: "目前預設", primary: "#8A7163", accent: "#A67C5E", bg: "#FAFAF8" },
-      { id: "d", name: "D 淡紫灰", desc: "柔和紫灰", primary: "#6D6875", accent: "#B5838D", bg: "#F8F7FA" },
-      { id: "royal", name: "原本寶藍色", desc: "經典寶藍", primary: "#2563EB", accent: "#4F46E5", bg: "#F8FAFC" },
+      { id: "a", name: "霧海藍灰" },
+      { id: "b", name: "深墨綠" },
+      { id: "c", name: "暖陶土" },
+      { id: "d", name: "淡紫灰" },
+      { id: "royal", name: "經典寶藍" },
+      { id: "cream", name: "奶油米白" },
+      { id: "lake", name: "湖水綠" },
     ];
     const applyAppearanceTheme = (themeId) => {
       const valid = appearanceOptions.some((option) => option.id === themeId);
@@ -2131,8 +2138,11 @@ const app = createApp({
           }
 
           let finalDesc = parsed.desc;
-          if (parsed.tags && parsed.tags.length > 0)
-            finalDesc += " " + parsed.tags.map((t) => "#" + t).join(" ");
+          const descTags = (parsed.tags || []).filter(
+            (t) => t !== parsed.categoryName && finalDesc.indexOf(t) < 0,
+          );
+          if (descTags.length > 0)
+            finalDesc += " " + descTags.map((t) => "#" + t).join(" ");
           newTx.desc = finalDesc.trim();
         };
 
@@ -3415,6 +3425,7 @@ const app = createApp({
           newTx.amount = null;
           newTx.desc = "";
           newTx.isInst = false;
+          newTx.isReimbursement = false;
           autoBackup(true, true);
           updateCharts();
           alert("✅ 分期建立成功！");
@@ -3631,6 +3642,7 @@ const app = createApp({
       data.transactions.unshift(txObj);
       newTx.amount = null;
       newTx.desc = "";
+      newTx.isReimbursement = false;
       newTx.receiptImage = null;
       newTx.receiptImageId = null; // 補上清空 ID
       newTx.currency = "TWD";
@@ -3647,6 +3659,9 @@ const app = createApp({
     };
 
     const switchBook = async (targetId) => {
+      if (settings.pinEnabled && sessionPin.length !== 4) {
+        return alert("⚠️ PIN 尚未解鎖，已取消切換帳本，避免覆寫加密備份。");
+      }
       let newId = currentBookId.value;
       if (targetId && targetId.target && targetId.target.value) {
         newId = targetId.target.value;
@@ -3658,8 +3673,8 @@ const app = createApp({
 
       // [資安升級 Phase 3] 切換前將舊帳本加密存檔
       let oldDataStr = JSON.stringify(data);
-      if (settings.pinEnabled && settings.pinCode.length === 4) {
-        oldDataStr = await CryptoUtils.encrypt(oldDataStr, settings.pinCode);
+      if (settings.pinEnabled && sessionPin.length === 4) {
+        oldDataStr = await CryptoUtils.encrypt(oldDataStr, sessionPin);
       }
       // 將當下記憶體中的資料寫入「舊 ID」的資料庫中
       await StorageDB.set("ledger_backup_" + oldId, oldDataStr);
@@ -3679,10 +3694,17 @@ const app = createApp({
       if (backup) {
         let decryptedStr = backup;
         // [資安升級 Phase 3] 載入新帳本時解密
-        if (settings.pinEnabled && settings.pinCode.length === 4) {
-          decryptedStr = await CryptoUtils.decrypt(backup, settings.pinCode);
+        if (settings.pinEnabled && sessionPin.length === 4) {
+          decryptedStr = await CryptoUtils.decrypt(backup, sessionPin);
         }
-        if (decryptedStr) Object.assign(data, JSON.parse(decryptedStr));
+        if (!decryptedStr) {
+          alert("⚠️ 目標帳本備份無法解密，已保留目前畫面資料，請確認 PIN 或使用備份救援。");
+          resetData();
+          if (typeof setupDefaultData === "function")
+            setupDefaultData(data, typeof DEFAULT_CATEGORIES !== "undefined" ? DEFAULT_CATEGORIES : {});
+        } else {
+          Object.assign(data, JSON.parse(decryptedStr));
+        }
       } else {
         data.version = "6.4.0";
       }
@@ -4391,130 +4413,268 @@ const app = createApp({
         }
       }
     };
-    // --- 新增：發票 QR Code 掃描器邏輯 ---
+    // --- 電子發票 QR Code 掃描器：主鏡頭、變焦、點按對焦與照片備援 ---
     const showScannerModal = ref(false);
+    const scannerStatus = ref("");
     let html5QrCode = null;
+    let scannerTimeout = null;
+    let scannerVideoEl = null;
+    let scannerTapHandler = null;
+    let scannerNonInvoiceAt = 0;
+
+    const clearScannerTimers = () => {
+      if (scannerTimeout) clearTimeout(scannerTimeout);
+      scannerTimeout = null;
+      if (scannerVideoEl && scannerTapHandler)
+        scannerVideoEl.removeEventListener("click", scannerTapHandler);
+      scannerVideoEl = null;
+      scannerTapHandler = null;
+    };
+
+    const handleDecodedInvoice = (decodedText) => {
+      if (
+        decodedText &&
+        decodedText.length >= 37 &&
+        /^[A-Z]{2}\d{8}\d{7}/.test(decodedText)
+      ) {
+        try {
+          let rocYear = parseInt(decodedText.substring(10, 13), 10);
+          let month = decodedText.substring(13, 15);
+          let day = decodedText.substring(15, 17);
+          let invoiceDate = `${rocYear + 1911}-${month}-${day}`;
+          let totalAmount = parseInt(decodedText.substring(29, 37), 16);
+          let invNumber = decodedText.substring(0, 10);
+          entryMode.value = "expense";
+          newTx.currency = "TWD";
+          newTx.date = invoiceDate;
+          newTx.amount = totalAmount;
+          if (!newTx.desc || newTx.desc === "無摘要") {
+            newTx.desc = `發票 ${invNumber}`;
+          } else if (!newTx.desc.includes(invNumber)) {
+            newTx.desc += ` (發票 ${invNumber})`;
+          }
+          if (navigator.vibrate) navigator.vibrate(200);
+          stopScanner();
+          setTimeout(() => {
+            alert(`✅ 發票掃描成功！\n\n日期：${invoiceDate}\n金額：$${totalAmount}`);
+          }, 100);
+          return true;
+        } catch (e) {
+          console.warn("發票解析錯誤:", e);
+        }
+      }
+      const now = Date.now();
+      if (now - scannerNonInvoiceAt > 2500) {
+        scannerNonInvoiceAt = now;
+        scannerStatus.value =
+          "已掃到 QR，但不是電子發票左側 QR。請改對準左側，並把發票拉遠一點。";
+      }
+      return false;
+    };
+
+    const chooseRearCameraId = async () => {
+      try {
+        if (!Html5Qrcode.getCameras) return "";
+        const cameras = await Html5Qrcode.getCameras();
+        if (!cameras || cameras.length === 0) return "";
+        const scored = cameras.map((camera, index) => {
+          const label = String(camera.label || "").toLowerCase();
+          let score = 0;
+          if (/back|rear|environment|後|背面/.test(label)) score += 40;
+          if (/main|wide|主|廣角/.test(label)) score += 15;
+          if (/ultra|0\.5|超廣角/.test(label)) score -= 50;
+          if (/tele|zoom|望遠|長焦/.test(label)) score -= 35;
+          if (/macro|微距/.test(label)) score -= 25;
+          if (/front|user|前|自拍/.test(label)) score -= 60;
+          // 標籤空白時不猜 deviceId，交給 facingMode 選後置鏡頭。
+          if (!label) score = -100;
+          return { id: camera.id, score: score, index: index };
+        });
+        scored.sort((a, b) => b.score - a.score || a.index - b.index);
+        return scored[0] && scored[0].score > -100 ? scored[0].id : "";
+      } catch (e) {
+        return "";
+      }
+    };
+
+    const applyScannerEnhancements = async () => {
+      if (!html5QrCode) return;
+      try {
+        const capabilities =
+          html5QrCode.getRunningTrackCapabilities &&
+          html5QrCode.getRunningTrackCapabilities();
+        const advanced = [];
+        if (capabilities && capabilities.zoom) {
+          const minZoom = Number(capabilities.zoom.min) || 1;
+          const maxZoom = Number(capabilities.zoom.max) || 1;
+          const targetZoom = Math.min(Math.max(1.8, minZoom), maxZoom);
+          if (targetZoom > minZoom) advanced.push({ zoom: targetZoom });
+        }
+        if (
+          capabilities &&
+          capabilities.focusMode &&
+          capabilities.focusMode.includes("continuous")
+        ) {
+          advanced.push({ focusMode: "continuous" });
+        }
+        if (advanced.length && html5QrCode.applyVideoConstraints) {
+          await html5QrCode.applyVideoConstraints({ advanced: advanced });
+        }
+      } catch (e) {
+        console.warn("相機變焦／對焦設定不支援", e);
+      }
+      const reader = document.getElementById("qr-reader");
+      scannerVideoEl = reader ? reader.querySelector("video") : null;
+      if (scannerVideoEl) {
+        scannerTapHandler = async (event) => {
+          const rect = scannerVideoEl.getBoundingClientRect();
+          const x = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+          const y = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
+          scannerStatus.value = "正在重新對焦…請保持發票穩定。";
+          try {
+            if (html5QrCode && html5QrCode.applyVideoConstraints) {
+              await html5QrCode.applyVideoConstraints({
+                advanced: [
+                  { focusMode: "single-shot", pointsOfInterest: [{ x: x, y: y }] },
+                ],
+              });
+              setTimeout(() => {
+                if (html5QrCode && html5QrCode.applyVideoConstraints) {
+                  html5QrCode
+                    .applyVideoConstraints({ advanced: [{ focusMode: "continuous" }] })
+                    .catch(() => {});
+                }
+              }, 900);
+            }
+          } catch (e) {
+            scannerStatus.value = "此鏡頭不支援點按對焦，請拉遠距離並增加光線。";
+          }
+        };
+        scannerVideoEl.addEventListener("click", scannerTapHandler);
+      }
+    };
+
+    const startScannerCamera = async () => {
+      if (typeof Html5Qrcode === "undefined") {
+        scannerStatus.value = "掃描模組載入失敗，請改用照片上傳或手動輸入。";
+        return;
+      }
+      clearScannerTimers();
+      html5QrCode = new Html5Qrcode("qr-reader");
+      const qrSize = Math.max(
+        200,
+        Math.min(260, Math.floor(window.innerWidth * 0.62)),
+      );
+      const config = {
+        fps: 10,
+        qrbox: { width: qrSize, height: qrSize },
+        aspectRatio: 1.333,
+        disableFlip: false,
+        // 密集發票 QR 在部分 Android 上原生 detector 較不穩，固定用 ZXing。
+        experimentalFeatures: { useBarCodeDetectorIfSupported: false },
+      };
+      const cameraId = await chooseRearCameraId();
+      const attempts = [];
+      if (cameraId) {
+        attempts.push({
+          deviceId: { exact: cameraId },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          focusMode: "continuous",
+          advanced: [{ focusMode: "continuous" }],
+        });
+      }
+      attempts.push({
+        facingMode: "environment",
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+        focusMode: "continuous",
+        advanced: [{ focusMode: "continuous" }],
+      });
+      attempts.push({ facingMode: "environment" });
+
+      let lastError = null;
+      for (const cameraConfig of attempts) {
+        try {
+          await html5QrCode.start(
+            cameraConfig,
+            config,
+            (decodedText) => handleDecodedInvoice(decodedText),
+            () => {},
+          );
+          scannerStatus.value =
+            "請將左側 QR 放在框內，距離約 20–30 公分；模糊時點一下畫面對焦。";
+          await applyScannerEnhancements();
+          scannerTimeout = setTimeout(() => {
+            if (showScannerModal.value) {
+              scannerStatus.value =
+                "還沒掃到：請拉遠、增加光線、擦拭鏡頭，或改用下方照片上傳／手動輸入。";
+            }
+          }, 20000);
+          return;
+        } catch (e) {
+          lastError = e;
+          try { await html5QrCode.stop(); } catch (err) {}
+          try { html5QrCode.clear(); } catch (err) {}
+          html5QrCode = new Html5Qrcode("qr-reader");
+        }
+      }
+      console.warn("相機啟動失敗", lastError);
+      scannerStatus.value =
+        "無法啟動相機。請確認鏡頭權限，或改用照片上傳／手動輸入日期與金額。";
+    };
 
     const startScanner = () => {
       showScannerModal.value = true;
-      // 等待彈窗 DOM 渲染完成後啟動相機
-      nextTick(() => {
-        if (typeof Html5Qrcode === "undefined")
-          return alert("掃描模組載入失敗，請檢查網路連線。");
-        html5QrCode = new Html5Qrcode("qr-reader");
-
-        const qrCodeSuccessCallback = (decodedText, decodedResult) => {
-          // 解析台灣電子發票格式 (擷取前段資訊)
-          // 格式: 字軌(10) + 民國年月日(7) + 隨機碼(4) + 銷售額Hex(8) + 總計額Hex(8)
-          if (
-            decodedText &&
-            decodedText.length >= 37 &&
-            /^[A-Z]{2}\d{8}\d{7}/.test(decodedText)
-          ) {
-            try {
-              // 1. 取得日期並轉換為西元
-              let rocYear = parseInt(decodedText.substring(10, 13), 10);
-              let month = decodedText.substring(13, 15);
-              let day = decodedText.substring(15, 17);
-              let gregorianYear = rocYear + 1911;
-              let invoiceDate = `${gregorianYear}-${month}-${day}`;
-
-              // 2. 取得總計額 (第 29 到 37 字元為 16進制)
-              let hexAmount = decodedText.substring(29, 37);
-              let totalAmount = parseInt(hexAmount, 16);
-
-              // 3. 取得發票號碼
-              let invNumber = decodedText.substring(0, 10);
-
-              // 4. 寫入記帳表單
-              entryMode.value = "expense";
-              newTx.currency = "TWD";
-              newTx.date = invoiceDate;
-              newTx.amount = totalAmount;
-
-              if (!newTx.desc || newTx.desc === "無摘要") {
-                newTx.desc = `發票 ${invNumber}`;
-              } else if (!newTx.desc.includes(invNumber)) {
-                newTx.desc += ` (發票 ${invNumber})`;
-              }
-
-              // 成功震動回饋 (如果手機支援)
-              if (navigator.vibrate) navigator.vibrate(200);
-
-              stopScanner();
-              setTimeout(() => {
-                alert(
-                  `✅ 發票掃描成功！\n\n日期：${invoiceDate}\n金額：$${totalAmount}`,
-                );
-              }, 100);
-            } catch (e) {
-              console.warn("發票解析錯誤:", e);
-            }
-          }
-        };
-
-        const qrSize = Math.max(
-          240,
-          Math.min(340, Math.floor(window.innerWidth * 0.78)),
-        );
-        const config = {
-          fps: 15,
-          qrbox: { width: qrSize, height: qrSize },
-          aspectRatio: 1,
-          experimentalFeatures: { useBarCodeDetectorIfSupported: true },
-          videoConstraints: {
-            facingMode: "environment",
-            width: { ideal: 1920 },
-            height: { ideal: 1080 },
-            focusMode: "continuous",
-            advanced: [{ focusMode: "continuous" }],
-          },
-        };
-        const startWith = (cameraConfig) =>
-          html5QrCode.start(cameraConfig, config, qrCodeSuccessCallback);
-        // 先要求高解析度與連續對焦；裝置不支援時自動退回一般後置相機。
-        startWith({
-          facingMode: "environment",
-          width: { ideal: 1920 },
-          height: { ideal: 1080 },
-          focusMode: "continuous",
-          advanced: [{ focusMode: "continuous" }],
-        }).catch(() =>
-          startWith({ facingMode: "environment" }).catch((err) => {
-            alert(
-              "無法啟動相機或相機無法對焦。請確認鏡頭權限、擦拭鏡頭並拉遠距離；也可以取消掃描後手動輸入日期與金額。",
-            );
-            stopScanner();
-          }),
-        );
-      });
+      scannerStatus.value = "正在啟動相機…";
+      nextTick(() => startScannerCamera());
     };
 
     const stopScanner = () => {
-      showScannerModal.value = false; // 1. 優先無條件隱藏彈窗，確保使用者畫面不卡死
+      showScannerModal.value = false;
+      clearScannerTimers();
       if (html5QrCode) {
+        const instance = html5QrCode;
+        html5QrCode = null;
         try {
-          // 2. 嘗試關閉相機串流 (若相機仍在請求權限或未啟動完成，stop() 可能會報錯)
-          html5QrCode
+          instance
             .stop()
-            .then(() => {
-              html5QrCode.clear();
-              html5QrCode = null;
-            })
+            .then(() => instance.clear())
             .catch(() => {
-              try {
-                html5QrCode.clear();
-              } catch (e) {}
-              html5QrCode = null;
+              try { instance.clear(); } catch (e) {}
             });
         } catch (e) {
-          // 3. 攔截相機尚未啟動就強制中斷所造成的同步例外報錯
-          try {
-            html5QrCode.clear();
-          } catch (err) {}
-          html5QrCode = null;
+          try { instance.clear(); } catch (err) {}
         }
       }
+    };
+
+    const handleScannerPhoto = async (event) => {
+      const file =
+        event && event.target && event.target.files
+          ? event.target.files[0]
+          : null;
+      if (event && event.target) event.target.value = "";
+      if (!file) return;
+      scannerStatus.value = "正在讀取照片中的 QR…";
+      clearScannerTimers();
+      if (html5QrCode) {
+        try { await html5QrCode.stop(); } catch (e) {}
+        try { html5QrCode.clear(); } catch (e) {}
+        html5QrCode = null;
+      }
+      try {
+        const scanner = new Html5Qrcode("qr-reader");
+        const decodedText = await scanner.scanFile(file, true);
+        try { scanner.clear(); } catch (e) {}
+        if (handleDecodedInvoice(decodedText)) return;
+        scannerStatus.value =
+          "照片中的 QR 不是電子發票左側 QR，請換一張清楚的左側 QR 照片。";
+      } catch (e) {
+        scannerStatus.value =
+          "照片無法辨識，請拍清楚左側 QR、避免反光，或手動輸入日期與金額。";
+      }
+      if (showScannerModal.value) startScannerCamera();
     };
 
     const submitProjectBudget = () => {
@@ -5043,6 +5203,7 @@ const app = createApp({
       });
       if (isUsed) return alert("已有紀錄，請改用隱藏");
       if (confirm("確定刪除?")) {
+        trackDeletion(id);
         data.accounts = data.accounts.filter((a) => a && a.id !== id);
         autoBackup(true, true);
         if (typeof refreshIcons === "function") refreshIcons();
@@ -5285,6 +5446,11 @@ const app = createApp({
 
     const autoBackup = (syncCloud = true, immediate = false) => {
       const coreTask = async () => {
+        if (settings.pinEnabled && sessionPin.length !== 4) {
+          syncStatus.value = "warning";
+          console.warn("PIN 未解鎖，略過本機與雲端備份以避免明文覆寫");
+          return;
+        }
         isProcessingLocal.value = true; // [新增] 開啟非同步處理中狀態
         data.last_modified = Date.now(); // 寫入最新時間戳記，供防覆蓋比對用
         try {
@@ -5293,10 +5459,10 @@ const app = createApp({
           );
 
           // [資安升級 Phase 3] 寫入前使用 Web Crypto API 進行 AES 加密
-          if (settings.pinEnabled && settings.pinCode.length === 4) {
+          if (settings.pinEnabled && sessionPin.length === 4) {
             serializedData = await CryptoUtils.encrypt(
               serializedData,
-              settings.pinCode,
+              sessionPin,
             );
           }
 
@@ -5336,10 +5502,10 @@ const app = createApp({
 
             // 降載後再次加密寫入
             let trimmedData = JSON.stringify(data);
-            if (settings.pinEnabled && settings.pinCode.length === 4) {
+            if (settings.pinEnabled && sessionPin.length === 4) {
               trimmedData = await CryptoUtils.encrypt(
                 trimmedData,
-                settings.pinCode,
+                sessionPin,
               );
             }
             await StorageDB.set(
@@ -5398,6 +5564,8 @@ const app = createApp({
         updateCharts,
         StorageDB,
         CryptoUtils,
+        pin: sessionPin,
+        getPin: () => sessionPin,
       };
       await SyncService.syncWithDrive(context, isManual);
     };
@@ -5415,6 +5583,11 @@ const app = createApp({
         typeof gapi !== "undefined"
       ) {
         try {
+          if (settings.pinEnabled && sessionPin.length !== 4)
+            throw new Error("PIN locked");
+          const resetBody = settings.pinEnabled
+            ? await CryptoUtils.encryptEnvelope(JSON.stringify(data), sessionPin)
+            : JSON.stringify(data);
           const resetRes = await fetch(
             `https://www.googleapis.com/upload/drive/v3/files/${settings.fileId}?uploadType=media`,
             {
@@ -5423,7 +5596,7 @@ const app = createApp({
                 Authorization: `Bearer ${settings.googleToken}`,
                 "Content-Type": "application/json",
               },
-              body: JSON.stringify(data),
+              body: resetBody,
             },
           );
           if (!resetRes.ok)
@@ -5634,23 +5807,56 @@ const app = createApp({
       try {
         const s = JSON.parse(localStorage.getItem("ledger_settings") || "{}");
         delete s.googleToken;
-        if (s && typeof s === "object") Object.assign(settings, s);
+        if (s && typeof s === "object") {
+          if (/^\d{4}$/.test(String(s.pinCode || ""))) legacyPin = String(s.pinCode);
+          delete s.pinCode;
+          Object.assign(settings, s);
+        }
       } catch (e) {}
+      delete settings.pinCode;
       if (!settings.appName) settings.appName = "Kadu｜卡度記帳";
       if (!settings.booksIndex || settings.booksIndex.length === 0)
         settings.booksIndex = [{ id: "default", name: "日常帳本" }];
       if (settings.billingStartDay === undefined) settings.billingStartDay = 1;
-      if (!settings.theme) settings.theme = "system"; // 補上防呆預設值
+      if (!settings.theme) settings.theme = "system";
       applyAppearanceTheme(settings.appearanceTheme || "c");
       currentBookId.value = settings.currentBookId || "default";
-      if (!settings.pinEnabled) isUnlocked.value = true;
+      if (!settings.pinEnabled) {
+        isUnlocked.value = true;
+        if (legacyPin) {
+          sessionPin = legacyPin;
+          const pinToMigrate = legacyPin;
+          legacyPin = "";
+          CryptoUtils.createPinVerifier(pinToMigrate)
+            .then((verifier) => {
+              settings.pinVerifier = verifier;
+              saveSettings(false);
+            })
+            .catch(() => saveSettings(false));
+        }
+      }
     };
-    const unlockApp = () => {
-      if (pinInput.value === settings.pinCode) {
+    const unlockApp = async () => {
+      const entered = String(pinInput.value || "");
+      let ok = false;
+      try {
+        if (legacyPin) ok = entered === legacyPin;
+        else ok = await CryptoUtils.verifyPin(entered, settings.pinVerifier);
+      } catch (e) { ok = false; }
+      if (ok) {
+        sessionPin = entered;
+        legacyPin = "";
+        pinError.value = "";
+        if (!settings.pinVerifier) {
+          try {
+            settings.pinVerifier = await CryptoUtils.createPinVerifier(entered);
+          } catch (e) {}
+        }
+        saveSettings(false);
         isUnlocked.value = true;
         initData();
       } else {
-        pinError.value = "PIN錯誤";
+        pinError.value = settings.pinVerifier || legacyPin ? "PIN錯誤" : "找不到 PIN 驗證資料，請使用備份救援或強制重置";
       }
     };
     const saveSettings = (showAlert = true) => {
@@ -5659,6 +5865,7 @@ const app = createApp({
       // 【資安防護】深拷貝設定，強制剔除敏感的 Token 後再存入本機實體空間
       const safeSettings = JSON.parse(JSON.stringify(settings));
       delete safeSettings.googleToken;
+      delete safeSettings.pinCode;
 
       localStorage.setItem("ledger_settings", JSON.stringify(safeSettings));
       if (showAlert) alert("設定已儲存");
@@ -5758,23 +5965,20 @@ const app = createApp({
       const desired = !!(event && event.target && event.target.checked);
       const oldEnabled = settings.pinEnabled;
       if (pinMigrationBusy || desired === oldEnabled) return;
-      if (desired && String(settings.pinCode || "").length !== 4) {
-        settings.pinEnabled = false;
-        if (event && event.target) event.target.checked = false;
+      if (sessionPin.length !== 4) {
+        settings.pinEnabled = oldEnabled;
+        if (event && event.target) event.target.checked = oldEnabled;
         isPinSettingOpen.value = true;
-        return alert("請先設定 4 位數字 PIN 碼！");
+        return alert("請先在下方輸入 4 位數字 PIN 碼，再啟用或停用 PIN 鎖。");
       }
       pinMigrationBusy = true;
       try {
-        await migratePinBackups(
-          oldEnabled,
-          settings.pinCode,
-          desired,
-          settings.pinCode,
-        );
+        await migratePinBackups(oldEnabled, sessionPin, desired, sessionPin);
         settings.pinEnabled = desired;
+        if (!settings.pinVerifier)
+          settings.pinVerifier = await CryptoUtils.createPinVerifier(sessionPin);
         saveSettings(false);
-        alert(desired ? "✅ PIN 碼鎖已啟用，備份已加密。" : "✅ PIN 碼鎖已停用，備份已解密。");
+        alert(desired ? "✅ PIN 碼鎖已啟用，本機備份已加密；之後 Drive 上傳也會加密。" : "✅ PIN 碼鎖已停用，備份已解密。");
       } catch (e) {
         console.warn("PIN 設定變更失敗", e);
         settings.pinEnabled = oldEnabled;
@@ -5785,27 +5989,31 @@ const app = createApp({
       }
     };
     const handlePinCodeChange = async (event) => {
-      const oldPin = settings.pinCode;
-      const newPin = String(
-        event && event.target ? event.target.value : "",
-      ).trim();
-      if (pinMigrationBusy || newPin === oldPin) return;
+      const oldPin = sessionPin;
+      const newPin = String(event && event.target ? event.target.value : "").trim();
+      if (pinMigrationBusy || !newPin) return;
       if (!/^\d{4}$/.test(newPin)) {
-        if (event && event.target) event.target.value = oldPin;
+        if (event && event.target) event.target.value = "";
         return alert("PIN 碼必須為 4 位數字，原 PIN 未變更。");
+      }
+      if (settings.pinEnabled && oldPin.length !== 4) {
+        if (event && event.target) event.target.value = "";
+        return alert("請先解鎖 App，才能變更 PIN。");
       }
       pinMigrationBusy = true;
       try {
-        if (settings.pinEnabled) {
+        if (settings.pinEnabled && newPin !== oldPin) {
           await migratePinBackups(true, oldPin, true, newPin);
         }
-        settings.pinCode = newPin;
+        settings.pinVerifier = await CryptoUtils.createPinVerifier(newPin);
+        sessionPin = newPin;
+        legacyPin = "";
         saveSettings(false);
-        if (settings.pinEnabled) alert("✅ PIN 碼已更新，所有帳本備份已重新加密。");
+        if (event && event.target) event.target.value = "";
+        alert(settings.pinEnabled ? "✅ PIN 碼已更新，所有帳本備份已重新加密。" : "✅ PIN 碼已設定，可再開啟 PIN 鎖。");
       } catch (e) {
         console.warn("PIN 碼更新失敗", e);
-        settings.pinCode = oldPin;
-        if (event && event.target) event.target.value = oldPin;
+        if (event && event.target) event.target.value = "";
         alert("⚠️ PIN 碼更新失敗，原 PIN 與備份未變更。");
       } finally {
         pinMigrationBusy = false;
@@ -6006,6 +6214,7 @@ const app = createApp({
                 new Set([...(localArr || []), ...(importedArr || [])]),
               );
 
+            const mergeBaseData = () => {
             // 無論你後續選擇合併還是覆蓋明細，你的自訂帳戶與分類都絕對不會被刪除！
             mergeArray(data.accounts, p.accounts);
             mergeArray(data.fixed_assets, p.fixed_assets);
@@ -6047,6 +6256,8 @@ const app = createApp({
               });
             }
 
+            };
+
             // ==========================================
             // 【第二道防線】明細匯入模式選擇 (雙軌安全確認)
             // ==========================================
@@ -6058,6 +6269,7 @@ const app = createApp({
             let duplicateCount = 0;
 
             if (doMerge) {
+              mergeBaseData();
               // --- 智慧合併明細 ---
               mergeArray(data.split_records, p.split_records); // 分帳紀錄也採合併
 
@@ -6119,6 +6331,7 @@ const app = createApp({
               );
 
               if (doOverwrite) {
+                mergeBaseData();
                 data.transactions = p.transactions || [];
                 data.split_records = p.split_records || []; // 分帳明細一併覆蓋
                 successCount = data.transactions.length;
@@ -6692,11 +6905,20 @@ const app = createApp({
         if (backup) {
           let decryptedData = backup;
           // [資安升級 Phase 3] 讀取時進行 AES 解密
-          if (settings.pinEnabled && settings.pinCode.length === 4) {
-            decryptedData = await CryptoUtils.decrypt(backup, settings.pinCode);
+          if (settings.pinEnabled && sessionPin.length === 4) {
+            decryptedData = await CryptoUtils.decrypt(backup, sessionPin);
             if (!decryptedData) {
-              alert("⚠️ 嚴重錯誤：PIN 碼錯誤或資料損毀，無法解密本機資料！");
-              return; // 停止初始化，避免空資料覆蓋您的雲端帳本
+              resetData();
+              if (typeof setupDefaultData === "function")
+                setupDefaultData(data, typeof DEFAULT_CATEGORIES !== "undefined" ? DEFAULT_CATEGORIES : {});
+              isUnlocked.value = false;
+              pinInput.value = "";
+              pinError.value = "本機備份無法解密，原備份未覆寫。請確認 PIN，或以 JSON／Google Drive 備份救援；忘記 PIN 時可強制重置。";
+              isAppReady.value = true;
+              let failLoading = document.getElementById("native-loading");
+              if (failLoading) failLoading.style.display = "none";
+              alert("⚠️ " + pinError.value);
+              return;
             }
           }
           Object.assign(data, JSON.parse(decryptedData));
@@ -6754,7 +6976,9 @@ const app = createApp({
       window.addEventListener("beforeinstallprompt", (e) => {
         e.preventDefault();
         deferredPrompt.value = e;
-        showInstallBanner.value = true;
+        let dismissed = false;
+        try { dismissed = localStorage.getItem("kadu_install_dismissed") === "1"; } catch (err) {}
+        showInstallBanner.value = !dismissed;
       });
 
       // 1. 先載入本機設定檔 (確認是否有開啟 PIN 碼)
@@ -7103,8 +7327,10 @@ const app = createApp({
       duplicateTransaction,
       smartPredictEntry,
       showScannerModal,
+      scannerStatus,
       startScanner,
       stopScanner,
+      handleScannerPhoto,
       submitInitialStock,
       calculateInitStockCost,
       submitFixedAsset,
@@ -7168,11 +7394,6 @@ app.component("modal-new-book", {
   emits: ["close", "confirm", "update:modelValue"],
 });
 
-app.component("modal-reset", {
-  template: "#tpl-modal-reset",
-  props: ["show", "bookName"],
-  emits: ["close", "confirm", "update:modelValue"],
-});
 
 // ==========================================
 // [升級] Base64 圖片延遲載入指令

@@ -43,7 +43,35 @@ const SyncService = {
       updateCharts,
       StorageDB,
       CryptoUtils,
+      pin,
+      getPin,
     } = context;
+    const activePin = typeof getPin === "function" ? getPin() : pin || "";
+    const buildUploadBody = async () => {
+      if (!settings.pinEnabled) return JSON.stringify(data);
+      if (!activePin || String(activePin).length !== 4) {
+        const locked = new Error("PIN 尚未解鎖，已停止上傳以避免明文外洩");
+        locked.isPinLocked = true;
+        throw locked;
+      }
+      return CryptoUtils.encryptEnvelope(JSON.stringify(data), activePin);
+    };
+    const decodeCloudData = async (raw) => {
+      let value = raw;
+      if (CryptoUtils.isEncryptedPayload(value)) {
+        if (!activePin || String(activePin).length !== 4) {
+          const locked = new Error("雲端備份已加密，請先解鎖 PIN");
+          locked.isPinLocked = true;
+          throw locked;
+        }
+        value = await CryptoUtils.decryptEnvelope(value, activePin);
+        if (!value) return null;
+      }
+      if (typeof value === "string") {
+        try { return JSON.parse(value); } catch (e) { return null; }
+      }
+      return value;
+    };
 
     if (!settings.googleToken || typeof gapi === "undefined" || !gapi.client)
       return;
@@ -98,14 +126,8 @@ const SyncService = {
             path: `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`,
             method: "GET",
           });
-          let cloudData = assertGapiResult(fileRes, "下載雲端備份");
-          if (typeof cloudData === "string") {
-            try {
-              cloudData = JSON.parse(cloudData);
-            } catch (e) {
-              cloudData = null;
-            }
-          }
+          let cloudRaw = assertGapiResult(fileRes, "下載雲端備份");
+          let cloudData = await decodeCloudData(cloudRaw);
 
           if (
             cloudData &&
@@ -239,11 +261,8 @@ const SyncService = {
             runAutoTasks();
 
             let mergedDataStr = JSON.stringify(data);
-            if (settings.pinEnabled && settings.pinCode.length === 4) {
-              mergedDataStr = await CryptoUtils.encrypt(
-                mergedDataStr,
-                settings.pinCode,
-              );
+            if (settings.pinEnabled) {
+              mergedDataStr = await CryptoUtils.encrypt(mergedDataStr, activePin);
             }
             await StorageDB.set(
               "ledger_backup_" + currentBookId.value,
@@ -259,7 +278,7 @@ const SyncService = {
                   Authorization: `Bearer ${settings.googleToken}`,
                   "Content-Type": "application/json",
                 },
-                  body: JSON.stringify(data),
+                  body: await buildUploadBody(),
                 },
               ),
               "上傳合併資料",
@@ -283,7 +302,7 @@ const SyncService = {
                   Authorization: `Bearer ${settings.googleToken}`,
                   "Content-Type": "application/json",
                 },
-                body: JSON.stringify(data),
+                body: await buildUploadBody(),
               },
             ),
             "上傳雲端備份",
@@ -306,7 +325,7 @@ const SyncService = {
         );
         form.append(
           "file",
-          new Blob([JSON.stringify(data)], { type: "application/json" }),
+          new Blob([await buildUploadBody()], { type: "application/json" }),
         );
         let res = await fetch(
           "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart",
@@ -327,7 +346,7 @@ const SyncService = {
         if (isManual) alert("雲端備份已建立");
       }
     } catch (e) {
-      syncStatus.value = "error";
+      syncStatus.value = e && (e.isInvalidCloudData || e.isPinLocked) ? "warning" : "error";
       console.warn("GDrive Sync Error", e);
       if (e.status === 401) {
         settings.googleToken = "";
@@ -337,7 +356,9 @@ const SyncService = {
         alert(
           e && e.isInvalidCloudData
             ? "⚠️ 雲端資料無效，已保留本機資料防止覆蓋！"
-            : "⚠️ Google Drive 同步失敗，本機資料已保留，請稍後再試。",
+            : e && e.isPinLocked
+              ? "⚠️ PIN 尚未解鎖，已停止同步，未上傳明文資料。"
+              : "⚠️ Google Drive 同步失敗，本機資料已保留，請稍後再試。",
         );
       }
     } finally {

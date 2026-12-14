@@ -351,14 +351,18 @@ const parseVoiceCommand = (text, accounts = []) => {
   }
 
   // 5. 清理口語贅字，保留真正消費內容。
-  working = working
-    .replace(/[，。！？、,.!?]/g, " ")
-    .replace(/^(我|我們|今天|剛剛|剛才|剛|用|以|花了|花|付了|付|刷了|刷|買了|買|吃了|吃|喝了|喝)+/g, "")
-    .replace(/(是|為|的|了|元|塊|圓)$/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  // 「吃牛排」這類摘要保留動詞也可以，但單獨贅字要清掉。
-  working = working.replace(/^(我|用|刷|付|花)\s*/g, "").trim();
+  working = working.replace(/[，。！？、,.!?]/g, " ");
+  let previous = "";
+  while (previous !== working) {
+    previous = working;
+    working = working
+      .replace(/^\s*(我|我們|今天|剛剛|剛才|剛|用|以|花了|花|付了|付|刷了|刷|買了|買)\s*/g, "")
+      .replace(/\s+(是|為|的|了|元|塊|圓)\s*$/g, "")
+      .replace(/(是|為|的|了|元|塊|圓)$/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+  if (mealRule && /^(吃|喝|吃了|喝了)$/.test(working)) working = "";
   result.desc = working || (mealRule ? mealRule.subName : "");
   return result;
 };
@@ -659,6 +663,66 @@ const CryptoUtils = {
       i: Array.from(iv),
       c: Array.from(new Uint8Array(ciphertext)),
     });
+  },
+
+  async createPinVerifier(pin) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const enc = new TextEncoder();
+    const keyMaterial = await crypto.subtle.importKey(
+      "raw", enc.encode(String(pin)), { name: "PBKDF2" }, false, ["deriveBits"],
+    );
+    const bits = await crypto.subtle.deriveBits(
+      { name: "PBKDF2", salt: salt, iterations: 100000, hash: "SHA-256" },
+      keyMaterial, 256,
+    );
+    return { salt: Array.from(salt), hash: Array.from(new Uint8Array(bits)) };
+  },
+
+  async verifyPin(pin, verifier) {
+    if (!verifier || !verifier.salt || !verifier.hash) return false;
+    const enc = new TextEncoder();
+    const keyMaterial = await crypto.subtle.importKey(
+      "raw", enc.encode(String(pin)), { name: "PBKDF2" }, false, ["deriveBits"],
+    );
+    const bits = await crypto.subtle.deriveBits(
+      { name: "PBKDF2", salt: new Uint8Array(verifier.salt), iterations: 100000, hash: "SHA-256" },
+      keyMaterial, 256,
+    );
+    const actual = new Uint8Array(bits);
+    const expected = new Uint8Array(verifier.hash);
+    if (actual.length !== expected.length) return false;
+    let diff = 0;
+    for (let i = 0; i < actual.length; i++) diff |= actual[i] ^ expected[i];
+    return diff === 0;
+  },
+
+  isEncryptedPayload(value) {
+    try {
+      const parsed = typeof value === "string" ? JSON.parse(value) : value;
+      return !!(
+        parsed &&
+        ((parsed.kadu_encrypted && parsed.payload) ||
+          (parsed.s && parsed.i && parsed.c))
+      );
+    } catch (e) { return false; }
+  },
+
+  async encryptEnvelope(plaintext, pin) {
+    const payload = JSON.parse(await this.encrypt(plaintext, pin));
+    return JSON.stringify({ kadu_encrypted: 1, version: 1, payload: payload });
+  },
+
+  async decryptEnvelope(value, pin) {
+    const parsed = typeof value === "string" ? JSON.parse(value) : value;
+    if (parsed && parsed.kadu_encrypted && parsed.payload) {
+      if (!pin) return null;
+      return this.decrypt(JSON.stringify(parsed.payload), pin);
+    }
+    if (parsed && parsed.s && parsed.i && parsed.c) {
+      if (!pin) return null;
+      return this.decrypt(JSON.stringify(parsed), pin);
+    }
+    return typeof value === "string" ? value : JSON.stringify(value);
   },
 
   // AES-GCM 解密，若密碼錯誤或遭竄改會直接丟出例外並回傳 null
