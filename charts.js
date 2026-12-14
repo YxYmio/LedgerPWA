@@ -166,9 +166,21 @@ const renderNetWorthChart = (instanceRef, canvasId, histLabels, histData) => {
 };
 
 const renderProjectChart = (chartInstance, canvasId, projectStats) => {
-  const ctx = document.getElementById(canvasId);
-  if (!ctx || !projectStats || projectStats.length === 0) return chartInstance;
-  if (chartInstance) chartInstance.destroy();
+  const canvas = document.getElementById(canvasId);
+  if (chartInstance) {
+    chartInstance.destroy();
+    chartInstance = null;
+  }
+  if (
+    !canvas ||
+    canvas.width <= 0 ||
+    canvas.height <= 0 ||
+    !projectStats ||
+    projectStats.length === 0
+  )
+    return chartInstance;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return chartInstance;
 
   const labels = projectStats.map((p) => p.name || "未命名");
   const data = projectStats.map((p) => p.spent || 0);

@@ -1,4 +1,4 @@
-const CACHE_NAME = "ledger-pwa-v1.1.24"; // 升級版本號以強制更新
+const CACHE_NAME = "ledger-pwa-v1.1.25"; // 升級版本號以強制更新
 
 // 將本地化的第三方套件全數納入離線快取名單
 const urlsToCache = [
@@ -11,6 +11,11 @@ const urlsToCache = [
   "./reports.js",
   "./charts.js",
   "./app.js",
+  "./syncService.js",
+  "./logo.png",
+  "./icons/icon-192.png",
+  "./icons/icon-512.png",
+  "./icons/icon-maskable-512.png",
   "./lib/html5-qrcode.min.js",
   "./lib/tailwindcss.min.js",
   "./lib/chart.min.js",

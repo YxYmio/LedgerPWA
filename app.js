@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.24"); // 新增：此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.25"); // 新增：此處與 sw.js 中的 CACHE_NAME 保持一致
     const deferredPrompt = ref(null);
     const showInstallBanner = ref(false);
 
@@ -64,6 +64,7 @@ const app = createApp({
     const isSyncing = ref(false);
     const isProcessingLocal = ref(false);
     const showAmounts = ref(false);
+    const maskData = ref(false);
     const dashboardMonth = ref(getLocalISODate().substring(0, 7));
     const trendRange = ref(6); // 🌟 新增：淨資產走勢的時間跨度 (預設 6 個月)
     const fxRate = ref(1);
@@ -187,7 +188,7 @@ const app = createApp({
         (t) => t && t.fa_init_id === editFAForm.id,
       );
       if (initTx) {
-        deleteTransaction(initTx.id);
+        deleteTransaction(initTx.id, true);
       } else {
         // 防呆：若無期初明細，直接手動刪除資產
         data.fixed_assets = data.fixed_assets.filter(
@@ -603,6 +604,35 @@ const app = createApp({
       setTimeout(() => {
         activeActionTx.value = null;
       }, 300); // 等待下沉動畫結束再清空資料
+    };
+
+    // 刪除確認改用 App 內彈窗，避免手機 PWA 原生 confirm 無反應。
+    const showDeleteTxModal = ref(false);
+    const pendingDeleteTx = ref(null);
+
+    const openDeleteTxModal = (tx) => {
+      if (!tx || !tx.id) return;
+      pendingDeleteTx.value = tx;
+      showDeleteTxModal.value = true;
+    };
+
+    const cancelDeleteTx = () => {
+      showDeleteTxModal.value = false;
+      pendingDeleteTx.value = null;
+    };
+
+    const confirmDeleteTx = () => {
+      let tx = pendingDeleteTx.value;
+      if (!tx || !tx.id) {
+        cancelDeleteTx();
+        return;
+      }
+      let deleted = deleteTransaction(tx.id, true);
+      cancelDeleteTx();
+      document
+        .querySelectorAll(".swipe-container")
+        .forEach((el) => el.scrollTo({ left: 0, behavior: "smooth" }));
+      alert(deleted ? "✅ 紀錄已永久刪除" : "⚠️ 找不到要刪除的紀錄");
     };
 
     const showGroupSplitProjectModal = ref(false);
@@ -1339,7 +1369,7 @@ const app = createApp({
           ? b64EncodeUnicode(JSON.stringify(payload))
           : "";
       return b64
-        ? `${window.location.origin}${window.location.pathname}?shared=${b64}`
+        ? `${window.location.origin}${window.location.pathname}?shared=${encodeURIComponent(b64)}`
         : "";
     };
 
@@ -1364,56 +1394,96 @@ const app = createApp({
       }
       text += `\n(Powered by Kadu｜卡度記帳)`;
 
-      if (navigator.share) {
+      const copyShareText = async () => {
         try {
-          await navigator.share({
-            title: activeSplitProject.value.name,
-            text: text,
-          });
-        } catch (e) {}
-      } else {
-        // 加入傳統 DOM 複製備援方案 (支援電腦網頁版)
+          if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(text);
+            return true;
+          }
+        } catch (err) {
+          // Clipboard API 失敗時，繼續使用傳統 DOM 複製備援。
+        }
+
         let textArea = document.createElement("textarea");
         textArea.value = text;
         textArea.style.position = "fixed";
+        textArea.style.opacity = "0";
         document.body.appendChild(textArea);
         textArea.focus();
         textArea.select();
+        let copied = false;
         try {
-          document.execCommand("copy");
-          alert(
-            "✅ 結算報告已複製至剪貼簿！可直接貼上至 LINE 或其他通訊軟體。",
-          );
+          copied = document.execCommand("copy");
         } catch (err) {
-          alert("⚠️ 您的瀏覽器不支援自動複製，請手動複製！");
+          copied = false;
         }
         document.body.removeChild(textArea);
+        return copied;
+      };
+
+      let sharePayload = {
+        title: activeSplitProject.value.name,
+        text: text,
+      };
+      let canUseNativeShare =
+        navigator.share &&
+        (!navigator.canShare || navigator.canShare(sharePayload));
+
+      if (canUseNativeShare) {
+        try {
+          await navigator.share(sharePayload);
+          return;
+        } catch (e) {
+          // 使用者主動取消分享時不跳錯誤，也不改成複製。
+          if (e && e.name === "AbortError") return;
+        }
       }
+
+      let copied = await copyShareText();
+      alert(
+        copied
+          ? "✅ 結算報告已複製至剪貼簿！可直接貼上至 LINE 或其他通訊軟體。"
+          : "⚠️ 分享與自動複製都失敗，請再試一次或改用其他瀏覽器。",
+      );
     };
     // Phase 4: 攔截與解析網址參數
     const checkSharedUrl = () => {
+      const params = new URLSearchParams(window.location.search);
+      const sharedObj = params.get("shared");
+      if (!sharedObj) return;
+
       try {
-        const params = new URLSearchParams(window.location.search);
-        const sharedObj = params.get("shared");
-        if (sharedObj) {
-          let decoded =
-            typeof b64DecodeUnicode === "function"
-              ? b64DecodeUnicode(sharedObj)
-              : "{}";
-          let parsed = JSON.parse(decoded);
-          if (parsed && parsed.n) {
-            sharedData.value = parsed;
-            showSharedSettlementModal.value = true;
-          }
-          window.history.replaceState(
-            {},
-            document.title,
-            window.location.pathname,
-          );
+        let decoded =
+          typeof b64DecodeUnicode === "function"
+            ? b64DecodeUnicode(sharedObj)
+            : "{}";
+        let parsed = JSON.parse(decoded);
+        if (
+          parsed &&
+          parsed.n &&
+          Array.isArray(parsed.r) &&
+          Array.isArray(parsed.s)
+        ) {
+          sharedData.value = parsed;
+        } else {
+          sharedData.value = {
+            n: "分享連結無法讀取",
+            r: [],
+            s: [],
+            error: true,
+          };
         }
       } catch (e) {
         console.warn("解析分享連結失敗", e);
+        sharedData.value = {
+          n: "分享連結無法讀取",
+          r: [],
+          s: [],
+          error: true,
+        };
       }
+      showSharedSettlementModal.value = true;
+      window.history.replaceState({}, document.title, window.location.pathname);
     };
 
     const writeGroupSettlementToLedger = () => {
@@ -3512,11 +3582,14 @@ const app = createApp({
       }
     };
 
-    const deleteTransaction = (id) => {
-      if (!confirm("確定刪除？此操作將連動還原相關庫存或排程狀態（若有）。"))
-        return;
+    const deleteTransaction = (id, skipConfirm) => {
+      if (
+        !skipConfirm &&
+        !confirm("確定刪除？此操作將連動還原相關庫存或排程狀態（若有）。")
+      )
+        return false;
       let idx = data.transactions.findIndex((t) => t && t.id === id);
-      if (idx === -1) return;
+      if (idx === -1) return false;
       let tx = data.transactions[idx];
 
       // [Phase 3] 將此明細 ID 寫入墓碑防雲端覆蓋復活
@@ -3621,6 +3694,7 @@ const app = createApp({
       data.transactions.splice(idx, 1);
       autoBackup(true, true);
       updateCharts();
+      return true;
     };
 
     const duplicateTransaction = (tx) => {
@@ -5941,8 +6015,10 @@ const app = createApp({
       pinError,
       resetPin,
       syncStatus,
+      isSyncing,
       isProcessingLocal,
       showAmounts,
+      maskData,
       dashboardMonth,
       trendRange,
       fxRate,
@@ -5994,9 +6070,14 @@ const app = createApp({
       showProjectBudgetModal,
       isActionSheetOpen,
       activeActionTx,
+      showDeleteTxModal,
+      pendingDeleteTx,
       isPinSettingOpen,
       openActionSheet,
       closeActionSheet,
+      openDeleteTxModal,
+      cancelDeleteTx,
+      confirmDeleteTx,
       showGroupSplitProjectModal,
       showGroupSplitRecordModal,
       showGroupSettleLedgerModal,
