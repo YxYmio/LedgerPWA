@@ -28,6 +28,9 @@ self.onmessage = function (e) {
         payload.startDate,
         payload.endDate,
       );
+    } else {
+      self.postMessage({ type: "ERROR", reqId, reqType: type, error: "Unknown worker type: " + type });
+      return;
     }
     // 運算完成，將結果回傳給主執行緒
     self.postMessage({ type: "SUCCESS", reqId, reqType: type, data: result });
