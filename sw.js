@@ -1,10 +1,10 @@
-const CACHE_NAME = "ledger-pwa-v1.1.28"; // 升級版本號以強制更新
+const CACHE_NAME = "ledger-pwa-v1.1.29"; // 升級版本號以強制更新
 
 // 將本地化的第三方套件全數納入離線快取名單
 const urlsToCache = [
   "./",
   "./index.html",
-  "./manifest.json?v=1.1.28",
+  "./manifest.json?v=1.1.29",
   "./styles.css",
   "./constants.js",
   "./helpers.js",
