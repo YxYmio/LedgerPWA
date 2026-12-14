@@ -30,7 +30,7 @@
     <link rel="apple-touch-icon" href="./logo.png" />
 
     <!-- PWA Manifest 實體綁定 -->
-    <link rel="manifest" href="./manifest.json?v=1.1.29" />
+    <link rel="manifest" href="./manifest.json?v=1.1.30" />
 
     <!-- 外部樣式表 -->
     <link rel="stylesheet" href="./styles.css" />
@@ -79,9 +79,9 @@
                 800: "#5F4639", 900: "#4A372D", 950: "#372920",
               },
               slate: {
-                50: "#F4F4F2", 100: "#ECECEA", 200: "#E2E2DF", 300: "#D1D1CC",
-                400: "#A8A8A2", 500: "#7D7D76", 600: "#5F5F59", 700: "#474743",
-                800: "#333331", 900: "#242423", 950: "#191918",
+                50: "#F4F4F2", 100: "#ECECEA", 200: "#D8D8D3", 300: "#B8B8B1",
+                400: "#85857E", 500: "#62625C", 600: "#4C4C47", 700: "#3A3A36",
+                800: "#2C2C29", 900: "#211F1E", 950: "#171615",
               },
               yellow: {
                 50: "#F7F3EE", 100: "#EFE7E1", 200: "#E0D2C4", 300: "#CBB39E",
@@ -3030,13 +3030,13 @@ localStorage.clear();
 
               <!-- 結算報告 (最佳化路徑) -->
               <div
-                class="bg-gradient-to-br from-indigo-600 to-purple-700 text-white p-4 rounded-xl shadow-lg mb-4 relative overflow-hidden"
+                class="bg-gradient-to-br from-[#80665A] to-[#5A463C] text-white p-4 rounded-xl shadow-lg mb-4 relative overflow-hidden"
               >
                 <div
                   class="absolute top-0 right-0 w-24 h-24 bg-white opacity-5 rounded-full -mr-5 -mt-5"
                 ></div>
                 <svg
-                  class="w-5 h-5 text-indigo-500 inline"
+                  class="w-5 h-5 text-white inline"
                   xmlns="http://www.w3.org/2000/svg"
                   viewBox="0 0 24 24"
                   fill="none"
@@ -3069,16 +3069,16 @@ localStorage.clear();
                   <div
                     v-for="(settlement, idx) in activeSplitSettlements"
                     :key="idx"
-                    class="flex justify-between items-center bg-indigo-800/40 p-2.5 rounded-lg text-sm font-bold border border-indigo-500/30"
+                    class="flex justify-between items-center bg-black/20 p-2.5 rounded-lg text-sm font-bold border border-white/20"
                   >
                     <div class="flex items-center gap-2">
                       <span
-                        class="bg-indigo-100 text-indigo-800 px-1.5 py-0.5 rounded text-xs"
+                        class="bg-white text-slate-900 px-1.5 py-0.5 rounded text-xs"
                         >{{ settlement && settlement.from ? settlement.from : ''
                         }}</span
                       >
                       <svg
-                        class="w-4 h-4 text-indigo-400 font-bold inline"
+                        class="w-4 h-4 text-[#F3E2D3] font-bold inline"
                         xmlns="http://www.w3.org/2000/svg"
                         viewBox="0 0 24 24"
                         fill="none"
@@ -3091,13 +3091,13 @@ localStorage.clear();
                         <polyline points="12 5 19 12 12 19" />
                       </svg>
                       <span
-                        class="bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded text-xs"
+                        class="bg-white text-slate-900 px-1.5 py-0.5 rounded text-xs"
                         >{{ settlement && settlement.to ? settlement.to : ''
                         }}</span
                       >
                     </div>
                     <span
-                      class="text-green-300 font-black text-base tracking-wide"
+                      class="text-white font-black text-base tracking-wide"
                       >$ {{ formatNumber(settlement && settlement.amount ?
                       settlement.amount : 0) }}</span
                     >
@@ -3105,11 +3105,11 @@ localStorage.clear();
                 </div>
 
                 <div
-                  class="mt-4 text-[10px] text-indigo-200 opacity-80 flex justify-between"
+                  class="mt-4 text-xs text-[#F3E2D3] flex justify-between"
                 >
                   <span
                     >我的淨結餘：<b
-                      :class="(activeSplitBalances['我'] > 0) ? 'text-green-300' : 'text-rose-300'"
+                      :class="(activeSplitBalances['我'] > 0) ? 'text-white' : 'text-[#FFD9CF]'"
                       >${{ formatNumber(activeSplitBalances['我'] || 0) }}</b
                     ></span
                   >
@@ -8815,7 +8815,7 @@ localStorage.clear();
               >
                 結算圖
                 <span class="block text-xs font-normal opacity-80 mt-0.5"
-                  >摘要與轉帳指示圖片，明細在連結</span
+                  >圖片＋連結文字一起分享，連結也會先複製</span
                 >
               </button>
               <button
@@ -8838,7 +8838,7 @@ localStorage.clear();
           >
             <!-- 頂部視覺 Header -->
             <div
-              class="bg-gradient-to-r from-indigo-600 to-purple-600 p-6 text-white flex justify-between items-start relative overflow-hidden shrink-0"
+              class="bg-gradient-to-r from-[#80665A] to-[#5A463C] p-6 text-white flex justify-between items-start relative overflow-hidden shrink-0"
             >
               <div
                 class="absolute top-0 right-0 w-32 h-32 bg-white opacity-10 rounded-full -mr-10 -mt-10"
@@ -8933,7 +8933,7 @@ localStorage.clear();
                 >
                   <!-- [修正] 移除錯誤的 Markdown 連結格式 -->
                   <svg
-                    class="w-5 h-5 text-indigo-500 inline"
+                    class="w-5 h-5 text-white inline"
                     xmlns="http://www.w3.org/2000/svg"
                     viewBox="0 0 24 24"
                     fill="none"
@@ -8974,7 +8974,7 @@ localStorage.clear();
                       >
                       <!-- [修正] 移除錯誤的 Markdown 連結格式 -->
                       <svg
-                        class="w-4 h-4 text-indigo-400 font-bold inline"
+                        class="w-4 h-4 text-[#F3E2D3] font-bold inline"
                         xmlns="http://www.w3.org/2000/svg"
                         viewBox="0 0 24 24"
                         fill="none"
