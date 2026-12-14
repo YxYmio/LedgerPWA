@@ -30,7 +30,7 @@
     <link rel="apple-touch-icon" href="./logo.png" />
 
     <!-- PWA Manifest 實體綁定 -->
-    <link rel="manifest" href="./manifest.json?v=1.1.28" />
+    <link rel="manifest" href="./manifest.json?v=1.1.29" />
 
     <!-- 外部樣式表 -->
     <link rel="stylesheet" href="./styles.css" />
@@ -90,6 +90,46 @@
               },
               amber: {
                 50: "#F7F3EE", 100: "#EFE7E1", 200: "#E0D2C4", 300: "#CBB39E",
+                400: "#B98A68", 500: "#A67C5E", 600: "#8F6B52", 700: "#775844",
+                800: "#5F4639", 900: "#4A372D", 950: "#372920",
+              },
+              green: {
+                50: "#F1F4F0", 100: "#E1E8DF", 200: "#C3D2C0", 300: "#9DB39A",
+                400: "#7D977B", 500: "#688268", 600: "#5F7A61", 700: "#4E6451",
+                800: "#405243", 900: "#354438", 950: "#232E26",
+              },
+              emerald: {
+                50: "#F1F4F0", 100: "#E1E8DF", 200: "#C3D2C0", 300: "#9DB39A",
+                400: "#7D977B", 500: "#688268", 600: "#5F7A61", 700: "#4E6451",
+                800: "#405243", 900: "#354438", 950: "#232E26",
+              },
+              teal: {
+                50: "#EFF3F1", 100: "#DEE8E2", 200: "#BDD0C5", 300: "#95B0A2",
+                400: "#73907F", 500: "#5E7A6B", 600: "#4F685B", 700: "#43564D",
+                800: "#37463F", 900: "#2E3B35", 950: "#1F2824",
+              },
+              red: {
+                50: "#FAF1EE", 100: "#F3DED8", 200: "#E5BDB2", 300: "#D19688",
+                400: "#C0715E", 500: "#B45A4A", 600: "#9E4D3F", 700: "#834035",
+                800: "#6B362E", 900: "#57302A", 950: "#3B211D",
+              },
+              rose: {
+                50: "#FAF1EE", 100: "#F3DED8", 200: "#E5BDB2", 300: "#D19688",
+                400: "#C0715E", 500: "#B45A4A", 600: "#9E4D3F", 700: "#834035",
+                800: "#6B362E", 900: "#57302A", 950: "#3B211D",
+              },
+              pink: {
+                50: "#F8F1F2", 100: "#F0E0E3", 200: "#DFC2C8", 300: "#C99CA6",
+                400: "#B5838D", 500: "#A6707C", 600: "#8F5F6B", 700: "#77505A",
+                800: "#61434A", 900: "#50393F", 950: "#37272C",
+              },
+              purple: {
+                50: "#F4F3F5", 100: "#E8E6EA", 200: "#D1CED6", 300: "#B2AEBB",
+                400: "#918A9B", 500: "#7A7385", 600: "#6D6875", 700: "#5B5663",
+                800: "#4A4652", 900: "#3D3A44", 950: "#2A2830",
+              },
+              orange: {
+                50: "#F8F2EC", 100: "#F0E3D6", 200: "#E0C8AE", 300: "#CDA982",
                 400: "#B98A68", 500: "#A67C5E", 600: "#8F6B52", 700: "#775844",
                 800: "#5F4639", 900: "#4A372D", 950: "#372920",
               },
@@ -350,7 +390,7 @@ localStorage.clear();
             </button>
             <button
               @click="changeTab('budget')"
-              :class="activeTab==='budget'?'bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300 font-bold':'text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800'"
+               :class="activeTab==='budget'?'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 font-bold':'text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800'"
               class="w-full flex items-center gap-3 px-4 py-3 rounded-xl transition"
             >
               <svg
@@ -730,7 +770,7 @@ localStorage.clear();
           </button>
           <button
             @click="changeTab('budget')"
-            :class="activeTab==='budget' ? 'text-green-600 dark:text-green-400 bg-green-50 dark:bg-slate-700' : 'text-slate-400 dark:text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-700'"
+             :class="activeTab==='budget' ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-slate-700' : 'text-slate-400 dark:text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-700'"
             class="flex-1 flex flex-col items-center p-1.5 rounded-xl transition-all duration-200"
           >
             <svg
@@ -3248,7 +3288,7 @@ localStorage.clear();
                 class="text-xl font-bold flex items-center gap-2 text-slate-800 dark:text-white"
               >
                 <svg
-                  class="w-5 h-5 text-green-500"
+                  class="w-5 h-5 text-blue-500"
                   xmlns="http://www.w3.org/2000/svg"
                   viewBox="0 0 24 24"
                   fill="none"
@@ -3335,7 +3375,7 @@ localStorage.clear();
               class="bg-white dark:bg-slate-800 p-4 rounded-xl shadow-sm border dark:border-slate-700 mt-4"
             >
               <h3
-                class="text-md font-bold mb-3 flex items-center gap-2 text-green-600 dark:text-green-400"
+                class="text-md font-bold mb-3 flex items-center gap-2 text-blue-600 dark:text-blue-400"
               >
                 <svg
                   class="w-4 h-4"
@@ -3376,7 +3416,7 @@ localStorage.clear();
                     v-model.number="data.budgets[cat]"
                     @change="autoBackup"
                     placeholder="預算金額"
-                    class="flex-1 border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white font-mono text-right text-green-600 font-bold"
+                    class="flex-1 border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white font-mono text-right text-blue-600 font-bold"
                   />
                 </div>
               </div>
