@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.34"); // 新增：此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.35"); // 新增：此處與 sw.js 中的 CACHE_NAME 保持一致
     const deferredPrompt = ref(null);
     const showInstallBanner = ref(false);
 
@@ -796,10 +796,10 @@ const app = createApp({
       { id: "c", name: "暖陶土" },
       { id: "d", name: "淡紫灰" },
       { id: "royal", name: "經典寶藍" },
-      { id: "cream", name: "奶油米白" },
-      { id: "lake", name: "湖水綠" },
+      { id: "lake", name: "Tiffany 綠" },
     ];
     const applyAppearanceTheme = (themeId) => {
+      if (themeId === "cream") themeId = "c";
       const valid = appearanceOptions.some((option) => option.id === themeId);
       const nextTheme = valid ? themeId : "c";
       settings.appearanceTheme = nextTheme;
@@ -3258,7 +3258,7 @@ const app = createApp({
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.34");
+      reportWorker = new Worker("./worker.js?v=1.1.35");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -4416,11 +4416,19 @@ const app = createApp({
     // --- 電子發票 QR Code 掃描器：主鏡頭、變焦、點按對焦與照片備援 ---
     const showScannerModal = ref(false);
     const scannerStatus = ref("");
+    const scannerStatusType = ref("info");
+    const scannerBusy = ref(false);
     let html5QrCode = null;
     let scannerTimeout = null;
     let scannerVideoEl = null;
     let scannerTapHandler = null;
     let scannerNonInvoiceAt = 0;
+    let scannerGeneration = 0;
+
+    const setScannerStatus = (message, type) => {
+      scannerStatus.value = message || "";
+      scannerStatusType.value = type || "info";
+    };
 
     const clearScannerTimers = () => {
       if (scannerTimeout) clearTimeout(scannerTimeout);
@@ -4431,43 +4439,60 @@ const app = createApp({
       scannerTapHandler = null;
     };
 
-    const handleDecodedInvoice = (decodedText) => {
+    const parseInvoiceQrText = (text) => {
+      if (!text || text.length < 77) return null;
+      const match = String(text).match(
+        /^([A-Z]{2}\d{8})(\d{3})(\d{2})(\d{2})\d{4}([0-9A-Fa-f]{8})([0-9A-Fa-f]{8})\d{8}\d{8}[A-Za-z0-9+/=]{24}(:[\s\S]*)?$/,
+      );
+      if (!match) return null;
+      const rocYear = parseInt(match[2], 10);
+      const month = parseInt(match[3], 10);
+      const day = parseInt(match[4], 10);
+      const salesAmount = parseInt(match[5], 16);
+      const totalAmount = parseInt(match[6], 16);
+      const year = rocYear + 1911;
+      const date = new Date(Date.UTC(year, month - 1, day));
       if (
-        decodedText &&
-        decodedText.length >= 37 &&
-        /^[A-Z]{2}\d{8}\d{7}/.test(decodedText)
-      ) {
-        try {
-          let rocYear = parseInt(decodedText.substring(10, 13), 10);
-          let month = decodedText.substring(13, 15);
-          let day = decodedText.substring(15, 17);
-          let invoiceDate = `${rocYear + 1911}-${month}-${day}`;
-          let totalAmount = parseInt(decodedText.substring(29, 37), 16);
-          let invNumber = decodedText.substring(0, 10);
-          entryMode.value = "expense";
-          newTx.currency = "TWD";
-          newTx.date = invoiceDate;
-          newTx.amount = totalAmount;
-          if (!newTx.desc || newTx.desc === "無摘要") {
-            newTx.desc = `發票 ${invNumber}`;
-          } else if (!newTx.desc.includes(invNumber)) {
-            newTx.desc += ` (發票 ${invNumber})`;
-          }
-          if (navigator.vibrate) navigator.vibrate(200);
-          stopScanner();
-          setTimeout(() => {
-            alert(`✅ 發票掃描成功！\n\n日期：${invoiceDate}\n金額：$${totalAmount}`);
-          }, 100);
-          return true;
-        } catch (e) {
-          console.warn("發票解析錯誤:", e);
+        rocYear < 90 ||
+        rocYear > 200 ||
+        date.getUTCFullYear() !== year ||
+        date.getUTCMonth() !== month - 1 ||
+        date.getUTCDate() !== day ||
+        !isFinite(totalAmount) ||
+        totalAmount <= 0 ||
+        salesAmount > totalAmount
+      ) return null;
+      return {
+        invNumber: match[1],
+        invoiceDate:
+          year + "-" + String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0"),
+        totalAmount: totalAmount,
+      };
+    };
+
+    const handleDecodedInvoice = (decodedText) => {
+      const parsed = parseInvoiceQrText(decodedText);
+      if (parsed) {
+        entryMode.value = "expense";
+        newTx.currency = "TWD";
+        newTx.date = parsed.invoiceDate;
+        newTx.amount = parsed.totalAmount;
+        if (!newTx.desc || newTx.desc === "無摘要") {
+          newTx.desc = `發票 ${parsed.invNumber}`;
+        } else if (!newTx.desc.includes(parsed.invNumber)) {
+          newTx.desc += ` (發票 ${parsed.invNumber})`;
         }
+        if (navigator.vibrate) navigator.vibrate(200);
+        stopScanner();
+        setTimeout(() => {
+          alert(`✅ 發票掃描成功！\n\n日期：${parsed.invoiceDate}\n金額：$${parsed.totalAmount}`);
+        }, 100);
+        return true;
       }
       const now = Date.now();
       if (now - scannerNonInvoiceAt > 2500) {
         scannerNonInvoiceAt = now;
-        scannerStatus.value =
-          "已掃到 QR，但不是電子發票左側 QR。請改對準左側，並把發票拉遠一點。";
+        setScannerStatus("已掃到 QR，但不是電子發票左側 QR。請改對準左側，並把發票拉遠一點。", "warning");
       }
       return false;
     };
@@ -4504,19 +4529,6 @@ const app = createApp({
           html5QrCode.getRunningTrackCapabilities &&
           html5QrCode.getRunningTrackCapabilities();
         const advanced = [];
-        if (capabilities && capabilities.zoom) {
-          const minZoom = Number(capabilities.zoom.min) || 1;
-          const maxZoom = Number(capabilities.zoom.max) || 1;
-          const targetZoom = Math.min(Math.max(1.8, minZoom), maxZoom);
-          if (targetZoom > minZoom) advanced.push({ zoom: targetZoom });
-        }
-        if (
-          capabilities &&
-          capabilities.focusMode &&
-          capabilities.focusMode.includes("continuous")
-        ) {
-          advanced.push({ focusMode: "continuous" });
-        }
         if (advanced.length && html5QrCode.applyVideoConstraints) {
           await html5QrCode.applyVideoConstraints({ advanced: advanced });
         }
@@ -4530,7 +4542,7 @@ const app = createApp({
           const rect = scannerVideoEl.getBoundingClientRect();
           const x = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
           const y = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
-          scannerStatus.value = "正在重新對焦…請保持發票穩定。";
+          setScannerStatus("正在重新對焦…請保持發票穩定。", "info");
           try {
             if (html5QrCode && html5QrCode.applyVideoConstraints) {
               await html5QrCode.applyVideoConstraints({
@@ -4547,68 +4559,110 @@ const app = createApp({
               }, 900);
             }
           } catch (e) {
-            scannerStatus.value = "此鏡頭不支援點按對焦，請拉遠距離並增加光線。";
+            setScannerStatus("此鏡頭不支援點按對焦，請拉遠距離並增加光線。", "warning");
           }
         };
         scannerVideoEl.addEventListener("click", scannerTapHandler);
       }
     };
 
-    const startScannerCamera = async () => {
-      if (typeof Html5Qrcode === "undefined") {
-        scannerStatus.value = "掃描模組載入失敗，請改用照片上傳或手動輸入。";
-        return;
-      }
-      clearScannerTimers();
-      html5QrCode = new Html5Qrcode("qr-reader");
-      const qrSize = Math.max(
-        200,
-        Math.min(260, Math.floor(window.innerWidth * 0.62)),
-      );
+    const createQrScanner = (elementId) => {
       const config = {
-        fps: 10,
-        qrbox: { width: qrSize, height: qrSize },
-        aspectRatio: 1.333,
-        disableFlip: false,
-        // 密集發票 QR 在部分 Android 上原生 detector 較不穩，固定用 ZXing。
         experimentalFeatures: { useBarCodeDetectorIfSupported: false },
       };
+      if (
+        typeof Html5QrcodeSupportedFormats !== "undefined" &&
+        Html5QrcodeSupportedFormats.QR_CODE !== undefined
+      ) {
+        config.formatsToSupport = [Html5QrcodeSupportedFormats.QR_CODE];
+      }
+      return new Html5Qrcode(elementId, config);
+    };
+
+    const startScannerCamera = async () => {
+      if (typeof Html5Qrcode === "undefined") {
+        setScannerStatus("掃描模組載入失敗，請改用照片上傳或手動輸入。", "error");
+        return;
+      }
+      const generation = ++scannerGeneration;
+      clearScannerTimers();
+      if (html5QrCode) {
+        try { await html5QrCode.stop(); } catch (e) {}
+        try { html5QrCode.clear(); } catch (e) {}
+        html5QrCode = null;
+      }
+      const baseConfig = {
+        fps: 15,
+        qrbox: (viewfinderWidth, viewfinderHeight) => {
+          const size = Math.floor(Math.min(viewfinderWidth, viewfinderHeight) * 0.85);
+          return { width: size, height: size };
+        },
+        aspectRatio: 1,
+        disableFlip: true,
+      };
       const cameraId = await chooseRearCameraId();
+      if (generation !== scannerGeneration || !showScannerModal.value) return;
+      // html5-qrcode 的 start() 第一個參數只接受單一 key；
+      // 解析度與對焦必須放在 config.videoConstraints。
       const attempts = [];
       if (cameraId) {
         attempts.push({
-          deviceId: { exact: cameraId },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-          focusMode: "continuous",
-          advanced: [{ focusMode: "continuous" }],
+          camera: { deviceId: { exact: cameraId } },
+          config: Object.assign({}, baseConfig, {
+            videoConstraints: {
+              deviceId: { exact: cameraId },
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+              advanced: [{ focusMode: "continuous" }],
+            },
+          }),
         });
       }
       attempts.push({
-        facingMode: "environment",
-        width: { ideal: 1280 },
-        height: { ideal: 720 },
-        focusMode: "continuous",
-        advanced: [{ focusMode: "continuous" }],
+        camera: { facingMode: "environment" },
+        config: Object.assign({}, baseConfig, {
+          videoConstraints: {
+            facingMode: { ideal: "environment" },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+            advanced: [{ focusMode: "continuous" }],
+          },
+        }),
       });
-      attempts.push({ facingMode: "environment" });
+      attempts.push({
+        camera: { facingMode: "environment" },
+        config: Object.assign({}, baseConfig, {
+          videoConstraints: {
+            facingMode: { ideal: "environment" },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+        }),
+      });
+      attempts.push({ camera: { facingMode: "environment" }, config: baseConfig });
 
       let lastError = null;
-      for (const cameraConfig of attempts) {
+      for (const attempt of attempts) {
+        if (generation !== scannerGeneration || !showScannerModal.value) return;
+        html5QrCode = createQrScanner("qr-reader");
         try {
           await html5QrCode.start(
-            cameraConfig,
-            config,
+            attempt.camera,
+            attempt.config,
             (decodedText) => handleDecodedInvoice(decodedText),
             () => {},
           );
-          scannerStatus.value =
-            "請將左側 QR 放在框內，距離約 20–30 公分；模糊時點一下畫面對焦。";
+          setScannerStatus(
+            "相機掃描中：請將左側 QR 放在框內，距離約 20–30 公分；模糊時點一下畫面對焦。",
+            "info",
+          );
           await applyScannerEnhancements();
           scannerTimeout = setTimeout(() => {
             if (showScannerModal.value) {
-              scannerStatus.value =
-                "還沒掃到：請拉遠、增加光線、擦拭鏡頭，或改用下方照片上傳／手動輸入。";
+              setScannerStatus(
+                "還沒掃到：請拉遠、增加光線、擦拭鏡頭，或改用下方照片上傳／手動輸入。",
+                "warning",
+              );
             }
           }, 20000);
           return;
@@ -4616,21 +4670,24 @@ const app = createApp({
           lastError = e;
           try { await html5QrCode.stop(); } catch (err) {}
           try { html5QrCode.clear(); } catch (err) {}
-          html5QrCode = new Html5Qrcode("qr-reader");
+          html5QrCode = null;
         }
       }
       console.warn("相機啟動失敗", lastError);
-      scannerStatus.value =
-        "無法啟動相機。請確認鏡頭權限，或改用照片上傳／手動輸入日期與金額。";
+      setScannerStatus(
+        "無法啟動相機。請確認鏡頭權限，或改用照片上傳／手動輸入日期與金額。",
+        "error",
+      );
     };
 
     const startScanner = () => {
       showScannerModal.value = true;
-      scannerStatus.value = "正在啟動相機…";
+      setScannerStatus("正在啟動相機…", "info");
       nextTick(() => startScannerCamera());
     };
 
     const stopScanner = () => {
+      scannerGeneration++;
       showScannerModal.value = false;
       clearScannerTimers();
       if (html5QrCode) {
@@ -4649,14 +4706,204 @@ const app = createApp({
       }
     };
 
+    const restartScannerCamera = () => {
+      if (!showScannerModal.value || scannerBusy.value) return;
+      setScannerStatus("正在重新啟動相機…", "info");
+      nextTick(() => startScannerCamera());
+    };
+
+    const isInvoiceQrText = (text) => !!parseInvoiceQrText(text);
+
+    const loadScannerImage = async (file) => {
+      if (window.createImageBitmap) {
+        try {
+          return await createImageBitmap(file, { imageOrientation: "from-image" });
+        } catch (e) {
+          try { return await createImageBitmap(file); } catch (err) {}
+        }
+      }
+      const url = URL.createObjectURL(file);
+      try {
+        const img = new Image();
+        await new Promise((resolve, reject) => {
+          img.onload = resolve;
+          img.onerror = reject;
+          img.src = url;
+        });
+        return img;
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    };
+
+    const canvasToScannerFile = (canvas, name) =>
+      new Promise((resolve) => {
+        canvas.toBlob((blob) => {
+          resolve(blob ? new File([blob], name, { type: "image/png" }) : null);
+        }, "image/png");
+      });
+
+    const buildScannerImageVariants = async (file) => {
+      const variants = [{ label: "原圖", file: file, canvas: null }];
+      let image = null;
+      try {
+        image = await loadScannerImage(file);
+        const sourceWidth = image.width || image.naturalWidth;
+        const sourceHeight = image.height || image.naturalHeight;
+        if (!sourceWidth || !sourceHeight) return variants;
+        const makeVariant = async (label, crop, rotation, enhance, maxSide) => {
+          maxSide = maxSide || 1800;
+          const cropWidth = crop ? crop.width : sourceWidth;
+          const cropHeight = crop ? crop.height : sourceHeight;
+          const scale = Math.min(1, maxSide / Math.max(cropWidth, cropHeight));
+          const drawWidth = Math.max(1, Math.round(cropWidth * scale));
+          const drawHeight = Math.max(1, Math.round(cropHeight * scale));
+          const canvas = document.createElement("canvas");
+          const pad = Math.round(Math.max(drawWidth, drawHeight) * 0.06);
+          canvas.width = (rotation % 180 ? drawHeight : drawWidth) + pad * 2;
+          canvas.height = (rotation % 180 ? drawWidth : drawHeight) + pad * 2;
+          const ctx = canvas.getContext("2d", { willReadFrequently: true });
+          if (!ctx) return;
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.save();
+          ctx.translate(canvas.width / 2, canvas.height / 2);
+          ctx.rotate((rotation * Math.PI) / 180);
+          if (enhance) ctx.filter = "grayscale(1) contrast(1.35) brightness(1.05)";
+          ctx.drawImage(
+            image,
+            crop ? crop.x : 0,
+            crop ? crop.y : 0,
+            cropWidth,
+            cropHeight,
+            -drawWidth / 2,
+            -drawHeight / 2,
+            drawWidth,
+            drawHeight,
+          );
+          ctx.restore();
+          const variantFile = await canvasToScannerFile(canvas, "invoice-" + label + ".png");
+          if (variantFile) variants.push({ label: label, file: variantFile, canvas: canvas });
+        };
+        await makeVariant("縮放2048", null, 0, false, 2048);
+        await makeVariant("縮放1600", null, 0, true, 1600);
+        await makeVariant("縮放1200", null, 0, true, 1200);
+        await makeVariant("縮放800", null, 0, true, 800);
+        await makeVariant("高對比", null, 0, true, 1800);
+        await makeVariant(
+          "左半部",
+          { x: 0, y: 0, width: Math.round(sourceWidth * 0.62), height: sourceHeight },
+          0,
+          true,
+        );
+        await makeVariant(
+          "右半部",
+          {
+            x: Math.round(sourceWidth * 0.38),
+            y: 0,
+            width: Math.round(sourceWidth * 0.62),
+            height: sourceHeight,
+          },
+          0,
+          true,
+        );
+        await makeVariant(
+          "上半部",
+          { x: 0, y: 0, width: sourceWidth, height: Math.round(sourceHeight * 0.62) },
+          0,
+          true,
+          1400,
+        );
+        await makeVariant(
+          "下半部",
+          {
+            x: 0,
+            y: Math.round(sourceHeight * 0.38),
+            width: sourceWidth,
+            height: Math.round(sourceHeight * 0.62),
+          },
+          0,
+          true,
+          1400,
+        );
+        await makeVariant(
+          "中心",
+          {
+            x: Math.round(sourceWidth * 0.19),
+            y: Math.round(sourceHeight * 0.19),
+            width: Math.round(sourceWidth * 0.62),
+            height: Math.round(sourceHeight * 0.62),
+          },
+          0,
+          true,
+          1400,
+        );
+        await makeVariant("旋轉90", null, 90, true);
+        await makeVariant("旋轉270", null, 270, true);
+        await makeVariant("旋轉180", null, 180, true);
+      } catch (e) {
+        console.warn("發票照片前處理失敗，改用原圖", e);
+      } finally {
+        if (image && image.close) image.close();
+      }
+      return variants;
+    };
+
+    const decodeScannerVariants = async (variants) => {
+      const decoded = [];
+      const remember = (text) => {
+        if (text && decoded.indexOf(text) < 0) decoded.push(text);
+        return isInvoiceQrText(text);
+      };
+      if (window.BarcodeDetector) {
+        try {
+          const detector = new BarcodeDetector({ formats: ["qr_code"] });
+          if (variants[0] && variants[0].file) {
+            try {
+              const codes = await detector.detect(variants[0].file);
+              for (const code of codes || []) {
+                if (remember(code && code.rawValue)) return { invoice: code.rawValue, decoded: decoded };
+              }
+            } catch (e) {}
+          }
+          for (const variant of variants) {
+            if (!variant.canvas) continue;
+            try {
+              const codes = await detector.detect(variant.canvas);
+              for (const code of codes || []) {
+                if (remember(code && code.rawValue)) return { invoice: code.rawValue, decoded: decoded };
+              }
+            } catch (e) {}
+          }
+        } catch (e) {}
+      }
+      if (typeof Html5Qrcode === "undefined") return { invoice: "", decoded: decoded };
+      for (const variant of variants) {
+        const scanner = createQrScanner("qr-file-reader");
+        try {
+          const text = scanner.scanFileV2
+            ? (await scanner.scanFileV2(variant.file, false)).decodedText
+            : await scanner.scanFile(variant.file, false);
+          if (remember(text)) return { invoice: text, decoded: decoded };
+        } catch (e) {
+          // 單一版本失敗是預期流程，繼續嘗試下一個版本。
+        } finally {
+          try { scanner.clear(); } catch (e) {}
+        }
+      }
+      return { invoice: "", decoded: decoded };
+    };
+
     const handleScannerPhoto = async (event) => {
       const file =
         event && event.target && event.target.files
           ? event.target.files[0]
           : null;
       if (event && event.target) event.target.value = "";
-      if (!file) return;
-      scannerStatus.value = "正在讀取照片中的 QR…";
+      if (!file || scannerBusy.value) return;
+      scannerBusy.value = true;
+      const generation = ++scannerGeneration;
+      setScannerStatus("正在讀取照片中的 QR，請稍候…", "info");
       clearScannerTimers();
       if (html5QrCode) {
         try { await html5QrCode.stop(); } catch (e) {}
@@ -4664,17 +4911,32 @@ const app = createApp({
         html5QrCode = null;
       }
       try {
-        const scanner = new Html5Qrcode("qr-reader");
-        const decodedText = await scanner.scanFile(file, true);
-        try { scanner.clear(); } catch (e) {}
-        if (handleDecodedInvoice(decodedText)) return;
-        scannerStatus.value =
-          "照片中的 QR 不是電子發票左側 QR，請換一張清楚的左側 QR 照片。";
+        const variants = await buildScannerImageVariants(file);
+        if (generation !== scannerGeneration || !showScannerModal.value) return;
+        const result = await decodeScannerVariants(variants);
+        if (generation !== scannerGeneration || !showScannerModal.value) return;
+        if (result.invoice && handleDecodedInvoice(result.invoice)) return;
+        if (result.decoded.length > 0) {
+          setScannerStatus(
+            "照片有掃到 QR，但不是電子發票左側 QR。請拍左側 QR，或按「重新開啟相機」再試；也可以手動輸入日期與金額。",
+            "warning",
+          );
+        } else {
+          setScannerStatus(
+            "照片無法辨識 QR。請讓左側 QR 佔畫面較大比例、避免反光與模糊，再重新上傳；也可以手動輸入日期與金額。",
+            "error",
+          );
+        }
       } catch (e) {
-        scannerStatus.value =
-          "照片無法辨識，請拍清楚左側 QR、避免反光，或手動輸入日期與金額。";
+        console.warn("發票照片解碼失敗", e);
+        setScannerStatus(
+          "照片讀取失敗，可能是檔案格式不支援。請改用 JPG／PNG 照片、重新開啟相機，或手動輸入。",
+          "error",
+        );
+      } finally {
+        scannerBusy.value = false;
+        // 不自動重啟相機，避免錯誤訊息被相機狀態立刻覆蓋。
       }
-      if (showScannerModal.value) startScannerCamera();
     };
 
     const submitProjectBudget = () => {
@@ -7328,7 +7590,10 @@ const app = createApp({
       smartPredictEntry,
       showScannerModal,
       scannerStatus,
+      scannerStatusType,
+      scannerBusy,
       startScanner,
+      restartScannerCamera,
       stopScanner,
       handleScannerPhoto,
       submitInitialStock,
