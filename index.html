@@ -57,17 +57,7 @@
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
     <script src="./syncService.js"></script>
-    <!-- ================= 核心套件引入區 (全面改為本地實體檔案) ================= -->
-    <!-- Google APIs (必須由官方外部載入，受上方 CSP 嚴格保護) -->
-    <script src="https://accounts.google.com/gsi/client" async defer></script>
-    <script src="https://apis.google.com/js/api.js" async defer></script>
 
-    <!-- 本地化第三方庫 -->
-    <script src="./lib/html5-qrcode.min.js"></script>
-    <script src="./lib/tailwindcss.min.js"></script>
-    <script src="./lib/chart.min.js"></script>
-    <script src="./lib/vue.global.prod.min.js"></script>
-    
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
     <script>
@@ -898,11 +888,11 @@ localStorage.clear();
           <div class="relative z-10 flex justify-between text-sm mt-3 pt-3 border-t border-white/5 dark:border-slate-700/50">
             <div class="flex flex-col">
               <span class="text-[10px] text-blue-100/70 dark:text-slate-400 font-bold">本月收入 (週結)</span>
-              <span class="font-bold font-mono text-emerald-300 dark:text-emerald-400"><span v-if="!maskData">${{ formatNumber(monthIncome) }}</span><span v-else>****</span></span>
+              <span class="font-bold font-mono text-emerald-300 dark:text-emerald-400"><span v-if="!maskData">${{ formatNumber(currentMonthIncome) }}</span><span v-else>****</span></span>
             </div>
             <div class="flex flex-col text-right">
               <span class="text-[10px] text-blue-100/70 dark:text-slate-400 font-bold">本月支出 (週結)</span>
-              <span class="font-bold font-mono text-rose-300 dark:text-rose-400"><span v-if="!maskData">${{ formatNumber(monthExpense) }}</span><span v-else>****</span></span>
+              <span class="font-bold font-mono text-rose-300 dark:text-rose-400"><span v-if="!maskData">${{ formatNumber(currentMonthExpense) }}</span><span v-else>****</span></span>
             </div>
           </div>
         </div>
@@ -2560,7 +2550,7 @@ localStorage.clear();
                 </button>
                 <!-- 刪除 -->
                 <button
-                  @click="deleteTransaction(tx && tx.id ? tx.id : '')"
+                  @click="openDeleteTxModal(tx)"
                   class="flex flex-col items-center justify-center w-12 h-12 text-red-600 bg-red-100 dark:bg-red-900/30 dark:text-red-400 rounded-xl hover:bg-red-200 transition shadow-sm"
                 >
                   <svg
@@ -5841,7 +5831,7 @@ localStorage.clear();
               </button>
 
               <button
-                @click="closeActionSheet(); deleteTransaction(activeActionTx && activeActionTx.id ? activeActionTx.id : '')"
+                @click="closeActionSheet(); openDeleteTxModal(activeActionTx)"
                 class="w-full flex items-center justify-between p-4 bg-red-50 text-red-600 dark:bg-slate-700 dark:text-red-400 rounded-2xl font-bold transition hover:bg-red-100 shadow-sm border border-red-100 dark:border-slate-600"
               >
                 <span class="flex items-center gap-3"
@@ -5856,6 +5846,57 @@ localStorage.clear();
             >
               取消返回
             </button>
+          </div>
+        </div>
+
+        <!-- 刪除紀錄確認彈窗 -->
+        <div
+          v-if="showDeleteTxModal"
+          @click.self="cancelDeleteTx"
+          class="fixed inset-0 bg-black/60 z-[100000] flex items-center justify-center p-4 backdrop-blur-sm"
+        >
+          <div
+            class="bg-white dark:bg-slate-800 w-full max-w-sm rounded-3xl p-6 shadow-2xl border border-red-100 dark:border-slate-700"
+          >
+            <h3
+              class="text-xl font-black text-red-600 dark:text-red-400 mb-3"
+            >
+              確定永久刪除？
+            </h3>
+            <div
+              class="bg-red-50 dark:bg-slate-900 rounded-2xl p-4 mb-4 text-sm"
+            >
+              <div class="font-bold text-slate-800 dark:text-white">
+                {{ pendingDeleteTx && pendingDeleteTx.desc ?
+                pendingDeleteTx.desc : '無摘要' }}
+              </div>
+              <div class="text-slate-500 dark:text-slate-400 mt-1">
+                {{ pendingDeleteTx && pendingDeleteTx.date ?
+                pendingDeleteTx.date : '' }}
+                <span v-if="pendingDeleteTx">
+                  ・${{ formatNumber(getDebitAmount(pendingDeleteTx)) }}
+                </span>
+              </div>
+            </div>
+            <p
+              class="text-sm text-slate-500 dark:text-slate-400 leading-relaxed mb-6"
+            >
+              此操作無法復原，並會連動還原相關庫存、排程、退款、報銷或群組結算狀態（若有）。
+            </p>
+            <div class="flex gap-3">
+              <button
+                @click="cancelDeleteTx"
+                class="flex-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 p-3.5 rounded-xl font-bold transition"
+              >
+                取消
+              </button>
+              <button
+                @click="confirmDeleteTx"
+                class="flex-1 bg-red-600 hover:bg-red-700 text-white p-3.5 rounded-xl font-bold transition shadow-lg"
+              >
+                永久刪除
+              </button>
+            </div>
           </div>
         </div>
 
@@ -8695,6 +8736,12 @@ localStorage.clear();
 
             <!-- 滾動內容 Body -->
             <div class="p-5 overflow-y-auto custom-scrollbar flex-1 space-y-6">
+              <div
+                v-if="sharedData && sharedData.error"
+                class="text-sm text-red-600 dark:text-red-400 font-bold bg-red-50 dark:bg-red-900/20 border border-red-100 dark:border-red-800/50 p-4 rounded-xl text-center"
+              >
+                這條分享連結已損壞或內容不完整，請請分享者重新產生連結。
+              </div>
               <!-- 最佳化轉帳路徑 -->
               <div>
                 <h4

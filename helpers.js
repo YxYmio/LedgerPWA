@@ -16,11 +16,15 @@ const formatNumber = (num) => {
 
 const b64EncodeUnicode = (str) => {
   try {
+    // 使用 URL-safe Base64，避免 +、/、= 在分享連結中被誤解析。
     return btoa(
       encodeURIComponent(str).replace(/%([0-9A-F]{2})/g, (match, p1) =>
         String.fromCharCode("0x" + p1),
       ),
-    );
+    )
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/g, "");
   } catch (e) {
     return "";
   }
@@ -28,10 +32,17 @@ const b64EncodeUnicode = (str) => {
 
 const b64DecodeUnicode = (str) => {
   try {
+    // 同時相容新版 URL-safe Base64 與舊版一般 Base64 分享連結。
+    // 舊連結中的 + 經 URL 解析後可能變成空白，因此一併還原。
+    let normalized = String(str || "")
+      .replace(/\s/g, "+")
+      .replace(/-/g, "+")
+      .replace(/_/g, "/");
+    while (normalized.length % 4 !== 0) normalized += "=";
     return decodeURIComponent(
       Array.prototype.map
         .call(
-          atob(str.replace(/\n/g, "")),
+          atob(normalized),
           (c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2),
         )
         .join(""),
