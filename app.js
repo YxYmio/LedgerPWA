@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.31"); // 新增：此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.32"); // 新增：此處與 sw.js 中的 CACHE_NAME 保持一致
     const deferredPrompt = ref(null);
     const showInstallBanner = ref(false);
 
@@ -782,7 +782,31 @@ const app = createApp({
       booksIndex: [{ id: "default", name: "日常帳本" }],
       billingStartDay: 1,
       theme: "system", // 新增深淺色模式設定
+      appearanceTheme: "c",
     });
+
+    const appearanceOptions = [
+      { id: "a", name: "A 霧海藍灰", desc: "沉穩藍灰", primary: "#486581", accent: "#7FA6A3", bg: "#F7F8F7" },
+      { id: "b", name: "B 深墨綠＋米白", desc: "深綠配米白", primary: "#315C4D", accent: "#C2A878", bg: "#F7F5EF" },
+      { id: "c", name: "C 暖陶土灰", desc: "目前預設", primary: "#8A7163", accent: "#A67C5E", bg: "#FAFAF8" },
+      { id: "d", name: "D 淡紫灰", desc: "柔和紫灰", primary: "#6D6875", accent: "#B5838D", bg: "#F8F7FA" },
+      { id: "royal", name: "原本寶藍色", desc: "經典寶藍", primary: "#2563EB", accent: "#4F46E5", bg: "#F8FAFC" },
+    ];
+    const applyAppearanceTheme = (themeId) => {
+      const valid = appearanceOptions.some((option) => option.id === themeId);
+      const nextTheme = valid ? themeId : "c";
+      settings.appearanceTheme = nextTheme;
+      document.documentElement.setAttribute("data-appearance", nextTheme);
+      try {
+        localStorage.setItem("kadu_appearance_theme", nextTheme);
+      } catch (e) {}
+      return nextTheme;
+    };
+    const selectAppearanceTheme = (themeId) => {
+      applyAppearanceTheme(themeId);
+      saveSettings(false);
+      setTimeout(updateCharts, 50);
+    };
 
     // 佈景主題切換邏輯
     const applyTheme = (themeVal) => {
@@ -809,6 +833,20 @@ const app = createApp({
       () => settings.theme,
       (newVal) => {
         applyTheme(newVal);
+        if (
+          ["dashboard", "reports", "budget", "group_split"].includes(
+            activeTab.value,
+          )
+        ) {
+          setTimeout(updateCharts, 50);
+        }
+      },
+    );
+
+    watch(
+      () => settings.appearanceTheme,
+      (newVal) => {
+        applyAppearanceTheme(newVal);
         if (
           ["dashboard", "reports", "budget", "group_split"].includes(
             activeTab.value,
@@ -1384,8 +1422,13 @@ const app = createApp({
       if (!activeSplitProject.value) return null;
       const members = [];
       const categories = [];
+      const normalizeMemberName = (member) => {
+        if (!member) return "";
+        if (typeof member === "object") return String(member.name || "");
+        return String(member);
+      };
       const memberIndex = (name) => {
-        const value = String(name || "");
+        const value = normalizeMemberName(name);
         let idx = members.indexOf(value);
         if (idx < 0) {
           members.push(value);
@@ -1402,9 +1445,10 @@ const app = createApp({
         }
         return idx;
       };
-      (activeSplitProject.value.members || []).forEach((name) =>
-        memberIndex(name),
-      );
+      (activeSplitProject.value.members || []).forEach((member) => {
+        const name = normalizeMemberName(member);
+        if (name) memberIndex(name);
+      });
       const dateOffset = (dateStr) => {
         const parts = String(dateStr || "").split("-").map(Number);
         if (parts.length !== 3 || parts.some((n) => !n)) return -1;
@@ -1567,11 +1611,6 @@ const app = createApp({
       if (canUseNativeShare) {
         try {
           await navigator.share(sharePayload);
-          if (copied) {
-            alert(
-              "✅ 結算圖已分享，明細連結也已複製。若對話裡只出現圖片，請再貼上連結。",
-            );
-          }
           return;
         } catch (e) {
           if (e && e.name === "AbortError") return;
@@ -1634,11 +1673,18 @@ const app = createApp({
         size +
         "px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
 
-      ctx.fillStyle = "#FAFAF8";
+      const themeStyle = getComputedStyle(document.documentElement);
+      const themePrimary =
+        themeStyle.getPropertyValue("--primary-600-hex").trim() || "#8A7163";
+      const themeAccent =
+        themeStyle.getPropertyValue("--accent-500-hex").trim() || "#A67C5E";
+      const themeBg =
+        themeStyle.getPropertyValue("--app-bg-hex").trim() || "#FAFAF8";
+      ctx.fillStyle = themeBg;
       ctx.fillRect(0, 0, width, height);
-      ctx.fillStyle = "#8A7163";
+      ctx.fillStyle = themePrimary;
       ctx.fillRect(0, 0, width, 330);
-      ctx.fillStyle = "#9B7D6A";
+      ctx.fillStyle = themeAccent;
       ctx.beginPath();
       ctx.arc(980, -40, 300, 0, Math.PI * 2);
       ctx.fill();
@@ -1648,7 +1694,7 @@ const app = createApp({
       roundRect(72, 58, 76, 76, 18);
       ctx.fill();
       if (logo) ctx.drawImage(logo, 81, 67, 58, 58);
-      ctx.fillStyle = "#EFE7E1";
+      ctx.fillStyle = "#FFF8EE";
       ctx.font = font(34, true);
       ctx.fillText("Kadu｜卡度記帳", 168, 108);
       ctx.fillStyle = "#FFFFFF";
@@ -1662,10 +1708,10 @@ const app = createApp({
       ctx.strokeStyle = "#E2E2DF";
       ctx.lineWidth = 2;
       ctx.stroke();
-      ctx.fillStyle = "#5F564E";
+      ctx.fillStyle = "#4C4C47";
       ctx.font = font(34, false);
       ctx.fillText("總支出", 116, 468);
-      ctx.fillStyle = "#382D27";
+      ctx.fillStyle = "#2C2C29";
       ctx.font = font(76, true);
       ctx.fillText("$" + formatNumber(total), 116, 566);
       ctx.strokeStyle = "#E2E2DF";
@@ -1673,19 +1719,19 @@ const app = createApp({
       ctx.moveTo(610, 438);
       ctx.lineTo(610, 598);
       ctx.stroke();
-      ctx.fillStyle = "#5F564E";
+      ctx.fillStyle = "#4C4C47";
       ctx.font = font(32, false);
       ctx.fillText("代墊筆數", 656, 468);
       ctx.fillText("成員", 842, 468);
-      ctx.fillStyle = "#382D27";
+      ctx.fillStyle = "#2C2C29";
       ctx.font = font(52, true);
       ctx.fillText(records.length + " 筆", 656, 552);
       ctx.fillText(memberCount + " 位", 842, 552);
 
-      ctx.fillStyle = "#382D27";
+      ctx.fillStyle = "#2C2C29";
       ctx.font = font(52, true);
       ctx.fillText("轉帳指示", 72, 746);
-      ctx.fillStyle = "#5F564E";
+      ctx.fillStyle = "#4C4C47";
       ctx.font = font(32, false);
       ctx.fillText("照下面轉帳，就結清了", 72, 802);
 
@@ -1694,7 +1740,7 @@ const app = createApp({
         ctx.fillStyle = "#FFFFFF";
         roundRect(72, y, 936, 132, 32);
         ctx.fill();
-        ctx.fillStyle = "#8A7163";
+        ctx.fillStyle = themePrimary;
         ctx.font = font(42, true);
         ctx.textAlign = "center";
         ctx.fillText("大家互不相欠", width / 2, y + 84);
@@ -1711,20 +1757,20 @@ const app = createApp({
             [150, stl.from],
             [410, stl.to],
           ].forEach((pair) => {
-            ctx.fillStyle = "#F5EFEA";
+            ctx.fillStyle = themeBg;
             ctx.beginPath();
             ctx.arc(pair[0], y + 66, 46, 0, Math.PI * 2);
             ctx.fill();
-            ctx.fillStyle = "#8A7163";
+            ctx.fillStyle = themePrimary;
             ctx.font = font(40, true);
             ctx.textAlign = "center";
             ctx.fillText(String(pair[1] || ""), pair[0], y + 82, 82);
             ctx.textAlign = "left";
           });
-          ctx.fillStyle = "#775844";
+          ctx.fillStyle = themeAccent;
           ctx.font = font(48, false);
           ctx.fillText("→", 252, y + 84);
-          ctx.fillStyle = "#382D27";
+          ctx.fillStyle = "#2C2C29";
           ctx.font = font(56, true);
           const amount = "$" + formatNumber(stl.amount);
           ctx.fillText(amount, 952 - ctx.measureText(amount).width, y + 88);
@@ -1732,7 +1778,7 @@ const app = createApp({
         });
       }
       if (settlements.length > visibleSettlements.length) {
-        ctx.fillStyle = "#5F564E";
+        ctx.fillStyle = "#4C4C47";
         ctx.font = font(30, false);
         ctx.fillText(
           "另有 " +
@@ -1743,7 +1789,7 @@ const app = createApp({
         );
         y += 70;
       }
-      ctx.fillStyle = "#5F564E";
+      ctx.fillStyle = "#4C4C47";
       ctx.font = font(32, false);
       ctx.fillText("完整代墊明細請點分享連結查看", 72, y + 42);
 
@@ -1759,7 +1805,7 @@ const app = createApp({
       const file = new File([blob], safeName + "-結算圖.png", {
         type: "image/png",
       });
-      const text = magicLink;
+      const text = "明細請參考連結\n" + magicLink;
       // LINE 等 App 分享圖片時常忽略文字，先複製連結文字，傳圖後可直接貼上。
       const copied = await copyShareText(text);
       const sharePayload = {
@@ -2078,6 +2124,11 @@ const app = createApp({
 
           if (parsed.amount) newTx.amount = parsed.amount;
           if (parsed.paymentAcc) newTx.paymentAcc = parsed.paymentAcc;
+          if (parsed.subAccount) {
+            entryMode.value = "expense";
+            newTx.mainCategory = parsed.mainCategory || "飲食";
+            newTx.subAccount = parsed.subAccount;
+          }
 
           let finalDesc = parsed.desc;
           if (parsed.tags && parsed.tags.length > 0)
@@ -3086,13 +3137,30 @@ const app = createApp({
 
     const loanRepayPreview = computed(() => {
       let loan = (data.loans || []).find((l) => l && l.id === newTx.loanId);
-      let baseAmt = newTxBaseAmount.value;
+      let baseAmt = Math.max(0, Number(newTxBaseAmount.value) || 0);
       if (!loan || !baseAmt)
-        return { interest: 0, principal: 0, current_principal: 0 };
+        return {
+          interest: 0,
+          interestDue: 0,
+          principal: 0,
+          excess: 0,
+          current_principal: 0,
+        };
       let cp = Math.abs(calculateBalance(loan.liability_acc_id, "all"));
-      let interest = Math.round(cp * ((loan.interest_rate || 0) / 100 / 12));
-      let principal = Math.min(baseAmt - interest, cp);
-      return { interest, principal, current_principal: cp };
+      let interestDue = Math.round(
+        cp * ((loan.interest_rate || 0) / 100 / 12),
+      );
+      // 還款不足利息時只認列實際支付利息；超額部分轉應收款項，避免借貸不平衡。
+      let interest = Math.min(baseAmt, interestDue);
+      let principal = Math.min(Math.max(baseAmt - interest, 0), cp);
+      let excess = Math.max(baseAmt - interest - principal, 0);
+      return {
+        interest,
+        interestDue,
+        principal,
+        excess,
+        current_principal: cp,
+      };
     });
 
     const getTxColorBand = (tx) => {
@@ -3543,11 +3611,20 @@ const app = createApp({
         txObj.desc = newTx.desc || `貸款還款: ${loan.name}`;
         if (newTx.currency !== "TWD")
           txObj.desc += ` (${newTx.currency} ${newTx.amount})`;
-        txObj.debits.push({
-          account_id: loan.liability_acc_id,
-          amount: preview.principal,
-        });
-        txObj.debits.push({ account_id: "5103", amount: preview.interest });
+        if (preview.principal > 0)
+          txObj.debits.push({
+            account_id: loan.liability_acc_id,
+            amount: preview.principal,
+          });
+        if (preview.interest > 0)
+          txObj.debits.push({
+            account_id: "5103",
+            amount: preview.interest,
+          });
+        if (preview.excess > 0) {
+          txObj.debits.push({ account_id: "1104", amount: preview.excess });
+          txObj.desc += ` (超額還款轉應收款項 $${preview.excess})`;
+        }
         txObj.credits.push({ account_id: newTx.paymentAcc, amount: baseAmt });
       }
 
@@ -4376,14 +4453,40 @@ const app = createApp({
           }
         };
 
-        const config = { fps: 10, qrbox: { width: 250, height: 250 } };
-        // 優先調用後置相機 (environment)
-        html5QrCode
-          .start({ facingMode: "environment" }, config, qrCodeSuccessCallback)
-          .catch((err) => {
-            alert("無法存取相機，請確認瀏覽器已給予鏡頭權限。");
+        const qrSize = Math.max(
+          240,
+          Math.min(340, Math.floor(window.innerWidth * 0.78)),
+        );
+        const config = {
+          fps: 15,
+          qrbox: { width: qrSize, height: qrSize },
+          aspectRatio: 1,
+          experimentalFeatures: { useBarCodeDetectorIfSupported: true },
+          videoConstraints: {
+            facingMode: "environment",
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+            focusMode: "continuous",
+            advanced: [{ focusMode: "continuous" }],
+          },
+        };
+        const startWith = (cameraConfig) =>
+          html5QrCode.start(cameraConfig, config, qrCodeSuccessCallback);
+        // 先要求高解析度與連續對焦；裝置不支援時自動退回一般後置相機。
+        startWith({
+          facingMode: "environment",
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+          focusMode: "continuous",
+          advanced: [{ focusMode: "continuous" }],
+        }).catch(() =>
+          startWith({ facingMode: "environment" }).catch((err) => {
+            alert(
+              "無法啟動相機或相機無法對焦。請確認鏡頭權限、擦拭鏡頭並拉遠距離；也可以取消掃描後手動輸入日期與金額。",
+            );
             stopScanner();
-          });
+          }),
+        );
       });
     };
 
@@ -5115,7 +5218,11 @@ const app = createApp({
           let interest = Math.round(
             cp * ((loan.interest_rate || 0) / 100 / 12),
           );
-          let principal = Math.min(loan.monthly_payment - interest, cp);
+          interest = Math.min(loan.monthly_payment, interest);
+          let principal = Math.min(
+            Math.max(loan.monthly_payment - interest, 0),
+            cp,
+          );
           let totalDeduct = principal + interest;
 
           let txObj = {
@@ -5308,7 +5415,7 @@ const app = createApp({
         typeof gapi !== "undefined"
       ) {
         try {
-          await fetch(
+          const resetRes = await fetch(
             `https://www.googleapis.com/upload/drive/v3/files/${settings.fileId}?uploadType=media`,
             {
               method: "PATCH",
@@ -5319,7 +5426,11 @@ const app = createApp({
               body: JSON.stringify(data),
             },
           );
-        } catch (e) {}
+          if (!resetRes.ok)
+            throw new Error("Drive reset sync failed: " + resetRes.status);
+        } catch (e) {
+          alert("⚠️ 本機將重置，但雲端同步失敗，雲端舊資料可能仍存在。");
+        }
       }
 
       // 【修復核心】：必須同步清除 IndexedDB 內的實體備份，否則重整後資料又會被撈回來
@@ -5397,9 +5508,9 @@ const app = createApp({
         let twseData = await fetchWithProxies(
           "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL",
         );
-        if (twseData) {
+        if (Array.isArray(twseData)) {
           twseData.forEach((item) => {
-            if (item.Code && item.ClosingPrice) {
+            if (item && item.Code && item.ClosingPrice) {
               let p = parseFloat(item.ClosingPrice);
               if (!isNaN(p) && p > 0) priceMap[item.Code] = p;
             }
@@ -5410,9 +5521,9 @@ const app = createApp({
         let tpexData = await fetchWithProxies(
           "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes",
         );
-        if (tpexData) {
+        if (Array.isArray(tpexData)) {
           tpexData.forEach((item) => {
-            if (item.SecuritiesCompanyCode && item.Close) {
+            if (item && item.SecuritiesCompanyCode && item.Close) {
               let p = parseFloat(item.Close);
               if (!isNaN(p) && p > 0) priceMap[item.SecuritiesCompanyCode] = p;
             }
@@ -5458,6 +5569,12 @@ const app = createApp({
             alert(`⚠️ 無法取得報價，已為您無縫降級至「手動更新模式」。`);
             showManualStockModal.value = true;
           }
+        }
+      } catch (e) {
+        console.warn("股價更新失敗，降級手動模式", e);
+        if (!isSilent) {
+          alert("⚠️ 股價資料格式異常或連線失敗，已降級至「手動更新模式」。");
+          showManualStockModal.value = true;
         }
       } finally {
         if (!isSilent && loadingScreen) {
@@ -5524,6 +5641,7 @@ const app = createApp({
         settings.booksIndex = [{ id: "default", name: "日常帳本" }];
       if (settings.billingStartDay === undefined) settings.billingStartDay = 1;
       if (!settings.theme) settings.theme = "system"; // 補上防呆預設值
+      applyAppearanceTheme(settings.appearanceTheme || "c");
       currentBookId.value = settings.currentBookId || "default";
       if (!settings.pinEnabled) isUnlocked.value = true;
     };
@@ -5548,6 +5666,152 @@ const app = createApp({
       // 移除對 googleToken 的檢查，只要有 Client ID 就初始化
       if (settings.googleClientId) initGoogleAuth();
     };
+    // PIN 改碼／停用：先準備所有帳本的新備份，全部成功才寫入，避免半套遷移。
+    let pinMigrationBusy = false;
+    const isEncryptedBackup = (value) => {
+      try {
+        const parsed = JSON.parse(value);
+        return !!(parsed && parsed.s && parsed.i && parsed.c);
+      } catch (e) {
+        return false;
+      }
+    };
+    const migratePinBackups = async (
+      oldEnabled,
+      oldPin,
+      newEnabled,
+      newPin,
+    ) => {
+      const bookIds = Array.from(
+        new Set(
+          [currentBookId.value]
+            .concat(
+              (settings.booksIndex || []).map((book) =>
+                book && book.id ? book.id : "",
+              ),
+            )
+            .filter(Boolean),
+        ),
+      );
+      const prepared = [];
+      for (const bookId of bookIds) {
+        const key = "ledger_backup_" + bookId;
+        const sources = [];
+        const idbValue = await StorageDB.get(key);
+        if (idbValue) sources.push({ storage: "idb", value: idbValue });
+        const localValue = localStorage.getItem(key);
+        if (localValue) sources.push({ storage: "local", value: localValue });
+        if (bookId === currentBookId.value && sources.length === 0) {
+          sources.push({ storage: "idb", value: JSON.stringify(data) });
+        }
+        for (const source of sources) {
+          let plaintext =
+            bookId === currentBookId.value && source.storage === "idb"
+              ? JSON.stringify(data)
+              : source.value;
+          if (isEncryptedBackup(plaintext)) {
+            if (!oldPin || String(oldPin).length !== 4) {
+              throw new Error("找不到舊 PIN，無法解密既有備份");
+            }
+            plaintext = await CryptoUtils.decrypt(plaintext, oldPin);
+            if (!plaintext) throw new Error("舊 PIN 無法解密既有備份");
+          }
+          const parsed = JSON.parse(plaintext);
+          if (!parsed || typeof parsed !== "object") {
+            throw new Error("帳本備份格式異常");
+          }
+          let nextValue = plaintext;
+          if (newEnabled) {
+            if (!newPin || String(newPin).length !== 4) {
+              throw new Error("新 PIN 必須為 4 位數字");
+            }
+            nextValue = await CryptoUtils.encrypt(plaintext, newPin);
+          }
+          prepared.push({
+            key,
+            storage: source.storage,
+            original: source.value,
+            nextValue,
+          });
+        }
+      }
+      const written = [];
+      try {
+        for (const item of prepared) {
+          if (item.storage === "idb") await StorageDB.set(item.key, item.nextValue);
+          else localStorage.setItem(item.key, item.nextValue);
+          written.push(item);
+        }
+      } catch (e) {
+        // 寫入中途失敗時盡力回復已寫入的備份，設定值不會更新。
+        for (const item of written.reverse()) {
+          try {
+            if (item.storage === "idb")
+              await StorageDB.set(item.key, item.original);
+            else localStorage.setItem(item.key, item.original);
+          } catch (rollbackError) {}
+        }
+        throw e;
+      }
+    };
+    const handlePinEnabledChange = async (event) => {
+      const desired = !!(event && event.target && event.target.checked);
+      const oldEnabled = settings.pinEnabled;
+      if (pinMigrationBusy || desired === oldEnabled) return;
+      if (desired && String(settings.pinCode || "").length !== 4) {
+        settings.pinEnabled = false;
+        if (event && event.target) event.target.checked = false;
+        isPinSettingOpen.value = true;
+        return alert("請先設定 4 位數字 PIN 碼！");
+      }
+      pinMigrationBusy = true;
+      try {
+        await migratePinBackups(
+          oldEnabled,
+          settings.pinCode,
+          desired,
+          settings.pinCode,
+        );
+        settings.pinEnabled = desired;
+        saveSettings(false);
+        alert(desired ? "✅ PIN 碼鎖已啟用，備份已加密。" : "✅ PIN 碼鎖已停用，備份已解密。");
+      } catch (e) {
+        console.warn("PIN 設定變更失敗", e);
+        settings.pinEnabled = oldEnabled;
+        if (event && event.target) event.target.checked = oldEnabled;
+        alert("⚠️ PIN 設定變更失敗，原設定與備份未變更。");
+      } finally {
+        pinMigrationBusy = false;
+      }
+    };
+    const handlePinCodeChange = async (event) => {
+      const oldPin = settings.pinCode;
+      const newPin = String(
+        event && event.target ? event.target.value : "",
+      ).trim();
+      if (pinMigrationBusy || newPin === oldPin) return;
+      if (!/^\d{4}$/.test(newPin)) {
+        if (event && event.target) event.target.value = oldPin;
+        return alert("PIN 碼必須為 4 位數字，原 PIN 未變更。");
+      }
+      pinMigrationBusy = true;
+      try {
+        if (settings.pinEnabled) {
+          await migratePinBackups(true, oldPin, true, newPin);
+        }
+        settings.pinCode = newPin;
+        saveSettings(false);
+        if (settings.pinEnabled) alert("✅ PIN 碼已更新，所有帳本備份已重新加密。");
+      } catch (e) {
+        console.warn("PIN 碼更新失敗", e);
+        settings.pinCode = oldPin;
+        if (event && event.target) event.target.value = oldPin;
+        alert("⚠️ PIN 碼更新失敗，原 PIN 與備份未變更。");
+      } finally {
+        pinMigrationBusy = false;
+      }
+    };
+
     const exportData = () => {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(
@@ -5686,6 +5950,18 @@ const app = createApp({
               }
 
               let isInvalid = false;
+              const isStockDividend =
+                tx.invest_action === "stock_dividend" &&
+                tx.invest_symbol &&
+                Number(tx.invest_shares) > 0;
+              if (isStockDividend) {
+                if (!Array.isArray(tx.debits)) tx.debits = [];
+                if (!Array.isArray(tx.credits)) tx.credits = [];
+                if (tx.invest_cost_value === undefined)
+                  tx.invest_cost_value = 0;
+                validTransactions.push(tx);
+                return;
+              }
               if (tx.debits && tx.debits.length > 0) {
                 tx.debits.forEach((d) => {
                   if (d && d.account_id)
@@ -6070,7 +6346,11 @@ const app = createApp({
                   tx.invest_action === investAction &&
                   tx.invest_symbol === investSymbol &&
                   tx.invest_shares === investShares &&
-                  tx.invest_cost_value === amount
+                  (tx.invest_cost_value === amount ||
+                    (investAction === "sell" &&
+                      tx.debits &&
+                      tx.debits[0] &&
+                      tx.debits[0].amount === amount))
                 );
               });
 
@@ -6121,11 +6401,36 @@ const app = createApp({
                   });
                 }
               } else if (investAction === "sell") {
+                // CSV 金額是賣出價金；成本依平均成本比例沖銷，差額認列處分損益。
+                let costProp = amount;
+                if (inv && inv.shares > 0) {
+                  costProp = Math.round(
+                    inv.total_cost *
+                      (Math.min(investShares, inv.shares) / inv.shares),
+                  );
+                }
+                let gain = amount - costProp;
+                txObj.invest_cost_value = costProp;
                 txObj.debits.push({ account_id: paymentAccId, amount: amount });
-                txObj.credits.push({ account_id: "1103", amount: amount });
+                if (costProp > 0)
+                  txObj.credits.push({
+                    account_id: "1103",
+                    amount: costProp,
+                  });
+                if (gain > 0) {
+                  txObj.credits.push({ account_id: "4201", amount: gain });
+                } else if (gain < 0) {
+                  txObj.debits.push({
+                    account_id: "4201",
+                    amount: Math.abs(gain),
+                  });
+                }
                 if (inv) {
                   inv.shares = Math.max(0, inv.shares - investShares);
-                  inv.total_cost = Math.max(0, inv.total_cost - amount);
+                  inv.total_cost = Math.max(0, inv.total_cost - costProp);
+                  if (inv.shares > 0)
+                    inv.last_price = inv.total_cost / inv.shares;
+                  else inv.total_cost = 0;
                 }
               }
               data.transactions.unshift(txObj);
@@ -6633,6 +6938,9 @@ const app = createApp({
       activeReimburseTx,
       reimburseData,
       settings,
+      appearanceOptions,
+      applyAppearanceTheme,
+      selectAppearanceTheme,
       currentBookId,
       newBookName,
       data,
@@ -6683,6 +6991,8 @@ const app = createApp({
       changeTab,
       unlockApp,
       saveSettings,
+      handlePinEnabledChange,
+      handlePinCodeChange,
       exportData,
       exportCSV,
       importData,

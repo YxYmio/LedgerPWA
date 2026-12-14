@@ -1,3 +1,14 @@
+const getThemeChartColor = (name, fallback) => {
+  try {
+    const value = getComputedStyle(document.documentElement)
+      .getPropertyValue(name)
+      .trim();
+    return value || fallback;
+  } catch (e) {
+    return fallback;
+  }
+};
+
 // Chart.js 共用防呆：先銷毀舊實例，再確認 Canvas 存在、寬高大於 0 且可取得 2D context。
 const prepareChartCanvas = (instanceRef, canvasId) => {
   if (instanceRef) {
@@ -16,7 +27,7 @@ const prepareChartCanvas = (instanceRef, canvasId) => {
 const drawChartEmptyState = (canvas, ctx, message) => {
   ctx.save();
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = "#8a8172";
+  ctx.fillStyle = "#4C4C47";
   ctx.font = "14px sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -115,8 +126,8 @@ const renderExpenseChart = (
         {
           data: Object.values(exp),
           backgroundColor: [
-            "#B5838D",
-            "#D4A373",
+            getThemeChartColor("--primary-600-hex", "#8A7163"),
+            getThemeChartColor("--accent-500-hex", "#A67C5E"),
             "#8FA89A",
             "#C2A878",
             "#A26769",
@@ -137,7 +148,7 @@ const renderExpenseChart = (
         legend: {
           position: "right",
           labels: {
-            color: "#6b6255",
+            color: "#3A3A36",
             usePointStyle: true,
             boxWidth: 8,
             font: { size: 11 },
@@ -158,8 +169,8 @@ const renderAssetChart = (instanceRef, canvasId, cTot, sTot, fTot, rTot) => {
 
   // 資產配置只放正值；應收款項獨立顯示，不混入流動資金。
   const entries = [
-    { label: "流動資金總額", value: Number(cTot) || 0, color: "#8A7163" },
-    { label: "應收款項", value: Number(rTot) || 0, color: "#C2A878" },
+    { label: "流動資金總額", value: Number(cTot) || 0, color: getThemeChartColor("--primary-600-hex", "#8A7163") },
+    { label: "應收款項", value: Number(rTot) || 0, color: getThemeChartColor("--accent-500-hex", "#C2A878") },
     { label: "股票現值", value: Number(sTot) || 0, color: "#9B9B7A" },
     { label: "固定資產", value: Number(fTot) || 0, color: "#8A6D4B" },
   ].filter((entry) => entry.value > 0);
@@ -194,7 +205,7 @@ const renderAssetChart = (instanceRef, canvasId, cTot, sTot, fTot, rTot) => {
         legend: {
           position: "right",
           labels: {
-            color: "#6b6255",
+            color: "#3A3A36",
             usePointStyle: true,
             boxWidth: 8,
             generateLabels: doughnutLegendLabels,
@@ -222,12 +233,12 @@ const renderNetWorthChart = (instanceRef, canvasId, histLabels, histData) => {
         {
           label: "淨資產",
           data: values,
-          borderColor: "#8A7163",
+          borderColor: getThemeChartColor("--primary-600-hex", "#8A7163"),
           backgroundColor: "rgba(138,113,99,0.16)",
           fill: true,
           tension: 0.4,
           pointRadius: 2,
-          pointBackgroundColor: "#8A7163",
+          pointBackgroundColor: getThemeChartColor("--primary-600-hex", "#8A7163"),
         },
       ],
     },
@@ -248,7 +259,7 @@ const renderNetWorthChart = (instanceRef, canvasId, histLabels, histData) => {
         y: {
           suggestedMin: minValue < 0 ? minValue * 1.15 : undefined,
           ticks: {
-            color: "#8a8172",
+            color: "#62625C",
             maxTicksLimit: 6,
             callback: (value) => {
               const amount = Number(value) || 0;
@@ -262,7 +273,7 @@ const renderNetWorthChart = (instanceRef, canvasId, histLabels, histData) => {
         },
         x: {
           ticks: {
-            color: "#8a8172",
+            color: "#62625C",
             autoSkip: true,
             maxTicksLimit: 6,
             maxRotation: 0,
@@ -292,8 +303,8 @@ const renderProjectChart = (chartInstance, canvasId, projectStats) => {
         {
           data: projectStats.map((p) => Number(p.spent) || 0),
           backgroundColor: [
-            "#8A7163",
-            "#C2A878",
+            getThemeChartColor("--primary-600-hex", "#8A7163"),
+            getThemeChartColor("--accent-500-hex", "#A67C5E"),
             "#9B9B7A",
             "#B5838D",
             "#8A6D4B",
@@ -311,7 +322,7 @@ const renderProjectChart = (chartInstance, canvasId, projectStats) => {
         legend: {
           position: "right",
           labels: {
-            color: "#6b6255",
+            color: "#3A3A36",
             font: { size: 10 },
             generateLabels: doughnutLegendLabels,
           },
