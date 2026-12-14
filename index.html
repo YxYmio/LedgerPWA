@@ -21,6 +21,7 @@
   "
     />
 
+    <meta name="theme-color" content="#F4F4F2" />
     <title>Kadu｜卡度記帳</title>
 
     <!-- SVG 桌面圖示 -->
@@ -67,19 +68,19 @@
           extend: {
             colors: {
               blue: {
-                50: "#EEF4F0", 100: "#DCE8DF", 200: "#B9D0C0", 300: "#8FB09B",
-                400: "#63907A", 500: "#47745F", 600: "#315C4D", 700: "#284B3F",
-                800: "#203C33", 900: "#1A3029", 950: "#12241E",
+                50: "#F5EFEA", 100: "#EAE0D8", 200: "#D8C4B4", 300: "#BFA08C",
+                400: "#A6846E", 500: "#93755F", 600: "#80665A", 700: "#6F594E",
+                800: "#5A463C", 900: "#46362E", 950: "#332820",
               },
               indigo: {
-                50: "#F3F1E9", 100: "#E8E2D2", 200: "#D5C6A6", 300: "#C2A878",
-                400: "#8FA89A", 500: "#6E8B7C", 600: "#52796A", 700: "#426355",
-                800: "#344F44", 900: "#293F37", 950: "#1C2C26",
+                50: "#F7F3EE", 100: "#EFE7E1", 200: "#E0D2C4", 300: "#CBB39E",
+                400: "#B98A68", 500: "#A67C5E", 600: "#8F6B52", 700: "#775844",
+                800: "#5F4639", 900: "#4A372D", 950: "#372920",
               },
               slate: {
-                50: "#FAF8F3", 100: "#F3EFE6", 200: "#E7E0D2", 300: "#D6CBB8",
-                400: "#A99F8D", 500: "#7D7668", 600: "#5F594E", 700: "#47423A",
-                800: "#332F2A", 900: "#24211D", 950: "#191713",
+                50: "#F4F4F2", 100: "#ECECEA", 200: "#E2E2DF", 300: "#D1D1CC",
+                400: "#A8A8A2", 500: "#7D7D76", 600: "#5F5F59", 700: "#474743",
+                800: "#333331", 900: "#242423", 950: "#191918",
               },
             },
           },
@@ -644,7 +645,7 @@ localStorage.clear();
 
         <!-- ================= 底部輕量導覽列 (原生 SVG 內聯) ================= -->
         <nav
-          class="fixed bottom-0 left-0 right-0 mx-auto w-full max-w-md bg-white dark:bg-slate-800 border-t dark:border-slate-700 flex justify-between px-2 py-2 z-40 shadow-[0_-5px_20px_rgba(0,0,0,0.05)] pb-[calc(env(safe-area-inset-bottom)+8px)] rounded-t-2xl"
+          class="fixed bottom-0 left-0 right-0 mx-auto w-full max-w-md bg-[#FAFAF8] dark:bg-slate-800 border-t dark:border-slate-700 flex justify-between px-2 py-2 z-40 shadow-[0_-5px_20px_rgba(0,0,0,0.05)] pb-[calc(env(safe-area-inset-bottom)+8px)] rounded-t-2xl"
         >
           <button
             @click="changeTab('dashboard')"
@@ -881,7 +882,7 @@ localStorage.clear();
             </div>
 
         <!-- 真實淨資產 (Net Worth) 總覽卡片 -->
-        <div class="bg-gradient-to-br from-blue-700 to-slate-900 dark:from-slate-800 dark:to-slate-950 rounded-2xl p-5 text-white shadow-lg relative overflow-hidden mb-4 border border-blue-500/20 dark:border-slate-700 transition-all duration-300">
+        <div class="bg-gradient-to-br from-[#80665A] to-[#5A463C] dark:from-[#6F594E] dark:to-[#46362E] rounded-2xl p-5 text-white shadow-lg relative overflow-hidden mb-4 border border-blue-500/20 dark:border-slate-700 transition-all duration-300">
           <!-- 裝飾光暈 (保持乾淨) -->
           <div class="absolute top-0 right-0 w-48 h-48 bg-blue-400/20 dark:bg-blue-400/10 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none"></div>
           
@@ -3809,7 +3810,7 @@ localStorage.clear();
                 </div>
 
 <div
-                  class="bg-gradient-to-br from-blue-700 to-slate-900 dark:from-slate-800 dark:to-slate-950 rounded-2xl p-5 shadow-lg border border-blue-500/20 dark:border-slate-700 relative overflow-hidden mb-4 transition-all duration-300"
+                  class="bg-gradient-to-br from-[#80665A] to-[#5A463C] dark:from-[#6F594E] dark:to-[#46362E] rounded-2xl p-5 shadow-lg border border-blue-500/20 dark:border-slate-700 relative overflow-hidden mb-4 transition-all duration-300"
                 >
                   <!-- 裝飾用背景光暈 (乾淨透亮版) -->
                   <div class="absolute top-0 right-0 w-48 h-48 bg-blue-400/20 dark:bg-blue-400/10 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none"></div>

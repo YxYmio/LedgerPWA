@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.26"); // 新增：此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.27"); // 新增：此處與 sw.js 中的 CACHE_NAME 保持一致
     const deferredPrompt = ref(null);
     const showInstallBanner = ref(false);
 
@@ -1572,11 +1572,11 @@ const app = createApp({
         size +
         "px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
 
-      ctx.fillStyle = "#F7F5EF";
+      ctx.fillStyle = "#F4F4F2";
       ctx.fillRect(0, 0, width, height);
-      ctx.fillStyle = "#315C4D";
+      ctx.fillStyle = "#80665A";
       ctx.fillRect(0, 0, width, 330);
-      ctx.fillStyle = "#3E6B5A";
+      ctx.fillStyle = "#93755F";
       ctx.beginPath();
       ctx.arc(980, -40, 300, 0, Math.PI * 2);
       ctx.fill();
@@ -1586,7 +1586,7 @@ const app = createApp({
       roundRect(72, 58, 76, 76, 18);
       ctx.fill();
       if (logo) ctx.drawImage(logo, 81, 67, 58, 58);
-      ctx.fillStyle = "#E9E2D2";
+      ctx.fillStyle = "#EFE7E1";
       ctx.font = font(34, true);
       ctx.fillText("Kadu｜卡度記帳", 168, 108);
       ctx.fillStyle = "#FFFFFF";
@@ -1597,16 +1597,16 @@ const app = createApp({
       ctx.fillStyle = "#FFFFFF";
       roundRect(72, 386, 936, 264, 36);
       ctx.fill();
-      ctx.strokeStyle = "#E7E0D2";
+      ctx.strokeStyle = "#E2E2DF";
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.fillStyle = "#7D7668";
       ctx.font = font(34, false);
       ctx.fillText("總支出", 116, 468);
-      ctx.fillStyle = "#22332C";
+      ctx.fillStyle = "#382D27";
       ctx.font = font(76, true);
       ctx.fillText("$" + formatNumber(total), 116, 566);
-      ctx.strokeStyle = "#E7E0D2";
+      ctx.strokeStyle = "#E2E2DF";
       ctx.beginPath();
       ctx.moveTo(610, 438);
       ctx.lineTo(610, 598);
@@ -1615,12 +1615,12 @@ const app = createApp({
       ctx.font = font(32, false);
       ctx.fillText("代墊筆數", 656, 468);
       ctx.fillText("成員", 842, 468);
-      ctx.fillStyle = "#22332C";
+      ctx.fillStyle = "#382D27";
       ctx.font = font(52, true);
       ctx.fillText(records.length + " 筆", 656, 552);
       ctx.fillText(memberCount + " 位", 842, 552);
 
-      ctx.fillStyle = "#22332C";
+      ctx.fillStyle = "#382D27";
       ctx.font = font(52, true);
       ctx.fillText("轉帳指示", 72, 746);
       ctx.fillStyle = "#7D7668";
@@ -1632,7 +1632,7 @@ const app = createApp({
         ctx.fillStyle = "#FFFFFF";
         roundRect(72, y, 936, 132, 32);
         ctx.fill();
-        ctx.fillStyle = "#315C4D";
+        ctx.fillStyle = "#80665A";
         ctx.font = font(42, true);
         ctx.textAlign = "center";
         ctx.fillText("大家互不相欠", width / 2, y + 84);
@@ -1643,17 +1643,17 @@ const app = createApp({
           ctx.fillStyle = "#FFFFFF";
           roundRect(72, y, 936, 132, 32);
           ctx.fill();
-          ctx.strokeStyle = "#E7E0D2";
+          ctx.strokeStyle = "#E2E2DF";
           ctx.stroke();
           [
             [150, stl.from],
             [410, stl.to],
           ].forEach((pair) => {
-            ctx.fillStyle = "#EEF4F0";
+            ctx.fillStyle = "#F5EFEA";
             ctx.beginPath();
             ctx.arc(pair[0], y + 66, 46, 0, Math.PI * 2);
             ctx.fill();
-            ctx.fillStyle = "#315C4D";
+            ctx.fillStyle = "#80665A";
             ctx.font = font(40, true);
             ctx.textAlign = "center";
             ctx.fillText(String(pair[1] || ""), pair[0], y + 82, 82);
@@ -1662,7 +1662,7 @@ const app = createApp({
           ctx.fillStyle = "#A99F8D";
           ctx.font = font(48, false);
           ctx.fillText("→", 252, y + 84);
-          ctx.fillStyle = "#22332C";
+          ctx.fillStyle = "#382D27";
           ctx.font = font(56, true);
           const amount = "$" + formatNumber(stl.amount);
           ctx.fillText(amount, 952 - ctx.measureText(amount).width, y + 88);
