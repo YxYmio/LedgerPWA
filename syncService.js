@@ -48,6 +48,30 @@ const SyncService = {
     if (!settings.googleToken || typeof gapi === "undefined" || !gapi.client)
       return;
     isSyncing.value = true;
+    const assertFetchOk = async (res, action) => {
+      if (!res || !res.ok) {
+        const error = new Error(
+          action + "失敗" + (res ? "（HTTP " + res.status + "）" : ""),
+        );
+        error.status = res ? res.status : 0;
+        throw error;
+      }
+      return res;
+    };
+    const assertGapiResult = (res, action) => {
+      if (!res || !res.result || res.result.error) {
+        const status =
+          res && res.result && res.result.error
+            ? res.result.error.code || res.status || 0
+            : res
+              ? res.status || 0
+              : 0;
+        const error = new Error(action + "失敗（HTTP " + status + "）");
+        error.status = status;
+        throw error;
+      }
+      return res.result;
+    };
 
     try {
       gapi.client.setToken({ access_token: settings.googleToken });
@@ -60,8 +84,9 @@ const SyncService = {
           method: "GET",
           params: { q: `name='${currentFileName}' and trashed=false` },
         });
-        if (query.result.files && query.result.files.length > 0) {
-          fileId = query.result.files[0].id;
+        const queryResult = assertGapiResult(query, "查詢雲端備份");
+        if (queryResult.files && queryResult.files.length > 0) {
+          fileId = queryResult.files[0].id;
         }
       }
 
@@ -73,7 +98,7 @@ const SyncService = {
             path: `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`,
             method: "GET",
           });
-          let cloudData = fileRes.result;
+          let cloudData = assertGapiResult(fileRes, "下載雲端備份");
           if (typeof cloudData === "string") {
             try {
               cloudData = JSON.parse(cloudData);
@@ -225,6 +250,31 @@ const SyncService = {
               mergedDataStr,
             );
 
+            await assertFetchOk(
+              await fetch(
+                `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media`,
+              {
+                method: "PATCH",
+                headers: {
+                  Authorization: `Bearer ${settings.googleToken}`,
+                  "Content-Type": "application/json",
+                },
+                  body: JSON.stringify(data),
+                },
+              ),
+              "上傳合併資料",
+            );
+
+            updateCharts();
+            if (isManual)
+              alert("✅ 多裝置資料已自動智慧合併，並同步至最新狀態！");
+          } else {
+            const invalidError = new Error("雲端資料無效，已保留本機資料防止覆蓋");
+            invalidError.isInvalidCloudData = true;
+            throw invalidError;
+          }
+        } else {
+          await assertFetchOk(
             await fetch(
               `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media`,
               {
@@ -235,25 +285,8 @@ const SyncService = {
                 },
                 body: JSON.stringify(data),
               },
-            );
-
-            updateCharts();
-            if (isManual)
-              alert("✅ 多裝置資料已自動智慧合併，並同步至最新狀態！");
-          } else {
-            if (isManual) alert("⚠️ 雲端資料無效，已保留本機資料防止覆蓋！");
-          }
-        } else {
-          await fetch(
-            `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media`,
-            {
-              method: "PATCH",
-              headers: {
-                Authorization: `Bearer ${settings.googleToken}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify(data),
-            },
+            ),
+            "上傳雲端備份",
           );
         }
         syncStatus.value = "ok";
@@ -283,7 +316,11 @@ const SyncService = {
             body: form,
           },
         );
+        await assertFetchOk(res, "建立雲端備份");
         let result = await res.json();
+        if (!result || !result.id) {
+          throw new Error("建立雲端備份失敗：回應缺少檔案 ID");
+        }
         settings.fileId = result.id;
         saveSettings(false);
         syncStatus.value = "ok";
@@ -296,6 +333,12 @@ const SyncService = {
         settings.googleToken = "";
         saveSettings(false);
         if (isManual) alert("權限過期，請重新登入");
+      } else if (isManual) {
+        alert(
+          e && e.isInvalidCloudData
+            ? "⚠️ 雲端資料無效，已保留本機資料防止覆蓋！"
+            : "⚠️ Google Drive 同步失敗，本機資料已保留，請稍後再試。",
+        );
       }
     } finally {
       isSyncing.value = false;

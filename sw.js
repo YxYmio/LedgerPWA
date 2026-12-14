@@ -1,10 +1,10 @@
-const CACHE_NAME = "ledger-pwa-v1.1.31"; // 升級版本號以強制更新
+const CACHE_NAME = "ledger-pwa-v1.1.32"; // 升級版本號以強制更新
 
 // 將本地化的第三方套件全數納入離線快取名單
 const urlsToCache = [
   "./",
   "./index.html",
-  "./manifest.json?v=1.1.31",
+  "./manifest.json?v=1.1.32",
   "./styles.css",
   "./constants.js",
   "./helpers.js",
@@ -12,6 +12,7 @@ const urlsToCache = [
   "./charts.js",
   "./app.js",
   "./syncService.js",
+  "./worker.js",
   "./logo.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
@@ -49,7 +50,10 @@ self.addEventListener("activate", (event) => {
       .then((cacheNames) => {
         return Promise.all(
           cacheNames.map((cacheName) => {
-            if (cacheName !== CACHE_NAME) {
+            if (
+              cacheName !== CACHE_NAME &&
+              cacheName.indexOf("ledger-pwa-") === 0
+            ) {
               console.log("Service Worker: 刪除舊快取 ->", cacheName);
               return caches.delete(cacheName);
             }
@@ -69,6 +73,7 @@ self.addEventListener("fetch", (event) => {
     event.request.url.includes("api.exchangerate-api.com") ||
     event.request.url.includes("api.allorigins.win") ||
     event.request.url.includes("corsproxy.io") ||
+    event.request.url.includes("api.codetabs.com") ||
     event.request.url.includes("twse.com.tw") ||
     event.request.url.includes("tpex.org.tw") ||
     event.request.url.includes("yahoo.com") ||
@@ -81,15 +86,29 @@ self.addEventListener("fetch", (event) => {
     caches.match(event.request).then((cachedResponse) => {
       const fetchPromise = fetch(event.request)
         .then((networkResponse) => {
-          // [修復] 收到回應的第一時間，馬上 Clone，避免 body is already used 錯誤
-          const responseToCache = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseToCache);
-          });
+          if (
+            event.request.method === "GET" &&
+            networkResponse &&
+            networkResponse.ok
+          ) {
+            const responseToCache = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(event.request, responseToCache);
+            });
+          }
           return networkResponse;
         })
-        .catch(() => {
-          // 離線時靜默失敗
+        .catch(async () => {
+          if (cachedResponse) return cachedResponse;
+          if (event.request.mode === "navigate") {
+            const fallback = await caches.match("./index.html");
+            if (fallback) return fallback;
+          }
+          return new Response("目前離線，且此資源尚未快取。", {
+            status: 503,
+            statusText: "Offline",
+            headers: { "Content-Type": "text/plain; charset=utf-8" },
+          });
         });
 
       // 如果有快取就立刻回傳（秒開），沒有的話才等網路

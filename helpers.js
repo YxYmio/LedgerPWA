@@ -270,39 +270,96 @@ const evaluateCalc = (expression) => {
 
 // 語音正則解析器 (NLP Parser)
 const parseVoiceCommand = (text, accounts = []) => {
-  let result = { amount: null, desc: "", tags: [], paymentAcc: "" };
+  let result = {
+    amount: null,
+    desc: "",
+    tags: [],
+    paymentAcc: "",
+    mainCategory: "",
+    subAccount: "",
+    categoryName: "",
+  };
   if (!text) return result;
+  let working = String(text).trim();
 
   // 1. 提取 #標籤
-  let tagMatches = text.match(/#\S+/g);
+  let tagMatches = working.match(/#\S+/g);
   if (tagMatches) {
     result.tags = tagMatches.map((t) => t.substring(1));
-    text = text.replace(/#\S+/g, "").trim();
+    working = working.replace(/#\S+/g, " ").trim();
   }
 
-  // 2. 提取金額 (取第一個連續數字)
-  let amountMatch = text.match(/\b\d+(\.\d+)?\b/);
-  if (amountMatch) {
-    result.amount = Number(amountMatch[0]);
-    text = text.replace(amountMatch[0], "").trim();
-  }
-
-  // 3. 嘗試匹配扣款帳戶名稱
-  let matchedAcc = accounts.find(
-    (a) =>
-      a &&
-      a.name &&
-      text.includes(a.name) &&
-      a.type !== "Expense" &&
-      a.type !== "Income",
+  // 2. 先辨識餐別，避免後續清理摘要時遺失分類資訊。
+  const mealRules = [
+    { keywords: ["早餐", "早午餐"], subName: "早餐", tag: "早餐" },
+    { keywords: ["午餐", "中餐"], subName: "午餐", tag: "午餐" },
+    { keywords: ["晚餐", "晚飯"], subName: "晚餐", tag: "晚餐" },
+    {
+      keywords: ["飲料", "咖啡", "奶茶", "手搖", "茶飲", "點心", "宵夜"],
+      subName: "飲料點心",
+      tag: "飲料",
+    },
+  ];
+  let mealRule = mealRules.find((rule) =>
+    rule.keywords.some((keyword) => working.includes(keyword)),
   );
+  if (mealRule) {
+    result.categoryName = mealRule.subName;
+    if (!result.tags.includes(mealRule.tag)) result.tags.push(mealRule.tag);
+    const subAcc = (accounts || []).find(
+      (a) => a && a.type === "Expense" && a.name === mealRule.subName,
+    );
+    if (subAcc) {
+      result.subAccount = subAcc.id;
+      result.mainCategory = subAcc.category || "飲食";
+    } else {
+      result.mainCategory = "飲食";
+    }
+    mealRule.keywords.forEach((keyword) => {
+      working = working.split(keyword).join(" ");
+    });
+  }
+
+  // 3. 提取金額；中文語音常把數字與「元」連在一起，不能只靠 word boundary。
+  let amountMatch = working.match(/(\d+(?:\.\d+)?)\s*(?:元|塊|圓)?/);
+  if (amountMatch) {
+    result.amount = Number(amountMatch[1]);
+    working = working.replace(amountMatch[0], " ").trim();
+  }
+
+  // 4. 優先匹配最長的扣款帳戶名稱，避免短名稱先命中。
+  let paymentAccounts = (accounts || [])
+    .filter(
+      (a) =>
+        a &&
+        a.name &&
+        working.includes(a.name) &&
+        a.type !== "Expense" &&
+        a.type !== "Income",
+    )
+    .sort((a, b) => b.name.length - a.name.length);
+  let matchedAcc = paymentAccounts[0];
   if (matchedAcc) {
     result.paymentAcc = matchedAcc.id;
-    text = text.replace(matchedAcc.name, "").trim();
+    working = working.split(matchedAcc.name).join(" ").trim();
+  } else if (/刷卡|信用卡/.test(working)) {
+    const creditAcc = (accounts || []).find(
+      (a) => a && a.type === "Liability" && String(a.name).includes("信用卡"),
+    );
+    if (creditAcc) result.paymentAcc = creditAcc.id;
+    working = working.replace(/信用卡|刷卡/g, " ");
   }
 
-  // 4. 剩餘字串作為摘要
-  result.desc = text.trim();
+  // 5. 清理口語贅字，保留真正消費內容。
+  working = working
+    .replace(/[，。！？、,.!?]/g, " ")
+    .replace(/^(我|我們|今天|剛剛|剛才|剛|用|以|花了|花|付了|付|刷了|刷|買了|買|吃了|吃|喝了|喝)+/g, "")
+    .replace(/(是|為|的|了|元|塊|圓)$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  // 「吃牛排」這類摘要保留動詞也可以，但單獨贅字要清掉。
+  working = working.replace(/^(我|用|刷|付|花)\s*/g, "").trim();
+  result.desc = working || (mealRule ? mealRule.subName : "");
   return result;
 };
 
