@@ -52,7 +52,7 @@ const b64DecodeUnicode = (str) => {
   }
 };
 
-// 分帳分享連結 v2：精簡陣列 + deflate 壓縮；不支援壓縮時退回 v1 精簡編碼。
+// 分帳分享連結 v3：成員/分類字典 + 日期偏移 + deflate 壓縮；舊版連結仍可讀取。
 const bytesToBase64Url = (bytes) => {
   let binary = "";
   const chunkSize = 0x8000;
@@ -89,7 +89,7 @@ const encodeSharedPayload = async (payload) => {
         ? new TextEncoder().encode(json)
         : base64UrlToBytes(b64EncodeUnicode(json));
   } catch (e) {
-    return "1." + b64EncodeUnicode(json);
+    return (payload && payload[0] === 3 ? "3u." : "1.") + b64EncodeUnicode(json);
   }
   try {
     if (typeof CompressionStream === "function") {
@@ -99,17 +99,17 @@ const encodeSharedPayload = async (payload) => {
       const compressed = new Uint8Array(
         await new Response(stream).arrayBuffer(),
       );
-      return "2." + bytesToBase64Url(compressed);
+      return (payload && payload[0] === 3 ? "3." : "2.") + bytesToBase64Url(compressed);
     }
   } catch (e) {
     // 壓縮失敗時使用未壓縮精簡格式，確保分享仍可使用。
   }
-  return "1." + bytesToBase64Url(bytes);
+  return (payload && payload[0] === 3 ? "3u." : "1.") + bytesToBase64Url(bytes);
 };
 
 const decodeSharedPayload = async (str) => {
   const value = String(str || "");
-  if (value.indexOf("2.") === 0) {
+  if (value.indexOf("2.") === 0 || value.indexOf("3.") === 0) {
     const bytes = base64UrlToBytes(value.substring(2));
     const stream = new Blob([bytes])
       .stream()
@@ -117,8 +117,8 @@ const decodeSharedPayload = async (str) => {
     const text = await new Response(stream).text();
     return JSON.parse(text);
   }
-  if (value.indexOf("1.") === 0) {
-    const encoded = value.substring(2);
+  if (value.indexOf("1.") === 0 || value.indexOf("3u.") === 0) {
+    const encoded = value.substring(value.indexOf("3u.") === 0 ? 3 : 2);
     if (typeof TextDecoder !== "function") {
       return JSON.parse(b64DecodeUnicode(encoded));
     }

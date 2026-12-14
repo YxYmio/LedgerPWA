@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.29"); // 新增：此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.30"); // 新增：此處與 sw.js 中的 CACHE_NAME 保持一致
     const deferredPrompt = ref(null);
     const showInstallBanner = ref(false);
 
@@ -1382,37 +1382,94 @@ const app = createApp({
 
     const buildSharedPayload = () => {
       if (!activeSplitProject.value) return null;
+      const members = [];
+      const categories = [];
+      const memberIndex = (name) => {
+        const value = String(name || "");
+        let idx = members.indexOf(value);
+        if (idx < 0) {
+          members.push(value);
+          idx = members.length - 1;
+        }
+        return idx;
+      };
+      const categoryIndex = (name) => {
+        const value = String(name || "");
+        let idx = categories.indexOf(value);
+        if (idx < 0) {
+          categories.push(value);
+          idx = categories.length - 1;
+        }
+        return idx;
+      };
+      (activeSplitProject.value.members || []).forEach((name) =>
+        memberIndex(name),
+      );
+      const dateOffset = (dateStr) => {
+        const parts = String(dateStr || "").split("-").map(Number);
+        if (parts.length !== 3 || parts.some((n) => !n)) return -1;
+        return Math.round(
+          (Date.UTC(parts[0], parts[1] - 1, parts[2]) -
+            Date.UTC(2020, 0, 1)) /
+            86400000,
+        );
+      };
       return [
+        3,
         activeSplitProject.value.name,
+        members,
+        categories,
         activeSplitRecords.value.map((rec) => [
           rec.desc || "",
-          rec.payer || "",
+          memberIndex(rec.payer),
           Number(rec.amount) || 0,
-          rec.date || "",
-          getSplitRecordCategory(rec),
+          dateOffset(rec.date),
+          categoryIndex(getSplitRecordCategory(rec)),
         ]),
         activeSplitSettlements.value.map((stl) => [
-          stl.from || "",
-          stl.to || "",
+          memberIndex(stl.from),
+          memberIndex(stl.to),
           Number(stl.amount) || 0,
         ]),
-        activeSplitProject.value.members
-          ? activeSplitProject.value.members.length
-          : 0,
       ];
     };
+
+    const buildLegacySharedPayload = () => [
+      activeSplitProject.value.name,
+      activeSplitRecords.value.map((rec) => [
+        rec.desc || "",
+        rec.payer || "",
+        Number(rec.amount) || 0,
+        rec.date || "",
+        getSplitRecordCategory(rec),
+      ]),
+      activeSplitSettlements.value.map((stl) => [
+        stl.from || "",
+        stl.to || "",
+        Number(stl.amount) || 0,
+      ]),
+      activeSplitProject.value.members
+        ? activeSplitProject.value.members.length
+        : 0,
+    ];
 
     const generateMagicLink = async () => {
       const payload = buildSharedPayload();
       if (!payload) return "";
-      const encoded =
-        typeof encodeSharedPayload === "function"
-          ? await encodeSharedPayload(payload)
-          : b64EncodeUnicode(JSON.stringify(payload));
+      let encoded = "";
+      if (typeof encodeSharedPayload === "function") {
+        const candidates = await Promise.all([
+          encodeSharedPayload(payload),
+          encodeSharedPayload(buildLegacySharedPayload()),
+        ]);
+        encoded = candidates.sort((a, b) => a.length - b.length)[0] || "";
+      } else {
+        encoded = b64EncodeUnicode(JSON.stringify(payload));
+      }
       return encoded
         ? window.location.origin +
             window.location.pathname +
-            "?shared=" +
+            "?s=" +
             encodeURIComponent(encoded)
         : "";
     };
@@ -1510,6 +1567,11 @@ const app = createApp({
       if (canUseNativeShare) {
         try {
           await navigator.share(sharePayload);
+          if (copied) {
+            alert(
+              "✅ 結算圖已分享，連結文字也已複製。若對話裡只出現圖片，請再貼上連結文字。",
+            );
+          }
           return;
         } catch (e) {
           if (e && e.name === "AbortError") return;
@@ -1600,7 +1662,7 @@ const app = createApp({
       ctx.strokeStyle = "#E2E2DF";
       ctx.lineWidth = 2;
       ctx.stroke();
-      ctx.fillStyle = "#7D7668";
+      ctx.fillStyle = "#5F564E";
       ctx.font = font(34, false);
       ctx.fillText("總支出", 116, 468);
       ctx.fillStyle = "#382D27";
@@ -1611,7 +1673,7 @@ const app = createApp({
       ctx.moveTo(610, 438);
       ctx.lineTo(610, 598);
       ctx.stroke();
-      ctx.fillStyle = "#7D7668";
+      ctx.fillStyle = "#5F564E";
       ctx.font = font(32, false);
       ctx.fillText("代墊筆數", 656, 468);
       ctx.fillText("成員", 842, 468);
@@ -1623,7 +1685,7 @@ const app = createApp({
       ctx.fillStyle = "#382D27";
       ctx.font = font(52, true);
       ctx.fillText("轉帳指示", 72, 746);
-      ctx.fillStyle = "#7D7668";
+      ctx.fillStyle = "#5F564E";
       ctx.font = font(32, false);
       ctx.fillText("照下面轉帳，就結清了", 72, 802);
 
@@ -1659,7 +1721,7 @@ const app = createApp({
             ctx.fillText(String(pair[1] || ""), pair[0], y + 82, 82);
             ctx.textAlign = "left";
           });
-          ctx.fillStyle = "#A99F8D";
+          ctx.fillStyle = "#775844";
           ctx.font = font(48, false);
           ctx.fillText("→", 252, y + 84);
           ctx.fillStyle = "#382D27";
@@ -1670,7 +1732,7 @@ const app = createApp({
         });
       }
       if (settlements.length > visibleSettlements.length) {
-        ctx.fillStyle = "#7D7668";
+        ctx.fillStyle = "#5F564E";
         ctx.font = font(30, false);
         ctx.fillText(
           "另有 " +
@@ -1681,7 +1743,7 @@ const app = createApp({
         );
         y += 70;
       }
-      ctx.fillStyle = "#7D7668";
+      ctx.fillStyle = "#5F564E";
       ctx.font = font(32, false);
       ctx.fillText("完整代墊明細請點分享連結查看", 72, y + 42);
 
@@ -1698,9 +1760,12 @@ const app = createApp({
         type: "image/png",
       });
       const text = buildShareText("concise", magicLink);
+      // LINE 等 App 分享圖片時常忽略文字，先複製連結文字，傳圖後可直接貼上。
+      const copied = await copyShareText(text);
       const sharePayload = {
         title: activeSplitProject.value.name,
         text: text,
+        url: magicLink,
         files: [file],
       };
       if (
@@ -1710,6 +1775,11 @@ const app = createApp({
       ) {
         try {
           await navigator.share(sharePayload);
+          if (copied) {
+            alert(
+              "✅ 結算圖已分享，連結文字也已複製。若對話裡只出現圖片，請再貼上連結文字。",
+            );
+          }
           return;
         } catch (e) {
           if (e && e.name === "AbortError") return;
@@ -1723,7 +1793,11 @@ const app = createApp({
       link.click();
       document.body.removeChild(link);
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      alert("✅ 結算圖已下載，可手動傳到 LINE 或其他通訊軟體。");
+      alert(
+        copied
+          ? "✅ 結算圖已下載，連結文字也已複製。傳圖後請再貼上連結文字。"
+          : "✅ 結算圖已下載，可手動傳到 LINE 或其他通訊軟體。",
+      );
     };
 
     const shareGroupSettlement = async (format) => {
@@ -1758,6 +1832,34 @@ const app = createApp({
     };
 
     const normalizeSharedData = (parsed) => {
+      if (Array.isArray(parsed) && parsed[0] === 3) {
+        const members = Array.isArray(parsed[2]) ? parsed[2] : [];
+        const categories = Array.isArray(parsed[3]) ? parsed[3] : [];
+        const records = Array.isArray(parsed[4]) ? parsed[4] : [];
+        const settlements = Array.isArray(parsed[5]) ? parsed[5] : [];
+        const offsetDate = (offset) => {
+          if (typeof offset !== "number" || offset < 0) return "";
+          return new Date(Date.UTC(2020, 0, 1) + offset * 86400000)
+            .toISOString()
+            .slice(0, 10);
+        };
+        return {
+          n: parsed[1] || "",
+          r: records.map((rec) => ({
+            d: rec && rec[0] ? rec[0] : "",
+            p: rec && members[rec[1]] ? members[rec[1]] : "",
+            a: rec && rec[2] ? Number(rec[2]) || 0 : 0,
+            date: rec ? offsetDate(rec[3]) : "",
+            category: rec && categories[rec[4]] ? categories[rec[4]] : "",
+          })),
+          s: settlements.map((stl) => ({
+            f: stl && members[stl[0]] ? members[stl[0]] : "",
+            t: stl && members[stl[1]] ? members[stl[1]] : "",
+            a: stl && stl[2] ? Number(stl[2]) || 0 : 0,
+          })),
+          memberCount: members.length,
+        };
+      }
       if (Array.isArray(parsed)) {
         const records = Array.isArray(parsed[1]) ? parsed[1] : [];
         const settlements = Array.isArray(parsed[2]) ? parsed[2] : [];
@@ -1783,7 +1885,7 @@ const app = createApp({
 
     const checkSharedUrl = async () => {
       const params = new URLSearchParams(window.location.search);
-      const sharedObj = params.get("shared");
+      const sharedObj = params.get("s") || params.get("shared");
       if (!sharedObj) return;
 
       try {
