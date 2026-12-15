@@ -169,6 +169,95 @@ const getCurrentBillingPeriod = (dateStr, startDay = 1) => {
   return { startDate, endDate };
 };
 
+
+// 信用卡帳單週期：billing_day 為結帳日，payment_due_day 為繳費日。
+// 繳費日大於結帳日為同月，否則次月；月底日期自動 clamp（例 31 日遇 2 月）。
+const getCreditCardCycle = (account, transactions, accounts, todayStr) => {
+  if (!account || account.type !== "Liability") return null;
+  const billingDay = Math.floor(Number(account.billing_day));
+  if (!isFinite(billingDay) || billingDay < 1 || billingDay > 31) return null;
+  const dueDayRaw = Math.floor(Number(account.payment_due_day));
+  const paymentDueDay =
+    isFinite(dueDayRaw) && dueDayRaw >= 1 && dueDayRaw <= 31 ? dueDayRaw : null;
+  const parseDate = (value) => {
+    const m = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+  };
+  const iso = (d) =>
+    d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" +
+    String(d.getDate()).padStart(2, "0");
+  const clampedDate = (year, monthIndex, day) => {
+    const last = new Date(year, monthIndex + 1, 0).getDate();
+    return new Date(year, monthIndex, Math.min(day, last));
+  };
+  const addDays = (d, days) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days);
+  const today = parseDate(todayStr) || new Date();
+  today.setHours(0, 0, 0, 0);
+  let close = clampedDate(today.getFullYear(), today.getMonth(), billingDay);
+  if (today < close) close = clampedDate(today.getFullYear(), today.getMonth() - 1, billingDay);
+  const previousClose = clampedDate(close.getFullYear(), close.getMonth() - 1, billingDay);
+  const nextClose = clampedDate(close.getFullYear(), close.getMonth() + 1, billingDay);
+  const closeStr = iso(close);
+  const todayIso = iso(today);
+  let statementAmount = 0;
+  let paidAmount = 0;
+  const accountById = {};
+  (accounts || []).forEach((a) => { if (a && a.id) accountById[a.id] = a; });
+  (transactions || []).forEach((tx) => {
+    if (!tx || !tx.date || tx.date > todayIso) return;
+    let debitToCard = 0;
+    let creditToCard = 0;
+    (tx.debits || []).forEach((d) => {
+      if (d && d.account_id === account.id) debitToCard += Number(d.amount) || 0;
+    });
+    (tx.credits || []).forEach((c) => {
+      if (c && c.account_id === account.id) creditToCard += Number(c.amount) || 0;
+    });
+    if (tx.date <= closeStr) statementAmount += creditToCard - debitToCard;
+    // 結帳後還款：借記信用卡，且貸方含資產帳戶（轉帳還款）。
+    // 退款通常貸記費用科目，不計為繳款，避免誤判已繳。
+    if (tx.date > closeStr && debitToCard > 0) {
+      const paidFromAsset = (tx.credits || []).some((c) => {
+        const source = c ? accountById[c.account_id] : null;
+        return source && source.type === "Asset";
+      });
+      if (paidFromAsset) paidAmount += debitToCard;
+    }
+  });
+  statementAmount = Math.max(0, statementAmount);
+  const remainingAmount = Math.max(0, statementAmount - paidAmount);
+  let dueDate = null;
+  let daysUntilDue = null;
+  if (paymentDueDay) {
+    const dueMonthOffset = paymentDueDay > billingDay ? 0 : 1;
+    dueDate = clampedDate(close.getFullYear(), close.getMonth() + dueMonthOffset, paymentDueDay);
+    daysUntilDue = Math.round((dueDate - today) / 86400000);
+  }
+  const isPaid = statementAmount > 0 && remainingAmount <= 0.005;
+  const isOverdue = !!(dueDate && remainingAmount > 0.005 && daysUntilDue < 0);
+  const isDueSoon = !!(dueDate && remainingAmount > 0.005 && daysUntilDue >= 0 && daysUntilDue <= 7);
+  return {
+    accountId: account.id,
+    accountName: account.name || "",
+    billingDay: billingDay,
+    paymentDueDay: paymentDueDay,
+    periodStart: iso(addDays(previousClose, 1)),
+    periodEnd: closeStr,
+    closeDate: closeStr,
+    nextCloseDate: iso(nextClose),
+    currentPeriodStart: iso(addDays(close, 1)),
+    dueDate: dueDate ? iso(dueDate) : "",
+    daysUntilDue: daysUntilDue,
+    statementAmount: statementAmount,
+    paidAmount: paidAmount,
+    remainingAmount: remainingAmount,
+    isPaid: isPaid,
+    isOverdue: isOverdue,
+    isDueSoon: isDueSoon,
+    needsReminder: isOverdue || isDueSoon,
+  };
+};
+
 const splitBillCalculator = (totalAmount, peopleCount, isPayer = true) => {
   if (peopleCount <= 1)
     return { personalAmount: totalAmount, receivableAmount: 0 };

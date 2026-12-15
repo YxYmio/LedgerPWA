@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.35"); // 新增：此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.36"); // 新增：此處與 sw.js 中的 CACHE_NAME 保持一致
     const deferredPrompt = ref(null);
     const showInstallBanner = ref(false);
 
@@ -784,6 +784,7 @@ const app = createApp({
       currentBookId: "default",
       booksIndex: [{ id: "default", name: "日常帳本" }],
       billingStartDay: 1,
+      lastJsonExportAt: null,
       theme: "system", // 新增深淺色模式設定
       appearanceTheme: "c",
     });
@@ -986,6 +987,7 @@ const app = createApp({
       currency: "TWD",
       icon: "",
       billingDay: 1,
+      paymentDueDay: null,
     });
     const initFA = reactive({
       name: "",
@@ -2283,12 +2285,15 @@ const app = createApp({
 
     // --- 2. 帳戶編輯與刪除彈窗邏輯 ---
     const showEditAccountModal = ref(false);
-    const editingAccount = reactive({ id: "", name: "", icon: "" });
+    const editingAccount = reactive({ id: "", name: "", icon: "", type: "", billingDay: 1, paymentDueDay: null });
 
     const openEditAccountModal = (acc) => {
       editingAccount.id = acc.id;
       editingAccount.name = acc.name;
       editingAccount.icon = acc.icon || "🏦";
+      editingAccount.type = acc.type || "";
+      editingAccount.billingDay = acc.billing_day || 1;
+      editingAccount.paymentDueDay = acc.payment_due_day || null;
       showEditAccountModal.value = true;
     };
 
@@ -2297,6 +2302,12 @@ const app = createApp({
       if (acc) {
         acc.name = editingAccount.name;
         acc.icon = editingAccount.icon;
+        if (acc.type === "Liability") {
+          acc.billing_day = Number(editingAccount.billingDay) || 1;
+          acc.payment_due_day = editingAccount.paymentDueDay
+            ? Number(editingAccount.paymentDueDay)
+            : null;
+        }
         autoBackup(true, true);
       }
       showEditAccountModal.value = false;
@@ -2520,42 +2531,80 @@ const app = createApp({
       return [...new Set(tags)];
     });
 
+    const stripTxTags = (tx) =>
+      getTxDesc(tx).replace(/#\S+/g, "").replace(/\s+/g, " ").trim();
+    const getRecentTxLabel = (tx) => stripTxTags(tx) || "無摘要";
+    const manualExpenseTransactions = computed(() =>
+      sortedTransactions.value.filter((tx) => {
+        if (
+          !tx ||
+          tx.is_refunded ||
+          tx.is_refund ||
+          tx.is_reimbursed ||
+          tx.auto_generated ||
+          !tx.debits ||
+          tx.debits.length === 0
+        )
+          return false;
+        const acc = (data.accounts || []).find(
+          (a) => a && a.id === tx.debits[0].account_id,
+        );
+        return !!(acc && acc.type === "Expense");
+      }),
+    );
+    const recentTxKey = (tx) => {
+      const expenseId =
+        tx && tx.debits && tx.debits[0] ? tx.debits[0].account_id : "";
+      const paymentId =
+        tx && tx.credits && tx.credits[0] ? tx.credits[0].account_id : "";
+      return [stripTxTags(tx).toLowerCase(), expenseId, paymentId].join("|");
+    };
+    const dedupedRecentExpenses = computed(() => {
+      const seen = {};
+      const result = [];
+      manualExpenseTransactions.value.forEach((tx) => {
+        const key = recentTxKey(tx);
+        if (!seen[key] && result.length < 6) {
+          seen[key] = true;
+          result.push(tx);
+        }
+      });
+      return result;
+    });
+    // 相容既有名稱：最近常用（已去重，最多 6 筆）。
+    const recentExpenses = dedupedRecentExpenses;
+    const lastExpenseTx = computed(() =>
+      manualExpenseTransactions.value.length
+        ? manualExpenseTransactions.value[0]
+        : null,
+    );
+    // 第一顆固定「重複上一筆」，其餘最近常用最多 5 顆，合計 6 顆。
+    const recentCommonExpenses = computed(() => {
+      const lastKey = lastExpenseTx.value ? recentTxKey(lastExpenseTx.value) : "";
+      return dedupedRecentExpenses.value
+        .filter((tx) => recentTxKey(tx) !== lastKey)
+        .slice(0, 5);
+    });
+
     const combinedQuickTags = computed(() => {
+      const recentDescNames = {};
+      dedupedRecentExpenses.value.forEach((tx) => {
+        const name = stripTxTags(tx);
+        if (name) recentDescNames[name] = true;
+        (tx.tags || []).forEach((tag) => { if (tag) recentDescNames[String(tag)] = true; });
+      });
       return {
         projects: activeProjectTags.value,
         presets: (data.quick_tags || []).filter(
-          (t) => !activeProjectTags.value.includes(t),
+          (t) => !activeProjectTags.value.includes(t) && !recentDescNames[t],
         ),
       };
     });
 
-    const recentExpenses = computed(() => {
-      return sortedTransactions.value
-        .filter((tx) => {
-          // 新增 || tx.auto_generated：徹底過濾掉折舊、分期、定期等系統產生的明細
-          if (
-            !tx ||
-            tx.is_refunded ||
-            tx.is_refund ||
-            tx.is_reimbursed ||
-            tx.auto_generated
-          )
-            return false;
-          let isExp = false;
-          if (tx.debits && tx.debits.length > 0) {
-            let acc = (data.accounts || []).find(
-              (a) => a && a.id === tx.debits[0].account_id,
-            );
-            if (acc && acc.type === "Expense") isExp = true;
-          }
-          return isExp;
-        })
-        .slice(0, 5); // 抓取近 5 筆手動支出
-    });
-
     const applyRecentTx = (tx) => {
       if (!tx) return;
-      newTx.desc = getTxDesc(tx).replace(/#\S+/g, "").trim(); // 帶入摘要並過濾掉舊標籤
+      entryMode.value = "expense";
+      newTx.desc = stripTxTags(tx);
       newTx.amount = getDebitAmount(tx);
       if (tx.debits && tx.debits[0]) {
         let expAcc = (data.accounts || []).find(
@@ -2632,6 +2681,8 @@ const app = createApp({
         currency: a.currency || "TWD",
         is_hidden: a.is_hidden,
         icon: a.icon || "🏷️",
+        billing_day: a.billing_day || null,
+        payment_due_day: a.payment_due_day || null,
         balance: calculateBalance(a.id, "all"),
         baseBalance: getBaseBalance(a.id, calculateBalance(a.id, "all")),
       }));
@@ -2678,6 +2729,46 @@ const app = createApp({
 
     const cashflowWarning = computed(
       () => totalLiquidAssets.value < upcomingBillsTotal.value * 1.2,
+    );
+
+    const creditCardCycles = computed(() => {
+      if (typeof getCreditCardCycle !== "function") return [];
+      return liabilityAccounts.value
+        .map((acc) =>
+          getCreditCardCycle(acc, data.transactions || [], data.accounts || [], getLocalISODate()),
+        )
+        .filter(Boolean);
+    });
+    const creditCardCycleById = computed(() => {
+      const map = {};
+      creditCardCycles.value.forEach((cycle) => { map[cycle.accountId] = cycle; });
+      return map;
+    });
+    const creditCardReminders = computed(() =>
+      creditCardCycles.value.filter((cycle) => cycle.needsReminder),
+    );
+    const getCreditCycleForAccount = (acc) =>
+      acc && creditCardCycleById.value[acc.id]
+        ? creditCardCycleById.value[acc.id]
+        : null;
+
+    const backupReminder = computed(() => {
+      const last = settings.lastJsonExportAt
+        ? new Date(settings.lastJsonExportAt).getTime()
+        : 0;
+      if (!last || !isFinite(last)) return true;
+      return Date.now() - last > 30 * 24 * 60 * 60 * 1000;
+    });
+    const lastJsonExportLabel = computed(() => {
+      if (!settings.lastJsonExportAt) return "尚未記錄 JSON 匯出";
+      const d = new Date(settings.lastJsonExportAt);
+      if (isNaN(d.getTime())) return "尚未記錄 JSON 匯出";
+      return "上次匯出 JSON：" + d.toLocaleDateString("zh-TW");
+    });
+    const backupReminderText = computed(() =>
+      settings.lastJsonExportAt
+        ? "已超過 30 天未匯出 JSON 備份，建議到設定匯出一份。"
+        : "尚未記錄 JSON 備份，建議到設定匯出一份。",
     );
 
     const totalAssets = computed(() => {
@@ -3258,7 +3349,7 @@ const app = createApp({
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.35");
+      reportWorker = new Worker("./worker.js?v=1.1.36");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -3952,6 +4043,10 @@ const app = createApp({
         is_hidden: false,
         icon: finalIcon,
         billing_day: finalType === "Liability" ? newAssetAcc.billingDay : null,
+        payment_due_day:
+          finalType === "Liability" && newAssetAcc.paymentDueDay
+            ? Number(newAssetAcc.paymentDueDay)
+            : null,
       });
 
       if (newAssetAcc.initBalance && newAssetAcc.initBalance > 0) {
@@ -3986,6 +4081,7 @@ const app = createApp({
       alert("✅ 帳戶建立成功！");
       newAssetAcc.icon = "";
       newAssetAcc.billingDay = 1;
+      newAssetAcc.paymentDueDay = null;
     };
 
     const openEditModal = (tx) => {
@@ -4418,7 +4514,20 @@ const app = createApp({
     const scannerStatus = ref("");
     const scannerStatusType = ref("info");
     const scannerBusy = ref(false);
+    const scannerZoom = ref(1);
+    const scannerZoomMin = ref(1);
+    const scannerZoomMax = ref(1);
+    const scannerZoomStep = ref(0.1);
+    const scannerZoomSupported = ref(false);
+    const scannerTorchSupported = ref(false);
+    const scannerTorchOn = ref(false);
+    const scannerNativeActive = ref(false);
     let html5QrCode = null;
+    let nativeScannerStream = null;
+    let nativeScannerVideo = null;
+    let nativeScannerTrack = null;
+    let nativeScannerTimer = null;
+    let nativeDetectBusy = false;
     let scannerTimeout = null;
     let scannerVideoEl = null;
     let scannerTapHandler = null;
@@ -4566,6 +4675,191 @@ const app = createApp({
       }
     };
 
+
+    const stopNativeScanner = () => {
+      if (nativeScannerTimer) clearInterval(nativeScannerTimer);
+      nativeScannerTimer = null;
+      nativeDetectBusy = false;
+      if (nativeScannerStream) {
+        nativeScannerStream.getTracks().forEach((track) => {
+          try { track.stop(); } catch (e) {}
+        });
+      }
+      nativeScannerStream = null;
+      nativeScannerTrack = null;
+      if (nativeScannerVideo) {
+        try { nativeScannerVideo.pause(); } catch (e) {}
+        nativeScannerVideo.srcObject = null;
+        nativeScannerVideo.remove();
+      }
+      nativeScannerVideo = null;
+      scannerNativeActive.value = false;
+      scannerZoomSupported.value = false;
+      scannerTorchSupported.value = false;
+      scannerTorchOn.value = false;
+    };
+
+    const updateNativeScannerControls = () => {
+      scannerZoomSupported.value = false;
+      scannerTorchSupported.value = false;
+      if (!nativeScannerTrack || !nativeScannerTrack.getCapabilities) return;
+      try {
+        const caps = nativeScannerTrack.getCapabilities() || {};
+        if (caps.zoom && Number(caps.zoom.max) > Number(caps.zoom.min)) {
+          scannerZoomMin.value = Number(caps.zoom.min) || 1;
+          scannerZoomMax.value = Number(caps.zoom.max) || 1;
+          scannerZoomStep.value = Number(caps.zoom.step) || 0.1;
+          const settingsNow = nativeScannerTrack.getSettings
+            ? nativeScannerTrack.getSettings()
+            : {};
+          scannerZoom.value = Number(settingsNow.zoom) || scannerZoomMin.value;
+          scannerZoomSupported.value = true;
+        }
+        scannerTorchSupported.value = !!caps.torch;
+      } catch (e) {}
+    };
+
+    const applyScannerZoom = async () => {
+      if (!nativeScannerTrack || !scannerZoomSupported.value) return;
+      try {
+        await nativeScannerTrack.applyConstraints({
+          advanced: [{ zoom: Number(scannerZoom.value) }],
+        });
+      } catch (e) {
+        setScannerStatus("此鏡頭無法調整變焦，請移動發票距離。", "warning");
+      }
+    };
+
+    const toggleScannerTorch = async () => {
+      if (!nativeScannerTrack || !scannerTorchSupported.value) return;
+      const next = !scannerTorchOn.value;
+      try {
+        await nativeScannerTrack.applyConstraints({ advanced: [{ torch: next }] });
+        scannerTorchOn.value = next;
+      } catch (e) {
+        setScannerStatus("此鏡頭無法開啟手電筒，請增加環境光線。", "warning");
+      }
+    };
+
+    const startNativeScannerCamera = async (generation) => {
+      if (
+        !window.BarcodeDetector ||
+        !navigator.mediaDevices ||
+        !navigator.mediaDevices.getUserMedia
+      ) return false;
+      let detector = null;
+      try {
+        detector = new BarcodeDetector({ formats: ["qr_code"] });
+      } catch (e) {
+        return false;
+      }
+      const attempts = [
+        { video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: "continuous" }] }, audio: false },
+        { video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+        { video: { facingMode: "environment" }, audio: false },
+      ];
+      let stream = null;
+      let lastError = null;
+      for (const constraints of attempts) {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia(constraints);
+          break;
+        } catch (e) {
+          lastError = e;
+        }
+      }
+      if (!stream) throw lastError || new Error("camera unavailable");
+      if (generation !== scannerGeneration || !showScannerModal.value) {
+        stream.getTracks().forEach((track) => track.stop());
+        return true;
+      }
+      const reader = document.getElementById("qr-reader");
+      if (!reader) {
+        stream.getTracks().forEach((track) => track.stop());
+        return false;
+      }
+      reader.innerHTML = "";
+      reader.style.position = "relative";
+      const video = document.createElement("video");
+      video.setAttribute("playsinline", "");
+      video.muted = true;
+      video.autoplay = true;
+      video.style.width = "100%";
+      video.style.height = "100%";
+      video.style.objectFit = "cover";
+      video.srcObject = stream;
+      reader.appendChild(video);
+      const frame = document.createElement("div");
+      frame.setAttribute("aria-hidden", "true");
+      frame.style.position = "absolute";
+      frame.style.inset = "7.5%";
+      frame.style.border = "3px solid rgba(255,255,255,0.95)";
+      frame.style.borderRadius = "18px";
+      frame.style.boxShadow = "0 0 0 999px rgba(0,0,0,0.28)";
+      frame.style.pointerEvents = "none";
+      reader.appendChild(frame);
+      nativeScannerStream = stream;
+      nativeScannerVideo = video;
+      nativeScannerTrack = stream.getVideoTracks()[0] || null;
+      scannerNativeActive.value = true;
+      updateNativeScannerControls();
+      scannerVideoEl = video;
+      scannerTapHandler = async (event) => {
+        if (!nativeScannerTrack) return;
+        const rect = video.getBoundingClientRect();
+        const x = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+        const y = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
+        setScannerStatus("正在重新對焦…請保持發票穩定。", "info");
+        try {
+          await nativeScannerTrack.applyConstraints({
+            advanced: [{ focusMode: "single-shot", pointsOfInterest: [{ x: x, y: y }] }],
+          });
+          setTimeout(() => {
+            if (nativeScannerTrack) {
+              nativeScannerTrack.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
+            }
+          }, 900);
+        } catch (e) {
+          setScannerStatus("此鏡頭不支援點按對焦，請拉遠距離並增加光線。", "warning");
+        }
+      };
+      video.addEventListener("click", scannerTapHandler);
+      await video.play();
+      setScannerStatus(
+        "原生掃描中：只把發票左側 QR 放進白框，距離約 20–30 公分；模糊時點一下畫面對焦。",
+        "info",
+      );
+      nativeScannerTimer = setInterval(async () => {
+        if (
+          nativeDetectBusy ||
+          generation !== scannerGeneration ||
+          !showScannerModal.value ||
+          !nativeScannerVideo ||
+          nativeScannerVideo.readyState < 2
+        ) return;
+        nativeDetectBusy = true;
+        try {
+          const codes = await detector.detect(nativeScannerVideo);
+          for (const code of codes || []) {
+            if (code && code.rawValue && handleDecodedInvoice(code.rawValue)) break;
+          }
+        } catch (e) {
+          // 單幀辨識失敗是預期流程，下一幀繼續。
+        } finally {
+          nativeDetectBusy = false;
+        }
+      }, 120);
+      scannerTimeout = setTimeout(() => {
+        if (showScannerModal.value) {
+          setScannerStatus(
+            "還沒掃到：請只框左側 QR、拉遠或調整變焦、增加光線，或改用下方拍發票照片。",
+            "warning",
+          );
+        }
+      }, 20000);
+      return true;
+    };
+
     const createQrScanner = (elementId) => {
       const config = {
         experimentalFeatures: { useBarCodeDetectorIfSupported: false },
@@ -4580,16 +4874,24 @@ const app = createApp({
     };
 
     const startScannerCamera = async () => {
-      if (typeof Html5Qrcode === "undefined") {
-        setScannerStatus("掃描模組載入失敗，請改用照片上傳或手動輸入。", "error");
-        return;
-      }
       const generation = ++scannerGeneration;
       clearScannerTimers();
+      stopNativeScanner();
       if (html5QrCode) {
         try { await html5QrCode.stop(); } catch (e) {}
         try { html5QrCode.clear(); } catch (e) {}
         html5QrCode = null;
+      }
+      try {
+        if (await startNativeScannerCamera(generation)) return;
+      } catch (e) {
+        console.warn("原生 BarcodeDetector 相機啟動失敗，改用 html5-qrcode", e);
+        stopNativeScanner();
+      }
+      if (generation !== scannerGeneration || !showScannerModal.value) return;
+      if (typeof Html5Qrcode === "undefined") {
+        setScannerStatus("掃描模組載入失敗，請改用照片上傳或手動輸入。", "error");
+        return;
       }
       const baseConfig = {
         fps: 15,
@@ -4690,6 +4992,7 @@ const app = createApp({
       scannerGeneration++;
       showScannerModal.value = false;
       clearScannerTimers();
+      stopNativeScanner();
       if (html5QrCode) {
         const instance = html5QrCode;
         html5QrCode = null;
@@ -4905,6 +5208,7 @@ const app = createApp({
       const generation = ++scannerGeneration;
       setScannerStatus("正在讀取照片中的 QR，請稍候…", "info");
       clearScannerTimers();
+      stopNativeScanner();
       if (html5QrCode) {
         try { await html5QrCode.stop(); } catch (e) {}
         try { html5QrCode.clear(); } catch (e) {}
@@ -6284,11 +6588,15 @@ const app = createApp({
 
     const exportData = () => {
       const a = document.createElement("a");
-      a.href = URL.createObjectURL(
+      const url = URL.createObjectURL(
         new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
       );
+      a.href = url;
       a.download = `Ledger_${currentBookId.value}_${getLocalISODate()}.json`;
       a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      settings.lastJsonExportAt = new Date().toISOString();
+      saveSettings(false);
     };
 
     // --- [新增] CSV 匯出功能 ---
@@ -7565,6 +7873,15 @@ const app = createApp({
       activeProjectTags,
       combinedQuickTags,
       recentExpenses,
+      lastExpenseTx,
+      recentCommonExpenses,
+      getRecentTxLabel,
+      creditCardCycles,
+      creditCardReminders,
+      getCreditCycleForAccount,
+      backupReminder,
+      backupReminderText,
+      lastJsonExportLabel,
       applyRecentTx,
       bsData,
       isData,
@@ -7592,6 +7909,16 @@ const app = createApp({
       scannerStatus,
       scannerStatusType,
       scannerBusy,
+      scannerZoom,
+      scannerZoomMin,
+      scannerZoomMax,
+      scannerZoomStep,
+      scannerZoomSupported,
+      scannerTorchSupported,
+      scannerTorchOn,
+      scannerNativeActive,
+      applyScannerZoom,
+      toggleScannerTorch,
       startScanner,
       restartScannerCamera,
       stopScanner,
