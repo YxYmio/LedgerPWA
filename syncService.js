@@ -26,7 +26,6 @@ const SyncService = {
 
   logout(context) {
     context.settings.googleToken = "";
-    context.settings.fileId = "";
     context.saveSettings(false);
   },
 
@@ -36,6 +35,27 @@ const SyncService = {
     const mergeStrArray = (a, b) => Array.from(new Set([...(a || []), ...(b || [])]));
     const deleted = new Set(mergeStrArray(data.deleted_ids, cloudData.deleted_ids));
     data.deleted_ids = Array.from(deleted);
+    const deletedKeys = new Set(mergeStrArray(data.deleted_keys, cloudData.deleted_keys));
+    data.deleted_keys = Array.from(deletedKeys);
+    const stableHash = (value) => {
+      let text = JSON.stringify(value, Object.keys(value || {}).sort());
+      let h1 = 0x811c9dc5, h2 = 0x01000193;
+      for (let i = 0; i < text.length; i++) {
+        h1 = Math.imul(h1 ^ text.charCodeAt(i), 0x01000193) >>> 0;
+        h2 = Math.imul(h2 ^ text.charCodeAt(text.length - 1 - i), 0x85ebca6b) >>> 0;
+      }
+      return h1.toString(36) + h2.toString(36);
+    };
+    const withDeterministicIds = (arr, key) => {
+      const seen = {};
+      return (arr || []).map((item) => {
+        if (!item || typeof item !== "object") return item;
+        if (item.id) return item;
+        let base = "legacy_" + key + "_" + stableHash(item);
+        seen[base] = (seen[base] || 0) + 1;
+        return Object.assign({}, item, { id: seen[base] > 1 ? base + "_" + seen[base] : base });
+      });
+    };
     let conflicts = 0;
     const stamp = (item) => {
       if (!item) return 0;
@@ -44,12 +64,12 @@ const SyncService = {
       return Number.isFinite(n) ? n : 0;
     };
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-    const mergeArrayById = (localArr, cloudArr) => {
+    const mergeArrayById = (localArr, cloudArr, key) => {
       let map = new Map();
-      (cloudArr || []).forEach((item) => {
+      withDeterministicIds(cloudArr, key || "item").forEach((item) => {
         if (item && item.id && !deleted.has(item.id)) map.set(item.id, item);
       });
-      (localArr || []).forEach((item) => {
+      withDeterministicIds(localArr, key || "item").forEach((item) => {
         if (!item || !item.id || deleted.has(item.id)) return;
         if (!map.has(item.id)) { map.set(item.id, item); return; }
         let cloudItem = map.get(item.id);
@@ -71,7 +91,7 @@ const SyncService = {
     data._localTransactionsForInvestMerge = (data.transactions || []).slice();
     const arrays = ["transactions","accounts","fixed_assets","installments","loans","savings_goals","recurring","project_budgets","split_projects","split_records","quick_entries"];
     arrays.forEach((key) => {
-      if (cloudData[key] || data[key]) data[key] = mergeArrayById(data[key], cloudData[key]);
+      if (cloudData[key] || data[key]) data[key] = mergeArrayById(data[key], cloudData[key], key);
     });
     // 兩台裝置各自瘦身：同一 scope 且來源明細為子集／同 cutoff 的期初結轉只保留一筆，
     // 其餘寫入墓碑，避免同步後餘額翻倍。來源不重疊的結轉則保留，代表各自獨有歷史。
@@ -149,14 +169,34 @@ const SyncService = {
         winner.total_cost = Math.max(0, (Number(winner.total_cost) || 0) - sideDerived.cost + union.cost);
         if (winner.shares === 0) winner.total_cost = 0;
         winner.base_dividend = Math.max(Number(local && local.base_dividend) || 0, Number(cloud && cloud.base_dividend) || 0);
-        if (!winner.last_price && other && other.last_price) winner.last_price = other.last_price;
+        let localPriceAt = Number(local && local.last_price_at) || 0;
+        let cloudPriceAt = Number(cloud && cloud.last_price_at) || 0;
+        let priceSource = localPriceAt > cloudPriceAt ? local : cloudPriceAt > localPriceAt ? cloud : winner;
+        if (priceSource && Number(priceSource.last_price) > 0) {
+          winner.last_price = Number(priceSource.last_price);
+          winner.last_price_at = Math.max(localPriceAt, cloudPriceAt) || winner.last_price_at;
+        } else if (!(Number(winner.last_price) > 0) && other && Number(other.last_price) > 0) {
+          winner.last_price = Number(other.last_price);
+          winner.last_price_at = Number(other.last_price_at) || winner.last_price_at;
+        }
+        let localSold = Number(local && local.base_sold_cost) || 0;
+        let cloudSold = Number(cloud && cloud.base_sold_cost) || 0;
+        let realizedSource = localSold > cloudSold ? local : cloud;
+        winner.base_sold_cost = Math.max(localSold, cloudSold);
+        winner.base_realized_gain = Number(realizedSource && realizedSource.base_realized_gain) || 0;
+        ["div_history_cutoff","div_base_shares","div_backfilled_after_cutoff"].forEach((field) => {
+          let lv = local && local[field], cv = cloud && cloud[field];
+          if (field === "div_history_cutoff") winner[field] = String(lv || "") > String(cv || "") ? lv : cv;
+          else winner[field] = Math.max(Number(lv) || 0, Number(cv) || 0);
+        });
         if (!winner.currency && other && other.currency) winner.currency = other.currency;
         winner.updated_at = Math.max(stamp(local), stamp(cloud)) || winner.updated_at;
         return winner;
       });
       delete data._localTransactionsForInvestMerge;
     }
-    data.quick_tags = mergeStrArray(data.quick_tags, cloudData.quick_tags);
+    data.quick_tags = mergeStrArray(data.quick_tags, cloudData.quick_tags).filter((tag) => !deletedKeys.has("qtag:" + tag));
+    data.custom_tags = mergeStrArray(data.custom_tags, cloudData.custom_tags).filter((tag) => !deletedKeys.has("ctag:" + tag));
     if (!data.archived_dividends_by_symbol) data.archived_dividends_by_symbol = {};
     Object.keys(cloudData.archived_dividends_by_symbol || {}).forEach((key) => {
       data.archived_dividends_by_symbol[key] = Math.max(
@@ -165,10 +205,25 @@ const SyncService = {
       );
     });
     if (!data.main_categories) data.main_categories = { Expense: [], Income: [] };
-    if (cloudData.main_categories) {
-      data.main_categories.Expense = mergeStrArray(data.main_categories.Expense, cloudData.main_categories.Expense);
-      data.main_categories.Income = mergeStrArray(data.main_categories.Income, cloudData.main_categories.Income);
-    }
+    ["Expense", "Income"].forEach((type) => {
+      data.main_categories[type] = mergeStrArray(
+        data.main_categories[type],
+        cloudData.main_categories && cloudData.main_categories[type],
+      ).filter((name) => !deletedKeys.has("mcat:" + type + ":" + name));
+    });
+    if (!data.archived_realized_by_symbol) data.archived_realized_by_symbol = {};
+    [data.archived_realized_by_symbol, cloudData.archived_realized_by_symbol || {}].forEach((source) => {
+      Object.keys(source).forEach((key) => {
+        let current = data.archived_realized_by_symbol[key] || { gain: 0, sold_cost: 0 };
+        let incoming = source[key] || {};
+        if ((Number(incoming.sold_cost) || 0) >= (Number(current.sold_cost) || 0)) {
+          data.archived_realized_by_symbol[key] = {
+            gain: Number(incoming.gain) || 0,
+            sold_cost: Number(incoming.sold_cost) || 0,
+          };
+        }
+      });
+    });
     // 物件型設定以整體更新時間決定優先序；無時間戳舊資料雲端優先。
     ["budgets","smart_tags","currencyRates"].forEach((key) => {
       let localStamp = Number(data[key + "_updated_at"]) || 0;
@@ -177,7 +232,17 @@ const SyncService = {
         ? Object.assign({}, cloudData[key] || {}, data[key] || {})
         : Object.assign({}, data[key] || {}, cloudData[key] || {});
       data[key + "_updated_at"] = Math.max(localStamp, cloudStamp);
+      const prefix = key === "budgets" ? "budget:" : key === "currencyRates" ? "rate:" : "smart:";
+      Object.keys(data[key] || {}).forEach((name) => {
+        if (deletedKeys.has(prefix + name)) delete data[key][name];
+      });
     });
+    data.defaults_initialized = !!(
+      data.defaults_initialized ||
+      cloudData.defaults_initialized ||
+      (data.accounts && data.accounts.length) ||
+      (data.transactions && data.transactions.length)
+    );
     data.transactions = (data.transactions || []).sort((a, b) => {
       let d1 = a && a.date ? a.date : "", d2 = b && b.date ? b.date : "";
       if (d1 !== d2) return d1 < d2 ? 1 : -1;
@@ -286,14 +351,47 @@ const SyncService = {
 
     try {
       gapi.client.setToken({ access_token: settings.googleToken });
-      let fileId = settings.fileId;
+      if (!settings.fileIds || typeof settings.fileIds !== "object") settings.fileIds = {};
       let currentFileName = `ledger_data_${currentBookId.value}.json`;
+      // 舊版只有全域 fileId，無法確定屬於哪本帳；先驗證 Drive 檔名，
+      // 避免升級後先切到另一本帳同步時，把舊帳本檔案誤綁到新帳本。
+      if (settings.fileId && !settings.fileIds[currentBookId.value]) {
+        if (settings.fileIdBookId === currentBookId.value) {
+          settings.fileIds[currentBookId.value] = settings.fileId;
+        } else if (!settings.fileIdBookId) {
+          try {
+            let meta = await gapi.client.request({
+              path: `https://www.googleapis.com/drive/v3/files/${settings.fileId}`,
+              method: "GET",
+              params: { fields: "id,name,trashed" },
+            });
+            let metaResult = assertGapiResult(meta, "驗證雲端備份");
+            if (metaResult && metaResult.name === currentFileName && !metaResult.trashed)
+              settings.fileIds[currentBookId.value] = settings.fileId;
+          } catch (metaError) {
+            if (!metaError || metaError.status !== 404) throw metaError;
+            settings.fileId = "";
+            saveSettings(false);
+          }
+        }
+      }
+      let fileId = settings.fileIds[currentBookId.value] || "";
+      const rememberFileId = (id) => {
+        settings.fileIds[currentBookId.value] = id || "";
+        settings.fileId = id || "";
+        settings.fileIdBookId = currentBookId.value;
+        saveSettings(false);
+      };
 
       if (!fileId) {
         let query = await gapi.client.request({
           path: "https://www.googleapis.com/drive/v3/files",
           method: "GET",
-          params: { q: `name='${currentFileName}' and trashed=false` },
+          params: {
+            q: `name='${currentFileName}' and trashed=false`,
+            orderBy: "modifiedTime desc",
+            fields: "files(id,name,modifiedTime,trashed)",
+          },
         });
         const queryResult = assertGapiResult(query, "查詢雲端備份");
         if (queryResult.files && queryResult.files.length > 0) {
@@ -302,8 +400,7 @@ const SyncService = {
       }
 
       if (fileId) {
-        settings.fileId = fileId;
-        saveSettings(false);
+        rememberFileId(fileId);
         {
           // 不論手動、登入或自動備份：永遠先下載合併再上傳，
           // 新裝置本機空白也不會覆寫雲端獨有資料。
@@ -385,12 +482,26 @@ const SyncService = {
         if (!result || !result.id) {
           throw new Error("建立雲端備份失敗：回應缺少檔案 ID");
         }
-        settings.fileId = result.id;
-        saveSettings(false);
+        rememberFileId(result.id);
         syncStatus.value = "ok";
         if (isManual) alert("雲端備份已建立");
       }
     } catch (e) {
+      if (e && e.status === 404 && !context._drive404Retried) {
+        if (!settings.fileIds || typeof settings.fileIds !== "object") settings.fileIds = {};
+        settings.fileIds[currentBookId.value] = "";
+        if (!settings.fileIdBookId || settings.fileIdBookId === currentBookId.value) {
+          settings.fileId = "";
+          settings.fileIdBookId = currentBookId.value;
+        }
+        saveSettings(false);
+        context._drive404Retried = true;
+        try {
+          return await this.syncWithDrive(context, isManual);
+        } finally {
+          delete context._drive404Retried;
+        }
+      }
       syncStatus.value = e && (e.isInvalidCloudData || e.isPinLocked) ? "warning" : "error";
       console.warn("GDrive Sync Error", e);
       if (e.status === 401) {

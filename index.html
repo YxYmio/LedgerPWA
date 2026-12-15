@@ -30,7 +30,7 @@
     <link rel="apple-touch-icon" href="./logo.png" />
 
     <!-- PWA Manifest 實體綁定 -->
-    <link rel="manifest" href="./manifest.json?v=1.1.40" />
+    <link rel="manifest" href="./manifest.json?v=1.1.41" />
 
     <script>
       (function () {
@@ -45,7 +45,7 @@
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.40" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.41" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -70,7 +70,7 @@
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.40"></script>
+    <script src="./syncService.js?v=1.1.41"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -3500,8 +3500,7 @@ localStorage.clear();
                   <input
                     type="number"
                     inputmode="decimal"
-                    v-model.number="data.budgets[cat]"
-                    @change="markObjectUpdated('budgets')"
+                    v-model.number="data.budgets[cat]" @change="touchBudget(cat)"
                     placeholder="預算金額"
                     class="flex-1 border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white font-mono text-right text-blue-600 font-bold"
                   />
@@ -4807,6 +4806,16 @@ localStorage.clear();
                 />
               </div>
 
+              <div v-if="newQuickEntry.type !== 'transfer'" class="flex gap-2">
+                <select v-model="newQuickEntry.subAccount" class="flex-1 border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white">
+                  <option value="">預設分類科目（選填）</option>
+                  <option v-for="acc in quickEntryCategoryAccounts" :key="acc && acc.id ? acc.id : ''" :value="acc && acc.id ? acc.id : ''">{{ acc && acc.name ? acc.name : '' }}</option>
+                </select>
+                <select v-model="newQuickEntry.paymentAcc" class="flex-1 border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white">
+                  <option value="">預設付款／入帳帳戶（選填）</option>
+                  <option v-for="acc in paymentAccountsWithBalance" :key="acc && acc.id ? acc.id : ''" :value="acc && acc.id ? acc.id : ''">{{ acc && acc.name ? acc.name : '' }}</option>
+                </select>
+              </div>
               <!-- [新增] 當選擇轉帳時，動態顯示帳戶綁定選項 -->
               <div
                 v-if="newQuickEntry.type === 'transfer'"
@@ -7236,7 +7245,7 @@ localStorage.clear();
               class="space-y-3 max-h-60 overflow-y-auto custom-scrollbar pr-2 mb-4"
             >
               <div
-                v-for="inv in safeInvestments"
+                v-for="inv in manualStockDrafts"
                 :key="inv && inv.id ? inv.id : ''"
                 class="flex items-center justify-between"
               >
@@ -7250,7 +7259,7 @@ localStorage.clear();
                     type="number"
                     inputmode="decimal"
                     step="0.01"
-                    v-model.number="inv.last_price"
+                    v-model.number="inv.price"
                     class="border p-2 rounded-lg w-24 text-right dark:bg-slate-700 dark:border-slate-600 outline-none text-sm font-mono font-bold bg-slate-50 dark:text-white"
                   />
                 </div>
@@ -9482,10 +9491,10 @@ localStorage.clear();
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.40"></script>
-    <script src="./helpers.js?v=1.1.40"></script>
-    <script src="./reports.js?v=1.1.40"></script>
-    <script src="./charts.js?v=1.1.40"></script>
-    <script src="./app.js?v=1.1.40"></script>
+    <script src="./constants.js?v=1.1.41"></script>
+    <script src="./helpers.js?v=1.1.41"></script>
+    <script src="./reports.js?v=1.1.41"></script>
+    <script src="./charts.js?v=1.1.41"></script>
+    <script src="./app.js?v=1.1.41"></script>
   </body>
 </html>
