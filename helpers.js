@@ -1,4 +1,13 @@
 // 取得本地時區的 YYYY-MM-DD，解決 new Date().toISOString() 的時區偏移陷阱
+let __uniqueIdCounter = 0;
+const makeUniqueId = (prefix) => {
+  __uniqueIdCounter = (__uniqueIdCounter + 1) % 1000000;
+  let rand = "";
+  try { rand = (window.crypto && crypto.randomUUID) ? crypto.randomUUID().replace(/-/g, "").substring(0, 12) : ""; } catch (e) {}
+  if (!rand) rand = Math.random().toString(36).substring(2, 12);
+  return String(prefix || "id_") + Date.now().toString(36) + "_" + __uniqueIdCounter.toString(36) + rand;
+};
+const rawStockSymbol = (s) => String(s || "").trim().toUpperCase().replace(/\.(TWO|TW)$/i, "");
 const getLocalISODate = (d = new Date()) => {
   const offset = d.getTimezoneOffset() * 60000;
   return new Date(d.getTime() - offset).toISOString().split("T")[0];
@@ -139,34 +148,24 @@ const fetchWithTimeout = async (url, options = {}, timeout = 5000) => {
 
 // 支援非自然月的計費週期推算邏輯
 const getCurrentBillingPeriod = (dateStr, startDay = 1) => {
-  const d = dateStr ? new Date(dateStr) : new Date();
-  let year = d.getFullYear();
-  let month = d.getMonth() + 1;
-  let day = d.getDate();
-
-  // 如果當前日期小於起算日，則屬於上一個計費週期
-  if (day < startDay) {
-    month -= 1;
-    if (month === 0) {
-      month = 12;
-      year -= 1;
-    }
-  }
-
-  let nextMonth = month + 1;
-  let nextYear = year;
-  if (nextMonth > 12) {
-    nextMonth = 1;
-    nextYear += 1;
-  }
-
-  const startDate = `${year}-${String(month).padStart(2, "0")}-${String(startDay).padStart(2, "0")}`;
-
-  // 結束日為下個週期的起算日減 1 天
-  const endDateObj = new Date(nextYear, nextMonth - 1, startDay - 1);
-  const endDate = `${endDateObj.getFullYear()}-${String(endDateObj.getMonth() + 1).padStart(2, "0")}-${String(endDateObj.getDate()).padStart(2, "0")}`;
-
-  return { startDate, endDate };
+  const parsed = String(dateStr || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const d = parsed
+    ? new Date(Number(parsed[1]), Number(parsed[2]) - 1, Number(parsed[3]))
+    : dateStr ? new Date(dateStr) : new Date();
+  const safeStartDay = Math.min(31, Math.max(1, Math.floor(Number(startDay)) || 1));
+  const clampedStart = (year, monthIndex) => {
+    const lastDay = new Date(year, monthIndex + 1, 0).getDate();
+    return new Date(year, monthIndex, Math.min(safeStartDay, lastDay));
+  };
+  const iso = (value) =>
+    value.getFullYear() + "-" +
+    String(value.getMonth() + 1).padStart(2, "0") + "-" +
+    String(value.getDate()).padStart(2, "0");
+  let start = clampedStart(d.getFullYear(), d.getMonth());
+  if (d < start) start = clampedStart(d.getFullYear(), d.getMonth() - 1);
+  const nextStart = clampedStart(start.getFullYear(), start.getMonth() + 1);
+  const end = new Date(nextStart.getFullYear(), nextStart.getMonth(), nextStart.getDate() - 1);
+  return { startDate: iso(start), endDate: iso(end) };
 };
 
 
@@ -509,10 +508,16 @@ const parseVoiceCommand = (text, accounts = []) => {
     if (/^\d+(?:\.\d+)?$/.test(textValue)) return Number(textValue);
     let integerPart = textValue;
     let decimalPart = "";
+    let decimalMultiplier = 1;
     if (textValue.includes("點")) {
       const parts = textValue.split("點");
       integerPart = parts[0];
       decimalPart = parts.slice(1).join("");
+      const multiplierMatch = decimalPart.match(/([千萬億兆])$/);
+      if (multiplierMatch) {
+        decimalMultiplier = bigUnits[multiplierMatch[1]] || smallUnits[multiplierMatch[1]] || 1;
+        decimalPart = decimalPart.slice(0, -1);
+      }
     }
     let total = 0;
     let section = 0;
@@ -582,6 +587,8 @@ const parseVoiceCommand = (text, accounts = []) => {
       }
       if (digits) value += Number("0." + digits);
     }
+    value *= decimalMultiplier;
+    if (value === 0 && /^(0|零|〇)(元|塊|圓)?$/.test(textValue)) return 0;
     return value > 0 ? Math.round(value * 100) / 100 : null;
   };
 
@@ -597,19 +604,19 @@ const parseVoiceCommand = (text, accounts = []) => {
     if (/^(號|月|日|年|樓|歲|人|杯|個|件|張|台|次)/.test(after)) return;
     if (/^點/.test(after) && !/(元|塊|圓)$/.test(raw)) return;
     const value = parseAmountToken(raw);
-    if (!value || !isFinite(value)) return;
+    if (value === null || !isFinite(value)) return;
     let score = 0;
     if (/(元|塊|圓)$/.test(raw)) score += 100;
-    if (/[十百千萬億]/.test(raw)) score += 45;
+    if (/[十百千萬億兆]/.test(raw)) score += 45;
     if (raw.includes(",")) score += 25;
     if (/(花了|花|付了|付|刷了|刷|買了|買|共|總共|金額|\$)\s*$/.test(before)) score += 35;
     if (value >= 10) score += 5;
     candidates.push({ raw: raw, start: start, end: end, value: value, score: score });
   };
-  const arabicPattern = /\$?\d[\d,]*(?:\.\d+)?(?:\s*[十百千萬億](?:\s*(?:\d[\d,]*(?:\.\d+)?|[零〇一二兩三四五六七八九])\s*[十百千萬億]?)*)?\s*(?:元|塊|圓)?/g;
+  const arabicPattern = /\$?(?:\d+點\d+\s*[萬億兆]|\d[\d,]*(?:\.\d+)?(?:\s*[十百千萬億](?:\s*(?:\d[\d,]*(?:\.\d+)?|[零〇一二兩三四五六七八九])\s*[十百千萬億]?)*)?)\s*(?:元|塊|圓)?/g;
   let amountMatch;
   while ((amountMatch = arabicPattern.exec(working)) !== null) addCandidate(amountMatch);
-  const chinesePattern = /[零〇一二兩三四五六七八九十百千萬億]+(?:點[零〇一二兩三四五六七八九\d]+)?\s*(?:元|塊|圓)?/g;
+  const chinesePattern = /[零〇一二兩三四五六七八九十百千萬億]+(?:點[零〇一二兩三四五六七八九\d]+[千萬億兆]?)?\s*(?:元|塊|圓)?/g;
   while ((amountMatch = chinesePattern.exec(working)) !== null) addCandidate(amountMatch);
   candidates.sort((a, b) => b.score - a.score || b.end - a.end || b.raw.length - a.raw.length);
   const chosen = candidates[0];
