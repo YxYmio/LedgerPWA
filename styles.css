@@ -187,6 +187,13 @@ body {
   background-color: #191918;
 }
 
+/* 手機表單防溢出：flex/grid 子項可縮小，長選項不撐破畫面。 */
+input, select, textarea {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+
 /* 防止 Vue 渲染前的閃爍 (FOUC) */
 [v-cloak] {
   display: none !important;
