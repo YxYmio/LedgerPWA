@@ -104,7 +104,7 @@ const renderExpenseChart = (
     if (tx.is_refund) {
       const original = tx.ref_tx_id ? txById[tx.ref_tx_id] : null;
       // 全額退款的原明細已排除，退款沖銷也排除，避免變成負支出；部分退款則扣減。
-      if (original && original.is_refunded) return;
+      if ((tx.ref_tx_id && !original) || (original && original.is_refunded)) return;
       (tx.credits || []).forEach((c) => {
         let a = (accounts || []).find((ac) => ac && ac.id === c.account_id);
         if (a && a.type === "Expense") {
