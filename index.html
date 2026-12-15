@@ -30,7 +30,7 @@
     <link rel="apple-touch-icon" href="./logo.png" />
 
     <!-- PWA Manifest 實體綁定 -->
-    <link rel="manifest" href="./manifest.json?v=1.1.42" />
+    <link rel="manifest" href="./manifest.json?v=1.1.43" />
 
     <script>
       (function () {
@@ -45,7 +45,7 @@
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.42" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.43" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -70,7 +70,7 @@
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.42"></script>
+    <script src="./syncService.js?v=1.1.43"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -4799,6 +4799,9 @@ localStorage.clear();
                 />
               </div>
               <div class="flex flex-wrap items-center gap-2">
+                <select v-model="newQuickEntry.currency" class="w-20 shrink-0 border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white">
+                  <option v-for="(rate, cur) in data.currencyRates" :key="cur" :value="cur">{{ cur }}</option>
+                </select>
                 <input
                   type="number"
                   inputmode="decimal"
@@ -9511,10 +9514,10 @@ localStorage.clear();
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.42"></script>
-    <script src="./helpers.js?v=1.1.42"></script>
-    <script src="./reports.js?v=1.1.42"></script>
-    <script src="./charts.js?v=1.1.42"></script>
-    <script src="./app.js?v=1.1.42"></script>
+    <script src="./constants.js?v=1.1.43"></script>
+    <script src="./helpers.js?v=1.1.43"></script>
+    <script src="./reports.js?v=1.1.43"></script>
+    <script src="./charts.js?v=1.1.43"></script>
+    <script src="./app.js?v=1.1.43"></script>
   </body>
 </html>

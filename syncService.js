@@ -35,8 +35,26 @@ const SyncService = {
     const mergeStrArray = (a, b) => Array.from(new Set([...(a || []), ...(b || [])]));
     const deleted = new Set(mergeStrArray(data.deleted_ids, cloudData.deleted_ids));
     data.deleted_ids = Array.from(deleted);
-    const deletedKeys = new Set(mergeStrArray(data.deleted_keys, cloudData.deleted_keys));
+    const deletedKeyTimes = {};
+    const readdedKeyTimes = {};
+    [data, cloudData].forEach((source) => {
+      Object.keys(source.deleted_key_times || {}).forEach((key) => {
+        deletedKeyTimes[key] = Math.max(Number(deletedKeyTimes[key]) || 0, Number(source.deleted_key_times[key]) || 0);
+      });
+      Object.keys(source.deleted_key_readded_at || {}).forEach((key) => {
+        readdedKeyTimes[key] = Math.max(Number(readdedKeyTimes[key]) || 0, Number(source.deleted_key_readded_at[key]) || 0);
+      });
+    });
+    const deletedKeys = new Set(
+      mergeStrArray(data.deleted_keys, cloudData.deleted_keys).filter((key) => {
+        const deletedAt = Number(deletedKeyTimes[key]) || 0;
+        const readdedAt = Number(readdedKeyTimes[key]) || 0;
+        return readdedAt <= deletedAt;
+      }),
+    );
     data.deleted_keys = Array.from(deletedKeys);
+    data.deleted_key_times = deletedKeyTimes;
+    data.deleted_key_readded_at = readdedKeyTimes;
     const stableHash = (value) => {
       let text = JSON.stringify(value, Object.keys(value || {}).sort());
       let h1 = 0x811c9dc5, h2 = 0x01000193;
@@ -84,6 +102,8 @@ const SyncService = {
           winner.base_accumulated_depreciation = Math.max(Number(item.base_accumulated_depreciation) || 0, Number(cloudItem.base_accumulated_depreciation) || 0);
         if (item.deleted_depreciation_months || cloudItem.deleted_depreciation_months)
           winner.deleted_depreciation_months = mergeStrArray(item.deleted_depreciation_months, cloudItem.deleted_depreciation_months);
+        if (item.deleted_months || cloudItem.deleted_months)
+          winner.deleted_months = mergeStrArray(item.deleted_months, cloudItem.deleted_months);
         map.set(item.id, winner);
       });
       return Array.from(map.values());
@@ -98,6 +118,9 @@ const SyncService = {
     {
       const isRollover = (tx) => !!(tx && (tx.is_rollover_opening || String(tx.id || "").startsWith("tx_rollover_")));
       const rollovers = (data.transactions || []).filter(isRollover).sort((a, b) => {
+        let aSource = Array.isArray(a.rollover_source_ids) ? a.rollover_source_ids.length : -1;
+        let bSource = Array.isArray(b.rollover_source_ids) ? b.rollover_source_ids.length : -1;
+        if (aSource !== bSource) return bSource - aSource;
         let ca = a.rollover_cutoff || a.date || "", cb = b.rollover_cutoff || b.date || "";
         if (ca !== cb) return ca < cb ? 1 : -1;
         return stamp(b) - stamp(a);
@@ -106,16 +129,27 @@ const SyncService = {
       rollovers.forEach((tx) => {
         let scope = tx.scope || "personal";
         let source = Array.isArray(tx.rollover_source_ids) ? tx.rollover_source_ids : null;
-        let duplicate = keptRollovers.some((kept) => {
+        let duplicateOf = keptRollovers.find((kept) => {
           if ((kept.scope || "personal") !== scope) return false;
           let keptSource = Array.isArray(kept.rollover_source_ids) ? kept.rollover_source_ids : null;
-          if (source && keptSource) {
+          if (source && keptSource && source.length > 0 && keptSource.length > 0) {
             let keptSet = new Set(keptSource);
             return source.every((id) => keptSet.has(id));
           }
+          if (source && keptSource) return false;
           return (tx.rollover_cutoff || tx.date || "") === (kept.rollover_cutoff || kept.date || "");
         });
-        if (duplicate) deleted.add(tx.id);
+        if (duplicateOf) {
+          // 保留被去重結轉的信用卡帳單快照（同帳戶+結帳日取較新一筆）。
+          if (Array.isArray(tx.rollover_credit_statements) && tx.rollover_credit_statements.length) {
+            if (!Array.isArray(duplicateOf.rollover_credit_statements)) duplicateOf.rollover_credit_statements = [];
+            tx.rollover_credit_statements.forEach((stmt) => {
+              let exists = duplicateOf.rollover_credit_statements.some((s) => s && stmt && s.account_id === stmt.account_id && s.close_date === stmt.close_date);
+              if (!exists) duplicateOf.rollover_credit_statements.push(stmt);
+            });
+          }
+          deleted.add(tx.id);
+        }
         else keptRollovers.push(tx);
       });
       if (rollovers.length) {
