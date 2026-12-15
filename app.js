@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.48"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.49"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -3971,7 +3971,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.48");
+      reportWorker = new Worker("./worker.js?v=1.1.49");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -5673,6 +5673,7 @@ tx.scope = editingTx.scope;
     const scannerTorchSupported = ref(false);
     const scannerTorchOn = ref(false);
     const scannerNativeActive = ref(false);
+    const scannerEngine = ref("native");
     let html5QrCode = null;
     let nativeScannerStream = null;
     let nativeScannerVideo = null;
@@ -5684,6 +5685,11 @@ tx.scope = editingTx.scope;
     let scannerTapHandler = null;
     let scannerNonInvoiceAt = 0;
     let scannerGeneration = 0;
+    let scannerHandled = false;
+    let scannerForceHtml5 = false;
+    let scannerFallbackTimer = null;
+    let nativeScannerCanvas = null;
+    let nativeScannerCycle = 0;
 
     const setScannerStatus = (message, type) => {
       scannerStatus.value = message || "";
@@ -5693,6 +5699,8 @@ tx.scope = editingTx.scope;
     const clearScannerTimers = () => {
       if (scannerTimeout) clearTimeout(scannerTimeout);
       scannerTimeout = null;
+      if (scannerFallbackTimer) clearTimeout(scannerFallbackTimer);
+      scannerFallbackTimer = null;
       if (scannerVideoEl && scannerTapHandler)
         scannerVideoEl.removeEventListener("click", scannerTapHandler);
       scannerVideoEl = null;
@@ -5700,10 +5708,10 @@ tx.scope = editingTx.scope;
     };
 
     const parseInvoiceQrText = (text) => {
-      text = String(text || "").trim();
+      text = String(text || "").replace(/\s+/g, "");
       if (!text || text.length < 77) return null;
       const match = String(text).match(
-        /^([A-Z]{2}\d{8})(\d{3})(\d{2})(\d{2})\d{4}([0-9A-Fa-f]{8})([0-9A-Fa-f]{8})\d{8}\d{8}[A-Za-z0-9+/=]{24}(:[\s\S]*)?$/,
+        /^([A-Za-z]{2}\d{8})(\d{3})(\d{2})(\d{2})\d{4}([0-9A-Fa-f]{8})([0-9A-Fa-f]{8})\d{8}\d{8}[A-Za-z0-9+/=]{24}(:[\s\S]*)?$/,
       );
       if (!match) return null;
       const rocYear = parseInt(match[2], 10);
@@ -5719,13 +5727,12 @@ tx.scope = editingTx.scope;
         date.getUTCFullYear() !== year ||
         date.getUTCMonth() !== month - 1 ||
         date.getUTCDate() !== day ||
+        !isFinite(salesAmount) ||
         !isFinite(totalAmount) ||
-        totalAmount <= 0 ||
-        salesAmount > totalAmount ||
-        (year + "-" + String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0")) > getLocalISODate()
+        totalAmount < 0
       ) return null;
       return {
-        invNumber: match[1],
+        invNumber: match[1].toUpperCase(),
         invoiceDate:
           year + "-" + String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0"),
         totalAmount: totalAmount,
@@ -5733,8 +5740,10 @@ tx.scope = editingTx.scope;
     };
 
     const handleDecodedInvoice = (decodedText) => {
+      if (scannerHandled) return true;
       const parsed = parseInvoiceQrText(decodedText);
       if (parsed) {
+        scannerHandled = true;
         entryMode.value = "expense";
         newTx.currency = "TWD";
         newTx.date = parsed.invoiceDate;
@@ -5754,7 +5763,14 @@ tx.scope = editingTx.scope;
       const now = Date.now();
       if (now - scannerNonInvoiceAt > 2500) {
         scannerNonInvoiceAt = now;
-        setScannerStatus("已掃到 QR，但不是電子發票左側 QR。請改對準左側，並把發票拉遠一點。", "warning");
+        const raw = String(decodedText || "").replace(/\s+/g, "");
+        if (raw.indexOf("**") === 0) {
+          setScannerStatus("這是發票右側 QR。請只把左側 QR 放進白框，不要同時框到兩個 QR。", "warning");
+        } else if (/^[A-Za-z]{2}\d{8}/.test(raw)) {
+          setScannerStatus("已看到發票 QR，但資料不完整。請讓左側 QR 填滿白框、保持平整並增加光線。", "warning");
+        } else {
+          setScannerStatus("已掃到 QR，但不是電子發票左側 QR。請改對準左側，並把發票拉遠一點。", "warning");
+        }
       }
       return false;
     };
@@ -5784,42 +5800,80 @@ tx.scope = editingTx.scope;
       }
     };
 
-    const applyScannerEnhancements = async () => {
-      if (!html5QrCode) return;
+    const getActiveScannerTrack = () => {
+      if (nativeScannerTrack) return nativeScannerTrack;
+      const reader = document.getElementById("qr-reader");
+      const video = reader ? reader.querySelector("video") : null;
+      const stream = video && video.srcObject ? video.srcObject : null;
+      return stream && stream.getVideoTracks ? stream.getVideoTracks()[0] || null : null;
+    };
+
+    const updateScannerControls = () => {
+      scannerZoomSupported.value = false;
+      scannerTorchSupported.value = false;
+      const track = getActiveScannerTrack();
+      if (!track || !track.getCapabilities) return;
       try {
-        const capabilities =
-          html5QrCode.getRunningTrackCapabilities &&
-          html5QrCode.getRunningTrackCapabilities();
-        const advanced = [];
-        if (advanced.length && html5QrCode.applyVideoConstraints) {
-          await html5QrCode.applyVideoConstraints({ advanced: advanced });
+        const caps = track.getCapabilities() || {};
+        if (caps.zoom && Number(caps.zoom.max) > Number(caps.zoom.min)) {
+          scannerZoomMin.value = Number(caps.zoom.min) || 1;
+          scannerZoomMax.value = Number(caps.zoom.max) || 1;
+          scannerZoomStep.value = Number(caps.zoom.step) || 0.1;
+          const settingsNow = track.getSettings ? track.getSettings() : {};
+          scannerZoom.value = Number(settingsNow.zoom) || scannerZoomMin.value;
+          scannerZoomSupported.value = true;
         }
-      } catch (e) {
-        console.warn("相機變焦／對焦設定不支援", e);
+        scannerTorchSupported.value = !!caps.torch;
+      } catch (e) {}
+    };
+
+    const applyInitialScannerEnhancements = async () => {
+      const track = getActiveScannerTrack();
+      if (!track || !track.applyConstraints) return;
+      updateScannerControls();
+      const advanced = [{ focusMode: "continuous", pointsOfInterest: [{ x: 0.5, y: 0.5 }] }];
+      try {
+        const caps = track.getCapabilities ? track.getCapabilities() || {} : {};
+        if (caps.exposureMode && caps.exposureMode.indexOf && caps.exposureMode.indexOf("continuous") >= 0)
+          advanced.push({ exposureMode: "continuous" });
+        if (caps.whiteBalanceMode && caps.whiteBalanceMode.indexOf && caps.whiteBalanceMode.indexOf("continuous") >= 0)
+          advanced.push({ whiteBalanceMode: "continuous" });
+        if (scannerZoomSupported.value && scannerZoomMax.value >= 1.4) {
+          scannerZoom.value = Math.min(scannerZoomMax.value, Math.max(scannerZoomMin.value, 1.6));
+          advanced.push({ zoom: Number(scannerZoom.value) });
+        }
+      } catch (e) {}
+      try { await track.applyConstraints({ advanced: advanced }); } catch (e) {
+        // 部分手機只接受單一 advanced 項目；逐項退避，不讓掃描因此失敗。
+        for (const item of advanced) {
+          try { await track.applyConstraints({ advanced: [item] }); } catch (err) {}
+        }
       }
+      updateScannerControls();
+    };
+
+    const applyScannerEnhancements = async () => {
       const reader = document.getElementById("qr-reader");
       scannerVideoEl = reader ? reader.querySelector("video") : null;
+      await applyInitialScannerEnhancements();
       if (scannerVideoEl) {
         scannerTapHandler = async (event) => {
           const rect = scannerVideoEl.getBoundingClientRect();
           const x = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
           const y = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
           setScannerStatus("正在重新對焦…請保持發票穩定。", "info");
+          const track = getActiveScannerTrack();
           try {
-            if (html5QrCode && html5QrCode.applyVideoConstraints) {
-              await html5QrCode.applyVideoConstraints({
-                advanced: [
-                  { focusMode: "single-shot", pointsOfInterest: [{ x: x, y: y }] },
-                ],
-              });
-              setTimeout(() => {
-                if (html5QrCode && html5QrCode.applyVideoConstraints) {
-                  html5QrCode
-                    .applyVideoConstraints({ advanced: [{ focusMode: "continuous" }] })
-                    .catch(() => {});
-                }
-              }, 900);
-            }
+            if (!track || !track.applyConstraints) throw new Error("focus unsupported");
+            await track.applyConstraints({
+              advanced: [{ focusMode: "single-shot", pointsOfInterest: [{ x: x, y: y }] }],
+            });
+            setTimeout(() => {
+              const currentTrack = getActiveScannerTrack();
+              if (currentTrack && currentTrack.applyConstraints) {
+                currentTrack.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
+              }
+            }, 900);
           } catch (e) {
             setScannerStatus("此鏡頭不支援點按對焦，請拉遠距離並增加光線。", "warning");
           }
@@ -5828,8 +5882,11 @@ tx.scope = editingTx.scope;
       }
     };
 
-
     const stopNativeScanner = () => {
+      if (scannerFallbackTimer) clearTimeout(scannerFallbackTimer);
+      scannerFallbackTimer = null;
+      nativeScannerCanvas = null;
+      nativeScannerCycle = 0;
       if (nativeScannerTimer) clearInterval(nativeScannerTimer);
       nativeScannerTimer = null;
       nativeDetectBusy = false;
@@ -5852,30 +5909,13 @@ tx.scope = editingTx.scope;
       scannerTorchOn.value = false;
     };
 
-    const updateNativeScannerControls = () => {
-      scannerZoomSupported.value = false;
-      scannerTorchSupported.value = false;
-      if (!nativeScannerTrack || !nativeScannerTrack.getCapabilities) return;
-      try {
-        const caps = nativeScannerTrack.getCapabilities() || {};
-        if (caps.zoom && Number(caps.zoom.max) > Number(caps.zoom.min)) {
-          scannerZoomMin.value = Number(caps.zoom.min) || 1;
-          scannerZoomMax.value = Number(caps.zoom.max) || 1;
-          scannerZoomStep.value = Number(caps.zoom.step) || 0.1;
-          const settingsNow = nativeScannerTrack.getSettings
-            ? nativeScannerTrack.getSettings()
-            : {};
-          scannerZoom.value = Number(settingsNow.zoom) || scannerZoomMin.value;
-          scannerZoomSupported.value = true;
-        }
-        scannerTorchSupported.value = !!caps.torch;
-      } catch (e) {}
-    };
+    const updateNativeScannerControls = () => updateScannerControls();
 
     const applyScannerZoom = async () => {
-      if (!nativeScannerTrack || !scannerZoomSupported.value) return;
+      const track = getActiveScannerTrack();
+      if (!track || !scannerZoomSupported.value) return;
       try {
-        await nativeScannerTrack.applyConstraints({
+        await track.applyConstraints({
           advanced: [{ zoom: Number(scannerZoom.value) }],
         });
       } catch (e) {
@@ -5884,10 +5924,11 @@ tx.scope = editingTx.scope;
     };
 
     const toggleScannerTorch = async () => {
-      if (!nativeScannerTrack || !scannerTorchSupported.value) return;
+      const track = getActiveScannerTrack();
+      if (!track || !scannerTorchSupported.value) return;
       const next = !scannerTorchOn.value;
       try {
-        await nativeScannerTrack.applyConstraints({ advanced: [{ torch: next }] });
+        await track.applyConstraints({ advanced: [{ torch: next }] });
         scannerTorchOn.value = next;
       } catch (e) {
         setScannerStatus("此鏡頭無法開啟手電筒，請增加環境光線。", "warning");
@@ -5907,7 +5948,8 @@ tx.scope = editingTx.scope;
         return false;
       }
       const attempts = [
-        { video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: "continuous" }] }, audio: false },
+        { video: { facingMode: { ideal: "environment" }, width: { ideal: 2560 }, height: { ideal: 1440 }, frameRate: { ideal: 30, max: 30 }, advanced: [{ focusMode: "continuous" }] }, audio: false },
+        { video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 }, advanced: [{ focusMode: "continuous" }] }, audio: false },
         { video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
         { video: { facingMode: "environment" }, audio: false },
       ];
@@ -5945,7 +5987,7 @@ tx.scope = editingTx.scope;
       const frame = document.createElement("div");
       frame.setAttribute("aria-hidden", "true");
       frame.style.position = "absolute";
-      frame.style.inset = "7.5%";
+      frame.style.inset = "16%";
       frame.style.border = "3px solid rgba(255,255,255,0.95)";
       frame.style.borderRadius = "18px";
       frame.style.boxShadow = "0 0 0 999px rgba(0,0,0,0.28)";
@@ -5955,7 +5997,8 @@ tx.scope = editingTx.scope;
       nativeScannerVideo = video;
       nativeScannerTrack = stream.getVideoTracks()[0] || null;
       scannerNativeActive.value = true;
-      updateNativeScannerControls();
+      scannerEngine.value = "native";
+      await applyInitialScannerEnhancements();
       scannerVideoEl = video;
       scannerTapHandler = async (event) => {
         if (!nativeScannerTrack) return;
@@ -5979,12 +6022,55 @@ tx.scope = editingTx.scope;
       video.addEventListener("click", scannerTapHandler);
       await video.play();
       setScannerStatus(
-        "原生掃描中：只把發票左側 QR 放進白框，距離約 20–30 公分；模糊時點一下畫面對焦。",
+        "原生掃描中：只把發票左側 QR 放進白框並盡量填滿，距離約 15–25 公分；模糊時點一下畫面對焦。",
         "info",
       );
+      nativeScannerCanvas = document.createElement("canvas");
+      nativeScannerCycle = 0;
+      const detectNativeFrame = async () => {
+        const cycle = nativeScannerCycle++ % 4;
+        if (cycle === 0) return detector.detect(nativeScannerVideo);
+        const sourceWidth = nativeScannerVideo.videoWidth || 0;
+        const sourceHeight = nativeScannerVideo.videoHeight || 0;
+        if (!sourceWidth || !sourceHeight || !nativeScannerCanvas) return [];
+        const cropRatio = cycle === 1 ? 0.72 : cycle === 2 ? 0.52 : 0.86;
+        const cropSize = Math.floor(Math.min(sourceWidth, sourceHeight) * cropRatio);
+        const cropX = Math.floor((sourceWidth - cropSize) / 2);
+        const cropY = Math.floor((sourceHeight - cropSize) / 2);
+        const outputSize = cycle === 2 ? 1280 : 1200;
+        nativeScannerCanvas.width = outputSize;
+        nativeScannerCanvas.height = outputSize;
+        const ctx = nativeScannerCanvas.getContext("2d", { willReadFrequently: cycle === 2 });
+        if (!ctx) return [];
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, outputSize, outputSize);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.filter = cycle === 2 ? "grayscale(1) contrast(1.55) brightness(1.06)" : "grayscale(1) contrast(1.25) brightness(1.03)";
+        const pad = Math.round(outputSize * 0.05);
+        ctx.drawImage(
+          nativeScannerVideo,
+          cropX, cropY, cropSize, cropSize,
+          pad, pad, outputSize - pad * 2, outputSize - pad * 2,
+        );
+        ctx.filter = "none";
+        if (cycle === 2) {
+          const imageData = ctx.getImageData(0, 0, outputSize, outputSize);
+          const pixels = imageData.data;
+          for (let i = 0; i < pixels.length; i += 4) {
+            const value = pixels[i] > 150 ? 255 : 0;
+            pixels[i] = value;
+            pixels[i + 1] = value;
+            pixels[i + 2] = value;
+          }
+          ctx.putImageData(imageData, 0, 0);
+        }
+        return detector.detect(nativeScannerCanvas);
+      };
       nativeScannerTimer = setInterval(async () => {
         if (
           nativeDetectBusy ||
+          scannerHandled ||
           generation !== scannerGeneration ||
           !showScannerModal.value ||
           !nativeScannerVideo ||
@@ -5992,20 +6078,33 @@ tx.scope = editingTx.scope;
         ) return;
         nativeDetectBusy = true;
         try {
-          const codes = await detector.detect(nativeScannerVideo);
+          const codes = await detectNativeFrame();
           for (const code of codes || []) {
             if (code && code.rawValue && handleDecodedInvoice(code.rawValue)) break;
           }
         } catch (e) {
-          // 單幀辨識失敗是預期流程，下一幀繼續。
+          // 單幀辨識失敗是預期流程，下一幀換裁切方式繼續。
         } finally {
           nativeDetectBusy = false;
         }
-      }, 120);
+      }, 160);
+      scannerFallbackTimer = setTimeout(() => {
+        if (
+          generation === scannerGeneration &&
+          showScannerModal.value &&
+          scannerNativeActive.value &&
+          !scannerHandled &&
+          !scannerBusy.value
+        ) {
+          scannerForceHtml5 = true;
+          setScannerStatus("原生掃描尚未辨識，正在自動切換另一種掃描引擎…請保持左側 QR 在白框內。", "warning");
+          startScannerCamera();
+        }
+      }, 9000);
       scannerTimeout = setTimeout(() => {
         if (showScannerModal.value) {
           setScannerStatus(
-            "還沒掃到：請只框左側 QR、拉遠或調整變焦、增加光線，或改用下方拍發票照片。",
+            "還沒掃到：請只框左側 QR 並填滿白框、調整變焦、增加光線，或改用下方拍發票照片。",
             "warning",
           );
         }
@@ -6036,7 +6135,7 @@ tx.scope = editingTx.scope;
         html5QrCode = null;
       }
       try {
-        if (await startNativeScannerCamera(generation)) return;
+        if (!scannerForceHtml5 && await startNativeScannerCamera(generation)) return;
       } catch (e) {
         console.warn("原生 BarcodeDetector 相機啟動失敗，改用 html5-qrcode", e);
         stopNativeScanner();
@@ -6047,13 +6146,13 @@ tx.scope = editingTx.scope;
         return;
       }
       const baseConfig = {
-        fps: 15,
+        fps: 10,
         qrbox: (viewfinderWidth, viewfinderHeight) => {
-          const size = Math.floor(Math.min(viewfinderWidth, viewfinderHeight) * 0.85);
+          const size = Math.floor(Math.min(viewfinderWidth, viewfinderHeight) * 0.7);
           return { width: size, height: size };
         },
         aspectRatio: 1,
-        disableFlip: true,
+        disableFlip: false,
       };
       const cameraId = await chooseRearCameraId();
       if (generation !== scannerGeneration || !showScannerModal.value) return;
@@ -6066,8 +6165,8 @@ tx.scope = editingTx.scope;
           config: Object.assign({}, baseConfig, {
             videoConstraints: {
               deviceId: { exact: cameraId },
-              width: { ideal: 1920 },
-              height: { ideal: 1080 },
+              width: { ideal: 2560 },
+              height: { ideal: 1440 },
               advanced: [{ focusMode: "continuous" }],
             },
           }),
@@ -6107,8 +6206,9 @@ tx.scope = editingTx.scope;
             (decodedText) => handleDecodedInvoice(decodedText),
             () => {},
           );
+          scannerEngine.value = "html5";
           setScannerStatus(
-            "相機掃描中：請將左側 QR 放在框內，距離約 20–30 公分；模糊時點一下畫面對焦。",
+            "備援掃描中：只把發票左側 QR 放進框內並盡量填滿，距離約 15–25 公分；模糊時點一下畫面對焦。",
             "info",
           );
           await applyScannerEnhancements();
@@ -6136,6 +6236,8 @@ tx.scope = editingTx.scope;
     };
 
     const startScanner = () => {
+      scannerHandled = false;
+      scannerForceHtml5 = false;
       showScannerModal.value = true;
       setScannerStatus("正在啟動相機…", "info");
       nextTick(() => startScannerCamera());
@@ -6143,6 +6245,9 @@ tx.scope = editingTx.scope;
 
     const stopScanner = () => {
       scannerGeneration++;
+      scannerZoomSupported.value = false;
+      scannerTorchSupported.value = false;
+      scannerTorchOn.value = false;
       showScannerModal.value = false;
       clearScannerTimers();
       stopNativeScanner();
@@ -6164,7 +6269,20 @@ tx.scope = editingTx.scope;
 
     const restartScannerCamera = () => {
       if (!showScannerModal.value || scannerBusy.value) return;
+      scannerHandled = false;
+      scannerForceHtml5 = false;
       setScannerStatus("正在重新啟動相機…", "info");
+      nextTick(() => startScannerCamera());
+    };
+
+    const switchScannerEngine = () => {
+      if (!showScannerModal.value || scannerBusy.value) return;
+      scannerHandled = false;
+      scannerForceHtml5 = scannerEngine.value === "native";
+      setScannerStatus(
+        scannerForceHtml5 ? "正在切換備援掃描引擎…" : "正在切換原生掃描引擎…",
+        "info",
+      );
       nextTick(() => startScannerCamera());
     };
 
@@ -6211,7 +6329,7 @@ tx.scope = editingTx.scope;
           maxSide = maxSide || 1800;
           const cropWidth = crop ? crop.width : sourceWidth;
           const cropHeight = crop ? crop.height : sourceHeight;
-          const scale = Math.min(1, maxSide / Math.max(cropWidth, cropHeight));
+          const scale = Math.min(2.5, maxSide / Math.max(cropWidth, cropHeight));
           const drawWidth = Math.max(1, Math.round(cropWidth * scale));
           const drawHeight = Math.max(1, Math.round(cropHeight * scale));
           const canvas = document.createElement("canvas");
@@ -6225,7 +6343,9 @@ tx.scope = editingTx.scope;
           ctx.save();
           ctx.translate(canvas.width / 2, canvas.height / 2);
           ctx.rotate((rotation * Math.PI) / 180);
-          if (enhance) ctx.filter = "grayscale(1) contrast(1.35) brightness(1.05)";
+          if (enhance) ctx.filter = enhance === "threshold"
+            ? "grayscale(1) contrast(1.55) brightness(1.06)"
+            : "grayscale(1) contrast(1.35) brightness(1.05)";
           ctx.drawImage(
             image,
             crop ? crop.x : 0,
@@ -6238,6 +6358,17 @@ tx.scope = editingTx.scope;
             drawHeight,
           );
           ctx.restore();
+          if (enhance === "threshold") {
+            const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const pixels = imageData.data;
+            for (let i = 0; i < pixels.length; i += 4) {
+              const value = pixels[i] > 150 ? 255 : 0;
+              pixels[i] = value;
+              pixels[i + 1] = value;
+              pixels[i + 2] = value;
+            }
+            ctx.putImageData(imageData, 0, 0);
+          }
           const variantFile = await canvasToScannerFile(canvas, "invoice-" + label + ".png");
           if (variantFile) variants.push({ label: label, file: variantFile, canvas: canvas });
         };
@@ -6289,6 +6420,51 @@ tx.scope = editingTx.scope;
             y: Math.round(sourceHeight * 0.19),
             width: Math.round(sourceWidth * 0.62),
             height: Math.round(sourceHeight * 0.62),
+          },
+          0,
+          true,
+          1400,
+        );
+        await makeVariant(
+          "中心放大",
+          {
+            x: Math.round(sourceWidth * 0.275),
+            y: Math.round(sourceHeight * 0.275),
+            width: Math.round(sourceWidth * 0.45),
+            height: Math.round(sourceHeight * 0.45),
+          },
+          0,
+          "threshold",
+          1400,
+        );
+        await makeVariant(
+          "左上",
+          { x: 0, y: 0, width: Math.round(sourceWidth * 0.58), height: Math.round(sourceHeight * 0.58) },
+          0,
+          true,
+          1400,
+        );
+        await makeVariant(
+          "右上",
+          { x: Math.round(sourceWidth * 0.42), y: 0, width: Math.round(sourceWidth * 0.58), height: Math.round(sourceHeight * 0.58) },
+          0,
+          true,
+          1400,
+        );
+        await makeVariant(
+          "左下",
+          { x: 0, y: Math.round(sourceHeight * 0.42), width: Math.round(sourceWidth * 0.58), height: Math.round(sourceHeight * 0.58) },
+          0,
+          true,
+          1400,
+        );
+        await makeVariant(
+          "右下",
+          {
+            x: Math.round(sourceWidth * 0.42),
+            y: Math.round(sourceHeight * 0.42),
+            width: Math.round(sourceWidth * 0.58),
+            height: Math.round(sourceHeight * 0.58),
           },
           0,
           true,
@@ -6357,6 +6533,7 @@ tx.scope = editingTx.scope;
           : null;
       if (event && event.target) event.target.value = "";
       if (!file || scannerBusy.value) return;
+      scannerHandled = false;
       scannerBusy.value = true;
       const generation = ++scannerGeneration;
       setScannerStatus("正在讀取照片中的 QR，請稍候…", "info");
@@ -7637,9 +7814,10 @@ tx.scope = editingTx.scope;
       }
       const loadingScreen = document.getElementById("native-loading");
       if (!isSilent && loadingScreen) {
+        if (window.hideLedgerLoadingRecovery) window.hideLedgerLoadingRecovery();
         loadingScreen.style.display = "flex";
-        const title = loadingScreen.querySelector("h2");
-        if (title) title.innerText = "公開報價連線中...";
+        const title = document.getElementById("native-loading-title");
+        if (title) title.innerText = "FinMind 股價連線中...";
       }
       const parseQuoteDate = (value) => {
         const raw = String(value || "").trim().replace(/\//g, "-");
@@ -7684,6 +7862,7 @@ tx.scope = editingTx.scope;
           const map = result.data;
           if (map && typeof map === "object") {
             Object.keys(map).forEach((code) => {
+              if (priceMap[code]) return;
               const quote = map[code];
               if (quote && typeof quote === "object" && Number(quote.price) > 0) priceMap[code] = quote;
               else if (Number(quote) > 0) priceMap[code] = { price: Number(quote), date: "", source: sourceName };
@@ -7692,32 +7871,77 @@ tx.scope = editingTx.scope;
           return result;
         };
 
-        const twseResult = await fetchPriceSource(
-          "twse-price",
-          "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL",
-          "Code",
-          "ClosingPrice",
-          "TWSE",
-        );
+        // FinMind 為台股主要來源：免費額度逐檔查詢，依序、去重並使用快取；
+        // 402/429 立即停止後續標的與備援來源，避免繼續消耗額度。
+        const finmindSymbols = holdingSymbols.filter((symbol) => /^[0-9]{4,6}[A-Z]?$/.test(symbol));
+        const quoteEndDate = getLocalISODate();
+        const quoteStart = new Date();
+        quoteStart.setDate(quoteStart.getDate() - 14);
+        const quoteStartDate = getLocalISODate(quoteStart);
+        let finmindRateLimited = false;
+        for (const symbol of finmindSymbols) {
+          const finmindUrl = "https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice" +
+            "&data_id=" + encodeURIComponent(symbol) +
+            "&start_date=" + encodeURIComponent(quoteStartDate) +
+            "&end_date=" + encodeURIComponent(quoteEndDate);
+          const result = await StockApiUtils.fetchJson(finmindUrl, {
+            scope: "finmind-price",
+            ttlMs: 30 * 60 * 1000,
+            timeout: 8000,
+            routes: [finmindUrl],
+            rateLimitStatuses: [402, 429],
+            cooldownOnUnavailable: false,
+            transform: (payload) => {
+              if (!payload || Number(payload.status) !== 200 || !Array.isArray(payload.data)) return null;
+              let latest = null;
+              payload.data.forEach((item) => {
+                if (!item || String(item.stock_id || "").trim().toUpperCase() !== symbol) return;
+                const date = parseQuoteDate(item.date);
+                const price = Number(item.close);
+                if (!date || date > quoteEndDate || !isFinite(price) || price <= 0) return;
+                if (!latest || date > latest.date) latest = { price: price, date: date, source: "FinMind" };
+              });
+              return latest;
+            },
+            validate: (quote) => !!(quote && Number(quote.price) > 0 && quote.date),
+          });
+          sourceResults.push(result);
+          if (result.data && Number(result.data.price) > 0) priceMap[symbol] = result.data;
+          if (result.error === "rate_limited") {
+            finmindRateLimited = true;
+            break;
+          }
+        }
+
         let missingSymbols = holdingSymbols.filter((symbol) => !priceMap[symbol]);
-        let tpexResult = null;
-        if (missingSymbols.length && twseResult.error !== "rate_limited") {
-          tpexResult = await fetchPriceSource(
-            "tpex-price",
-            "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
-            "SecuritiesCompanyCode",
-            "Close",
-            "TPEx",
+        if (missingSymbols.length && !finmindRateLimited) {
+          const twseResult = await fetchPriceSource(
+            "twse-price",
+            "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL",
+            "Code",
+            "ClosingPrice",
+            "TWSE",
           );
           missingSymbols = holdingSymbols.filter((symbol) => !priceMap[symbol]);
-          if (missingSymbols.length && tpexResult && !tpexResult.ok && tpexResult.error !== "rate_limited" && !tpexResult.data) {
-            await fetchPriceSource(
-              "tpex-price-legacy",
-              "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes",
+          let tpexResult = null;
+          if (missingSymbols.length && twseResult.error !== "rate_limited") {
+            tpexResult = await fetchPriceSource(
+              "tpex-price",
+              "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
               "SecuritiesCompanyCode",
               "Close",
               "TPEx",
             );
+            missingSymbols = holdingSymbols.filter((symbol) => !priceMap[symbol]);
+            if (missingSymbols.length && tpexResult && !tpexResult.ok && tpexResult.error !== "rate_limited" && !tpexResult.data) {
+              await fetchPriceSource(
+                "tpex-price-legacy",
+                "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes",
+                "SecuritiesCompanyCode",
+                "Close",
+                "TPEx",
+              );
+            }
           }
         }
 
@@ -7742,13 +7966,14 @@ tx.scope = editingTx.scope;
         }
         const uniqueHoldingCount = holdingSymbols.length;
         const rateLimitedResult = sourceResults.find((r) => r && r.error === "rate_limited");
-        const failedSources = sourceResults.filter((r) => r && !r.ok && !r.data).length;
         const usedStale = sourceResults.some((r) => r && r.stale && r.data);
         const quoteDateText = quoteDates.size ? "報價日期：" + Array.from(quoteDates).sort().join("、") + "。" : "來源未提供報價日期，已以今日標示。";
+        const usedFinMind = twdInvestments.some((inv) => inv && inv.last_price_source === "FinMind" && seenSymbols.has(rawStockSymbol(inv.symbol)));
+        const attributionText = usedFinMind ? "資料來源：FinMind。" : "";
         const missingText = holdingSymbols.filter((symbol) => !seenSymbols.has(symbol)).join("、");
 
         if (updatedCount > 0) {
-          if (updatedCount === uniqueHoldingCount && failedSources === 0) {
+          if (updatedCount === uniqueHoldingCount && !rateLimitedResult) {
             localStorage.setItem("ledger_stock_last_update", Date.now().toString());
             let d = new Date();
             let period = d.getHours() >= 14 ? "after_close" : "before_close";
@@ -7760,11 +7985,11 @@ tx.scope = editingTx.scope;
           autoBackup(true, true);
           updateCharts();
           if (!isSilent) {
-            if (updatedCount === uniqueHoldingCount && failedSources === 0) {
-              alert(`✅ 股價自動更新完成！(成功 ${updatedCount}/${uniqueHoldingCount} 檔)\n${quoteDateText}`);
+            if (updatedCount === uniqueHoldingCount && !rateLimitedResult) {
+              alert(`✅ 股價自動更新完成！(成功 ${updatedCount}/${uniqueHoldingCount} 檔)\n${quoteDateText}${attributionText}`);
             } else {
               alert(
-                `⚠️ 股價部分更新完成（成功 ${updatedCount}/${uniqueHoldingCount} 檔）。${quoteDateText}` +
+                `⚠️ 股價部分更新完成（成功 ${updatedCount}/${uniqueHoldingCount} 檔）。${quoteDateText}${attributionText}` +
                 (missingText ? "\n未更新：" + missingText + "。" : "") +
                 (rateLimitedResult ? "資料來源已限流，系統已停止重試，請" + stockCooldownText(rateLimitedResult) + "。" : "部分來源暫時無法連線，已保留原股價。") +
                 (usedStale ? "本次有使用快取報價。" : "") +
@@ -7774,8 +7999,8 @@ tx.scope = editingTx.scope;
           }
         } else if (!isSilent) {
           const message = rateLimitedResult
-            ? "⚠️ 股價資料來源已限流（HTTP 429），系統已停止重試並進入冷卻，請" + stockCooldownText(rateLimitedResult) + "。\n要先進入手動更新模式嗎？"
-            : "⚠️ 目前無法取得報價。官方來源未提供可靠的瀏覽器跨域存取，代理也可能暫時失敗；系統已保留原股價。\n要先進入手動更新／貼上匯入模式嗎？";
+            ? "⚠️ 股價資料來源已限流（HTTP " + (rateLimitedResult.status || 429) + "），系統已停止後續查詢並進入冷卻，請" + stockCooldownText(rateLimitedResult) + "。\n要先進入手動更新模式嗎？"
+            : "⚠️ 目前無法取得報價。FinMind 與官方備援來源都暫時沒有可用資料；系統已保留原股價。\n要先進入手動更新／貼上匯入模式嗎？";
           if (confirm(message)) openManualStockModal();
         }
       } catch (e) {
@@ -10043,6 +10268,8 @@ groupedPaginatedTransactions,
       scannerTorchSupported,
       scannerTorchOn,
       scannerNativeActive,
+      scannerEngine,
+      switchScannerEngine,
       applyScannerZoom,
       toggleScannerTorch,
       startScanner,
@@ -10105,6 +10332,8 @@ app.config.errorHandler = function (err, vm, info) {
   var loading = document.getElementById("native-loading");
   var errorScreen = document.getElementById("fallback-error");
   var errorMsg = document.getElementById("fallback-error-msg");
+  if (window.__ledgerLoadingRecoveryTimer) window.clearTimeout(window.__ledgerLoadingRecoveryTimer);
+  if (window.hideLedgerLoadingRecovery) window.hideLedgerLoadingRecovery();
   if (loading) loading.style.display = "none";
   if (errorScreen) errorScreen.style.display = "flex";
   if (errorMsg) errorMsg.innerText = err.message + "\n(" + info + ")";

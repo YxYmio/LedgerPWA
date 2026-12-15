@@ -149,8 +149,8 @@ const fetchWithTimeout = async (url, options = {}, timeout = 5000) => {
   }
 };
 
-// 股票外部 API 共用保護：快取、in-flight 去重、429 立即停止與冷卻。
-// 429 不再換 proxy/endpoint 繼續打；一般失敗也只做有限次退避嘗試。
+// 股票外部 API 共用保護：快取、in-flight 去重、402/429 立即停止與冷卻。
+// 限流後不再換 proxy/endpoint 繼續打；一般失敗也只做有限次退避嘗試。
 const StockApiUtils = (() => {
   const inFlight = new Map();
   const cacheKey = "ledger_stock_api_cache_v1";
@@ -196,7 +196,7 @@ const StockApiUtils = (() => {
       const sleep = typeof opts.sleep === "function"
         ? opts.sleep : (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const fetchFn = typeof opts.fetchFn === "function"
-        ? opts.fetchFn : (route) => fetchWithTimeout(route, {}, opts.timeout || 6000);
+        ? opts.fetchFn : (route) => fetchWithTimeout(route, { headers: opts.headers || {} }, opts.timeout || 6000);
       const ttlMs = Math.max(0, Number(opts.ttlMs) || 0);
       const cache = readJson(storage, cacheKey, {});
       const cached = cache[url] && typeof cache[url] === "object" ? cache[url] : null;
@@ -210,7 +210,7 @@ const StockApiUtils = (() => {
         const actualRateLimit = cooldown.reason === "rate_limited";
         return {
           ok: false, error: actualRateLimit ? "rate_limited" : "cooldown",
-          status: actualRateLimit ? 429 : 0,
+          status: actualRateLimit ? (Number(cooldown.status) || 429) : 0,
           retryAfterMs: Number(cooldown.until) - startNow,
           data: cached ? cached.data : null, cached: !!cached, stale: !!cached,
         };
@@ -224,14 +224,16 @@ const StockApiUtils = (() => {
         try {
           const response = await fetchFn(routes[i]);
           lastStatus = Number(response && response.status) || 0;
-          if (lastStatus === 429) {
+          const rateLimitStatuses = Array.isArray(opts.rateLimitStatuses) && opts.rateLimitStatuses.length
+            ? opts.rateLimitStatuses.map(Number) : [429];
+          if (rateLimitStatuses.indexOf(lastStatus) >= 0) {
             const failures = (Number(cooldown.failures) || 0) + 1;
             const fallback = Math.min(60 * 60 * 1000, 5 * 60 * 1000 * Math.pow(3, failures - 1));
             const waitMs = Math.max(retryAfterMs(response, nowFn()), fallback);
-            cooldowns[scope] = { until: nowFn() + waitMs, failures: failures, reason: "rate_limited" };
+            cooldowns[scope] = { until: nowFn() + waitMs, failures: failures, reason: "rate_limited", status: lastStatus };
             writeJson(storage, cooldownKey, cooldowns);
             return {
-              ok: false, error: "rate_limited", status: 429, retryAfterMs: waitMs,
+              ok: false, error: "rate_limited", status: lastStatus, retryAfterMs: waitMs,
               data: cached ? cached.data : null, cached: !!cached, stale: !!cached,
             };
           }
@@ -253,12 +255,15 @@ const StockApiUtils = (() => {
           // 網路/CORS/JSON 失敗只換下一條有限路線，並在迴圈開頭退避。
         }
       }
-      const failures = (Number(cooldown.failures) || 0) + 1;
-      cooldowns[scope] = { until: nowFn() + 60 * 1000, failures: failures, reason: sawNotFound ? "not_found" : "unavailable" };
-      writeJson(storage, cooldownKey, cooldowns);
+      const cooldownOnUnavailable = opts.cooldownOnUnavailable !== false;
+      if (cooldownOnUnavailable) {
+        const failures = (Number(cooldown.failures) || 0) + 1;
+        cooldowns[scope] = { until: nowFn() + 60 * 1000, failures: failures, reason: sawNotFound ? "not_found" : "unavailable" };
+        writeJson(storage, cooldownKey, cooldowns);
+      }
       return {
         ok: false, error: sawNotFound ? "not_found" : "unavailable",
-        status: lastStatus || 0, retryAfterMs: 60 * 1000,
+        status: lastStatus || 0, retryAfterMs: cooldownOnUnavailable ? 60 * 1000 : 0,
         data: cached ? cached.data : null, cached: !!cached, stale: !!cached,
       };
     })();
