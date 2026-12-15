@@ -19,9 +19,9 @@ const SyncService = {
   },
 
   login() {
-    if (this.tokenClient) {
-      this.tokenClient.requestAccessToken({ prompt: "consent" });
-    }
+    if (!this.tokenClient) return false;
+    this.tokenClient.requestAccessToken({ prompt: "consent" });
+    return true;
   },
 
   logout(context) {
@@ -45,26 +45,39 @@ const SyncService = {
       CryptoUtils,
       pin,
       getPin,
+      getEncryptionState,
     } = context;
-    const activePin = typeof getPin === "function" ? getPin() : pin || "";
+    const encryptionState =
+      typeof getEncryptionState === "function"
+        ? getEncryptionState()
+        : { pin: typeof getPin === "function" ? getPin() : pin || "" };
+    const activePin = encryptionState.pin || "";
+    const hasEncryptionSession =
+      !!encryptionState.dataKeyBytes || String(activePin).length === 4;
     const buildUploadBody = async () => {
       if (!settings.pinEnabled) return JSON.stringify(data);
-      if (!activePin || String(activePin).length !== 4) {
+      if (!hasEncryptionSession) {
         const locked = new Error("PIN 尚未解鎖，已停止上傳以避免明文外洩");
         locked.isPinLocked = true;
         throw locked;
       }
-      return CryptoUtils.encryptEnvelope(JSON.stringify(data), activePin);
+      return CryptoUtils.encryptEnvelope(JSON.stringify(data), activePin, {
+        dataKeyBytes: encryptionState.dataKeyBytes || null,
+        keyring: encryptionState.keyring || settings.pinKeyring || null,
+      });
     };
     const decodeCloudData = async (raw) => {
       let value = raw;
       if (CryptoUtils.isEncryptedPayload(value)) {
-        if (!activePin || String(activePin).length !== 4) {
+        if (!hasEncryptionSession) {
           const locked = new Error("雲端備份已加密，請先解鎖 PIN");
           locked.isPinLocked = true;
           throw locked;
         }
-        value = await CryptoUtils.decryptEnvelope(value, activePin);
+        value = await CryptoUtils.decryptEnvelope(value, activePin, {
+          dataKeyBytes: encryptionState.dataKeyBytes || null,
+          keyring: encryptionState.keyring || settings.pinKeyring || null,
+        });
         if (!value) return null;
       }
       if (typeof value === "string") {
@@ -262,7 +275,11 @@ const SyncService = {
 
             let mergedDataStr = JSON.stringify(data);
             if (settings.pinEnabled) {
-              mergedDataStr = await CryptoUtils.encrypt(mergedDataStr, activePin);
+              mergedDataStr = encryptionState.dataKeyBytes
+                ? await CryptoUtils.encryptWithDataKey(
+                    mergedDataStr, encryptionState.dataKeyBytes,
+                  )
+                : await CryptoUtils.encrypt(mergedDataStr, activePin);
             }
             await StorageDB.set(
               "ledger_backup_" + currentBookId.value,
