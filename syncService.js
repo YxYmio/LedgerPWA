@@ -338,9 +338,12 @@ const SyncService = {
     let cloudEncrypted = false;
     const activePin = () => encryptionState.pin || "";
     const hasEncryptionSession = () =>
-      !!encryptionState.dataKeyBytes || String(activePin()).length === 4;
+      !!encryptionState.dataKeyBytes &&
+      !!((encryptionState.keyring && encryptionState.keyring.version === 2) ||
+        (settings.pinKeyring && settings.pinKeyring.version === 2));
     const isAdvancedEncryption = () =>
-      settings.securityMode === "advanced" && !!settings.pinEnabled;
+      settings.securityMode === "advanced" && !!settings.pinEnabled &&
+      !!(settings.pinKeyring && settings.pinKeyring.version === 2);
     const allowPlainDriveMigration = () =>
       !!encryptionState.allowPlainDriveMigration;
     const completePlainDriveMigration = () => {
@@ -372,14 +375,20 @@ const SyncService = {
     };
     const decodeCloudData = async (raw) => {
       let value = raw;
+      if (CryptoUtils.isUnsupportedEncryptedPayload(value)) {
+        cloudEncrypted = true;
+        const unsupported = new Error("Drive 備份是本版不支援的舊版加密格式，已停止同步且未覆寫");
+        unsupported.isPinLocked = true;
+        unsupported.isUnsupportedCloudBackup = true;
+        throw unsupported;
+      }
       if (CryptoUtils.isEncryptedPayload(value)) {
         cloudEncrypted = true;
-        // 使用者已明確準備救援（救援碼／原 PIN + 新 PIN）時，必須優先走救援重建，
+        // 使用者已明確準備救援（救援碼 + 新 PIN）時，必須優先走救援重建，
         // 不能被既有 PIN session（含一般模式防窺 PIN）先解密而繞過切換進階／設定新 PIN。
         const recoveryPrepared = !!encryptionState.prepared ||
           (/^\d{4}$/.test(String(encryptionState.newPin || "")) &&
-            (String(encryptionState.recoveryCode || "").trim() ||
-              /^\d{4}$/.test(String(encryptionState.originalPin || ""))));
+            String(encryptionState.recoveryCode || "").trim());
         if (recoveryPrepared && typeof recoverCloudEncryption === "function") {
           let recovered = await recoverCloudEncryption(raw, encryptionState);
           if (recovered && recovered.plaintext) {
@@ -389,7 +398,7 @@ const SyncService = {
             settings.pinEnabled = true;
             value = recovered.plaintext;
           } else {
-            const locked = new Error("雲端備份救援失敗，請確認救援碼／原 PIN 與新 PIN");
+            const locked = new Error("雲端備份救援失敗，請確認救援碼與新 PIN");
             locked.isPinLocked = true;
             locked.isCloudRecoveryNeeded = true;
             throw locked;
@@ -534,9 +543,9 @@ const SyncService = {
                 locked.isPinLocked = true;
                 throw locked;
               }
-              mergedDataStr = encryptionState.dataKeyBytes
-                ? await CryptoUtils.encryptWithDataKey(mergedDataStr, encryptionState.dataKeyBytes)
-                : await CryptoUtils.encrypt(mergedDataStr, activePin());
+              mergedDataStr = await CryptoUtils.encryptWithDataKey(
+                mergedDataStr, encryptionState.dataKeyBytes,
+              );
             }
             await StorageDB.set("ledger_backup_" + currentBookId.value, mergedDataStr);
             await assertFetchOk(
@@ -624,8 +633,10 @@ const SyncService = {
         alert(
           e && e.isInvalidCloudData
             ? "⚠️ 雲端資料無效，已保留本機資料防止覆蓋！"
-            : e && e.isCloudRecoveryNeeded
-              ? "⚠️ 雲端備份是進階加密格式。一般模式不會自動改成明文；請展開設定 > Google Drive 同步的「進階加密備份還原」，輸入救援碼並設定新 PIN 後再同步。"
+            : e && e.isUnsupportedCloudBackup
+              ? "⚠️ Drive 備份是本版不支援的舊版加密格式，系統已停止同步且未覆寫。若這是測試資料，請保留 JSON 備份後，在 Google Drive 刪除或改名該帳本備份檔，再重新同步；本機資料不會被空白覆蓋。"
+              : e && e.isCloudRecoveryNeeded
+                ? "⚠️ 雲端備份是進階加密格式。一般模式不會自動改成明文；請到設定 > 安全模式與 PIN 防窺鎖 > 進階加密 > 還原 Drive 加密備份，輸入救援碼並設定新 PIN 後再同步。"
               : e && e.isPinLocked
                 ? "⚠️ PIN 尚未解鎖，已停止同步，未上傳明文資料。"
                 : "⚠️ Google Drive 同步失敗，本機資料已保留，請稍後再試。",

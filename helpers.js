@@ -141,10 +141,133 @@ const decodeSharedPayload = async (str) => {
 const fetchWithTimeout = async (url, options = {}, timeout = 5000) => {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), timeout);
-  const response = await fetch(url, { ...options, signal: controller.signal });
-  clearTimeout(id);
-  return response;
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(id);
+  }
 };
+
+// 股票外部 API 共用保護：快取、in-flight 去重、429 立即停止與冷卻。
+// 429 不再換 proxy/endpoint 繼續打；一般失敗也只做有限次退避嘗試。
+const StockApiUtils = (() => {
+  const inFlight = new Map();
+  const cacheKey = "ledger_stock_api_cache_v1";
+  const cooldownKey = "ledger_stock_api_cooldown_v1";
+  const safeStorage = (provided) => {
+    if (provided) return provided;
+    try { return typeof localStorage !== "undefined" ? localStorage : null; } catch (e) { return null; }
+  };
+  const readJson = (storage, key, fallback) => {
+    try {
+      const raw = storage && storage.getItem(key);
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed && typeof parsed === "object" ? parsed : fallback;
+    } catch (e) { return fallback; }
+  };
+  const writeJson = (storage, key, value) => {
+    try { if (storage) storage.setItem(key, JSON.stringify(value)); } catch (e) {}
+  };
+  const retryAfterMs = (response, now) => {
+    try {
+      const raw = response && response.headers && response.headers.get
+        ? response.headers.get("Retry-After") : "";
+      if (!raw) return 0;
+      const seconds = Number(raw);
+      if (isFinite(seconds) && seconds > 0) return seconds * 1000;
+      const at = Date.parse(raw);
+      return isFinite(at) && at > now ? at - now : 0;
+    } catch (e) { return 0; }
+  };
+  const proxyRoutes = (url) => [
+    "https://api.allorigins.win/raw?url=" + encodeURIComponent(url),
+    "https://api.codetabs.com/v1/proxy/?quest=" + encodeURIComponent(url),
+    "https://corsproxy.io/?url=" + encodeURIComponent(url),
+  ];
+  const fetchJson = (url, options) => {
+    const opts = options || {};
+    const scope = String(opts.scope || "stock");
+    const dedupeKey = scope + "|" + url;
+    if (inFlight.has(dedupeKey)) return inFlight.get(dedupeKey);
+    const task = (async () => {
+      const storage = safeStorage(opts.storage);
+      const nowFn = typeof opts.now === "function" ? opts.now : () => Date.now();
+      const sleep = typeof opts.sleep === "function"
+        ? opts.sleep : (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const fetchFn = typeof opts.fetchFn === "function"
+        ? opts.fetchFn : (route) => fetchWithTimeout(route, {}, opts.timeout || 6000);
+      const ttlMs = Math.max(0, Number(opts.ttlMs) || 0);
+      const cache = readJson(storage, cacheKey, {});
+      const cached = cache[url] && typeof cache[url] === "object" ? cache[url] : null;
+      const startNow = nowFn();
+      if (cached && ttlMs > 0 && startNow - (Number(cached.at) || 0) < ttlMs) {
+        return { ok: true, data: cached.data, cached: true, stale: false, status: 200 };
+      }
+      const cooldowns = readJson(storage, cooldownKey, {});
+      const cooldown = cooldowns[scope] && typeof cooldowns[scope] === "object" ? cooldowns[scope] : {};
+      if ((Number(cooldown.until) || 0) > startNow) {
+        return {
+          ok: false, error: "rate_limited", status: 429,
+          retryAfterMs: Number(cooldown.until) - startNow,
+          data: cached ? cached.data : null, cached: !!cached, stale: !!cached,
+        };
+      }
+      const routes = Array.isArray(opts.routes) && opts.routes.length
+        ? opts.routes : proxyRoutes(url);
+      let sawNotFound = false;
+      let lastStatus = 0;
+      for (let i = 0; i < routes.length; i++) {
+        if (i > 0) await sleep(Math.min(2000, 500 * Math.pow(2, i - 1)));
+        try {
+          const response = await fetchFn(routes[i]);
+          lastStatus = Number(response && response.status) || 0;
+          if (lastStatus === 429) {
+            const failures = (Number(cooldown.failures) || 0) + 1;
+            const fallback = Math.min(60 * 60 * 1000, 5 * 60 * 1000 * Math.pow(3, failures - 1));
+            const waitMs = Math.max(retryAfterMs(response, nowFn()), fallback);
+            cooldowns[scope] = { until: nowFn() + waitMs, failures: failures };
+            writeJson(storage, cooldownKey, cooldowns);
+            return {
+              ok: false, error: "rate_limited", status: 429, retryAfterMs: waitMs,
+              data: cached ? cached.data : null, cached: !!cached, stale: !!cached,
+            };
+          }
+          if (!response || !response.ok) {
+            if (lastStatus === 404) sawNotFound = true;
+            continue;
+          }
+          let data = await response.json();
+          if (typeof opts.transform === "function") data = opts.transform(data);
+          if (typeof opts.validate === "function" && !opts.validate(data)) continue;
+          cache[url] = { at: nowFn(), data: data };
+          writeJson(storage, cacheKey, cache);
+          if (cooldowns[scope]) {
+            delete cooldowns[scope];
+            writeJson(storage, cooldownKey, cooldowns);
+          }
+          return { ok: true, data: data, cached: false, stale: false, status: lastStatus || 200 };
+        } catch (e) {
+          // 網路/CORS/JSON 失敗只換下一條有限路線，並在迴圈開頭退避。
+        }
+      }
+      const failures = (Number(cooldown.failures) || 0) + 1;
+      cooldowns[scope] = { until: nowFn() + 60 * 1000, failures: failures };
+      writeJson(storage, cooldownKey, cooldowns);
+      return {
+        ok: false, error: sawNotFound ? "not_found" : "unavailable",
+        status: lastStatus || 0, retryAfterMs: 60 * 1000,
+        data: cached ? cached.data : null, cached: !!cached, stale: !!cached,
+      };
+    })();
+    inFlight.set(dedupeKey, task);
+    task.then(
+      () => inFlight.delete(dedupeKey),
+      () => inFlight.delete(dedupeKey),
+    );
+    return task;
+  };
+  return { fetchJson: fetchJson, proxyRoutes: proxyRoutes };
+})();
 
 // 支援非自然月的計費週期推算邏輯
 const getCurrentBillingPeriod = (dateStr, startDay = 1) => {
@@ -494,6 +617,23 @@ const parseVoiceCommand = (text, accounts = []) => {
     });
   }
 
+  // 加油不是支出子分類名稱（子分類叫油錢），需用語意規則連到交通/油錢。
+  let transportRule = null;
+  if (!mealRule && /(加油|油錢|汽油|柴油)/.test(working)) {
+    transportRule = { subName: "油錢", tag: "加油", desc: "加油" };
+    result.categoryName = transportRule.subName;
+    if (!result.tags.includes(transportRule.tag)) result.tags.push(transportRule.tag);
+    const subAcc = (accounts || []).find(
+      (a) => a && a.type === "Expense" && a.name === transportRule.subName,
+    );
+    if (subAcc) {
+      result.subAccount = subAcc.id;
+      result.mainCategory = subAcc.category || "交通";
+    } else {
+      result.mainCategory = "交通";
+    }
+  }
+
   // 店名中的數字不是金額，先標記保護區間，避免 7-11、85度C、50嵐被誤抓。
   const protectedSpans = [];
   const protectedPattern = /7\s*[-－]\s*11|7\s*eleven|85\s*度\s*c|50\s*嵐|101\s*大樓/gi;
@@ -636,6 +776,23 @@ const parseVoiceCommand = (text, accounts = []) => {
     working = (working.substring(0, chosen.start) + " " + working.substring(chosen.end)).trim();
   }
 
+  // 付款方式優先於一般帳戶名稱比對；同句出現兩種時，以最後說出的方式為準。
+  // 「副線/付線」只在金額後或付款語境才視為「付現」誤聽，避免一般摘要被改掉。
+  const cashPattern = /(付現金|付現|用現金|現金付款|現金支付|現金付|拿現金)/;
+  const cashMatch = working.match(cashPattern);
+  const misheardCashMatch = result.amount !== null
+    ? working.match(/(?:^|[\s，。,.])\s*(付線|副線)\s*(?:[，。,.!！?？\s]*)$/)
+    : null;
+  const creditMatch = working.match(/(信用卡|刷卡)/);
+  const cashIndex = cashMatch ? cashMatch.index : (misheardCashMatch ? misheardCashMatch.index : -1);
+  const creditIndex = creditMatch ? creditMatch.index : -1;
+  const paymentPreference = cashIndex >= 0 && cashIndex > creditIndex
+    ? "cash"
+    : creditIndex >= 0 ? "credit" : "";
+  if (cashMatch) working = working.replace(cashPattern, " ");
+  if (misheardCashMatch) working = working.replace(/(付線|副線)\s*(?:[，。,.!！?？\s]*)$/, " ");
+  if (creditMatch) working = working.replace(/信用卡|刷卡/g, " ");
+
   let paymentAccounts = (accounts || [])
     .filter(
       (a) =>
@@ -647,19 +804,29 @@ const parseVoiceCommand = (text, accounts = []) => {
     )
     .sort((a, b) => b.name.length - a.name.length);
   let matchedAcc = paymentAccounts[0];
-  if (matchedAcc) {
-    result.paymentAcc = matchedAcc.id;
-    working = working.split(matchedAcc.name).join(" ").trim();
-  } else if (/刷卡|信用卡/.test(working)) {
+  if (paymentPreference === "cash") {
+    const cashAcc = (accounts || []).find((a) => a && a.id === "1101" && a.type === "Asset")
+      || (accounts || []).find((a) => a && a.type === "Asset" && a.name === "現金錢包")
+      || (accounts || []).find((a) => a && a.type === "Asset" && /現金/.test(String(a.name || "")));
+    if (cashAcc) result.paymentAcc = cashAcc.id;
+    if (matchedAcc && matchedAcc.id !== result.paymentAcc) {
+      working = working.split(matchedAcc.name).join(" ").trim();
+    }
+  } else if (paymentPreference === "credit") {
     const creditAcc = (accounts || []).find(
       (a) => a && a.type === "Liability" && String(a.name).includes("信用卡"),
-    );
+    ) || matchedAcc;
     if (creditAcc) result.paymentAcc = creditAcc.id;
-    working = working.replace(/信用卡|刷卡/g, " ");
+    if (matchedAcc && matchedAcc.id !== result.paymentAcc) {
+      working = working.split(matchedAcc.name).join(" ").trim();
+    }
+  } else if (matchedAcc) {
+    result.paymentAcc = matchedAcc.id;
+    working = working.split(matchedAcc.name).join(" ").trim();
   }
 
-  // 非餐別時，若摘要直接包含支出子分類名稱，自動帶入分類。
-  if (!mealRule) {
+  // 非餐別/加油時，若摘要直接包含支出子分類名稱，自動帶入分類。
+  if (!mealRule && !transportRule) {
     const expenseAcc = (accounts || [])
       .filter((a) => a && a.type === "Expense" && a.name && a.name.length >= 2 && working.includes(a.name))
       .sort((a, b) => b.name.length - a.name.length)[0];
@@ -682,7 +849,8 @@ const parseVoiceCommand = (text, accounts = []) => {
       .trim();
   }
   if (mealRule && /^(吃|喝|吃了|喝了|買|買了)$/.test(working)) working = "";
-  result.desc = working || (mealRule ? mealRule.subName : "");
+  if (transportRule) working = working.replace(/^(加油|油錢)\s*(刷|付)?$/, "$1");
+  result.desc = working || (mealRule ? mealRule.subName : transportRule ? transportRule.desc : "");
   return result;
 };
 
@@ -964,46 +1132,9 @@ const setupDefaultData = (data, defaultCategories) => {
 };
 
 // ==========================================
-// [資安升級 Phase 3] Web Crypto API 終極加解密引擎
+// Web Crypto API：一般模式不加密；進階模式只支援 v2 keyring／救援碼。
 // ==========================================
 const CryptoUtils = {
-  // 透過 PBKDF2 將 4 位數 PIN 碼衍生為 256-bit 的強金鑰
-  async deriveKey(pin, salt) {
-    const enc = new TextEncoder();
-    const keyMaterial = await crypto.subtle.importKey(
-      "raw",
-      enc.encode(pin),
-      { name: "PBKDF2" },
-      false,
-      ["deriveKey"],
-    );
-    return crypto.subtle.deriveKey(
-      { name: "PBKDF2", salt: salt, iterations: 100000, hash: "SHA-256" },
-      keyMaterial,
-      { name: "AES-GCM", length: 256 },
-      false,
-      ["encrypt", "decrypt"],
-    );
-  },
-
-  // AES-GCM 加密，回傳包含 Salt、IV 與 Ciphertext 的 Base64 字串
-  async encrypt(plaintext, pin) {
-    const salt = crypto.getRandomValues(new Uint8Array(16));
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const key = await this.deriveKey(pin, salt);
-    const enc = new TextEncoder();
-    const ciphertext = await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv: iv },
-      key,
-      enc.encode(plaintext),
-    );
-    return JSON.stringify({
-      s: Array.from(salt),
-      i: Array.from(iv),
-      c: Array.from(new Uint8Array(ciphertext)),
-    });
-  },
-
   async createPinVerifier(pin) {
     const salt = crypto.getRandomValues(new Uint8Array(16));
     const enc = new TextEncoder();
@@ -1191,96 +1322,85 @@ const CryptoUtils = {
     }
   },
 
-  isEncryptedPayload(value) {
+  parseEncryptedPayload(value) {
     try {
       const parsed = typeof value === "string" ? JSON.parse(value) : value;
-      return !!(
-        parsed &&
-        ((parsed.kadu_encrypted && parsed.payload) ||
-          (parsed.s && parsed.i && parsed.c) ||
-          (parsed.v === 2 && parsed.i && parsed.c))
-      );
-    } catch (e) { return false; }
+      return parsed && typeof parsed === "object" ? parsed : null;
+    } catch (e) { return null; }
+  },
+
+  isCurrentEncryptedPayload(value) {
+    const parsed = this.parseEncryptedPayload(value);
+    if (!parsed) return false;
+    if (parsed.v === 2 && Array.isArray(parsed.i) && Array.isArray(parsed.c))
+      return true;
+    return !!(
+      parsed.kadu_encrypted &&
+      parsed.version === 2 &&
+      parsed.keyring &&
+      parsed.keyring.version === 2 &&
+      parsed.keyring.pinWrap &&
+      parsed.keyring.recoveryWrap &&
+      parsed.payload &&
+      parsed.payload.v === 2 &&
+      Array.isArray(parsed.payload.i) &&
+      Array.isArray(parsed.payload.c)
+    );
+  },
+
+  isEncryptedPayload(value) {
+    const parsed = this.parseEncryptedPayload(value);
+    return !!(
+      parsed &&
+      ((parsed.kadu_encrypted && parsed.payload) ||
+        (parsed.s && parsed.i && parsed.c) ||
+        (parsed.v === 2 && parsed.i && parsed.c))
+    );
+  },
+
+  // 舊版 PIN-only／v1 envelope 只辨識為不支援格式，用來阻止空白覆寫；
+  // 本版不再提供舊格式解密或原 PIN 還原路徑。
+  isUnsupportedEncryptedPayload(value) {
+    return this.isEncryptedPayload(value) && !this.isCurrentEncryptedPayload(value);
   },
 
   async encryptEnvelope(plaintext, pin, options) {
     const opts = options || {};
-    if (opts.dataKeyBytes && opts.keyring) {
-      const payload = JSON.parse(
-        await this.encryptWithDataKey(plaintext, opts.dataKeyBytes),
-      );
-      return JSON.stringify({
-        kadu_encrypted: 1,
-        version: 2,
-        keyring: opts.keyring,
-        payload: payload,
-      });
-    }
-    const payload = JSON.parse(await this.encrypt(plaintext, pin));
-    return JSON.stringify({ kadu_encrypted: 1, version: 1, payload: payload });
+    if (!opts.dataKeyBytes || !opts.keyring || opts.keyring.version !== 2)
+      throw new Error("進階加密尚未解鎖，已停止建立加密備份");
+    const payload = JSON.parse(
+      await this.encryptWithDataKey(plaintext, opts.dataKeyBytes),
+    );
+    return JSON.stringify({
+      kadu_encrypted: 1,
+      version: 2,
+      keyring: opts.keyring,
+      payload: payload,
+    });
   },
 
   async decryptEnvelope(value, pin, options) {
     const opts = options || {};
-    const parsed = typeof value === "string" ? JSON.parse(value) : value;
-    if (parsed && parsed.kadu_encrypted && parsed.payload) {
-      if (parsed.version === 2 || parsed.payload.v === 2) {
-        let dataKeyBytes = opts.dataKeyBytes || null;
-        if (!dataKeyBytes && opts.recoveryCode && parsed.keyring) {
-          dataKeyBytes = await this.unwrapWithRecovery(
-            parsed.keyring, opts.recoveryCode,
-          );
-        }
-        if (!dataKeyBytes && pin && parsed.keyring) {
-          dataKeyBytes = await this.unwrapWithPin(parsed.keyring, pin);
-        }
-        if (!dataKeyBytes) return null;
-        return this.decryptWithDataKey(parsed.payload, dataKeyBytes);
-      }
-      if (!pin) return null;
-      return this.decrypt(JSON.stringify(parsed.payload), pin);
+    const parsed = this.parseEncryptedPayload(value);
+    if (!parsed) return typeof value === "string" ? value : null;
+    if (!this.isEncryptedPayload(parsed))
+      return typeof value === "string" ? value : JSON.stringify(value);
+    if (!this.isCurrentEncryptedPayload(parsed)) return null;
+
+    const envelope = parsed.kadu_encrypted ? parsed : null;
+    const payload = envelope ? envelope.payload : parsed;
+    const keyring = envelope ? envelope.keyring : opts.keyring;
+    let dataKeyBytes = opts.dataKeyBytes || null;
+    if (!dataKeyBytes && opts.recoveryCode && keyring) {
+      dataKeyBytes = await this.unwrapWithRecovery(keyring, opts.recoveryCode);
     }
-    if (parsed && parsed.v === 2 && parsed.i && parsed.c) {
-      let dataKeyBytes = opts.dataKeyBytes || null;
-      if (!dataKeyBytes && opts.recoveryCode && opts.keyring) {
-        dataKeyBytes = await this.unwrapWithRecovery(opts.keyring, opts.recoveryCode);
-      }
-      if (!dataKeyBytes && pin && opts.keyring) {
-        dataKeyBytes = await this.unwrapWithPin(opts.keyring, pin);
-      }
-      if (!dataKeyBytes) return null;
-      return this.decryptWithDataKey(parsed, dataKeyBytes);
+    if (!dataKeyBytes && pin && keyring) {
+      dataKeyBytes = await this.unwrapWithPin(keyring, pin);
     }
-    if (parsed && parsed.s && parsed.i && parsed.c) {
-      if (!pin) return null;
-      return this.decrypt(JSON.stringify(parsed), pin);
-    }
-    return typeof value === "string" ? value : JSON.stringify(value);
+    if (!dataKeyBytes) return null;
+    return this.decryptWithDataKey(payload, dataKeyBytes);
   },
 
-  // AES-GCM 解密，若密碼錯誤或遭竄改會直接丟出例外並回傳 null
-  async decrypt(cryptoJsonStr, pin) {
-    try {
-      const parsed = JSON.parse(cryptoJsonStr);
-      // 判斷是否為未加密的舊版明文 JSON
-      if (!parsed.s || !parsed.i || !parsed.c) return cryptoJsonStr;
-
-      const salt = new Uint8Array(parsed.s);
-      const iv = new Uint8Array(parsed.i);
-      const ciphertext = new Uint8Array(parsed.c);
-      const key = await this.deriveKey(pin, salt);
-      const decrypted = await crypto.subtle.decrypt(
-        { name: "AES-GCM", iv: iv },
-        key,
-        ciphertext,
-      );
-      const dec = new TextDecoder();
-      return dec.decode(decrypted);
-    } catch (e) {
-      console.error("解密失敗：PIN 碼錯誤或資料損毀", e);
-      return null;
-    }
-  },
 };
 
 // ==========================================
