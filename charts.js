@@ -81,37 +81,56 @@ const renderExpenseChart = (
   accounts,
   dashboardScope,
   dashboardMonth,
+  billingPeriod,
 ) => {
   const prepared = prepareChartCanvas(instanceRef, canvasId);
   instanceRef = prepared.instanceRef;
   if (!prepared.canvas) return instanceRef;
 
   const expMonth = dashboardMonth || "";
+  const periodStart = billingPeriod && billingPeriod.startDate ? billingPeriod.startDate : "";
+  const periodEnd = billingPeriod && billingPeriod.endDate ? billingPeriod.endDate : "";
   const exp = {};
   let tot = 0;
+  const txById = {};
+  (transactions || []).forEach((tx) => { if (tx && tx.id) txById[tx.id] = tx; });
   (transactions || []).forEach((tx) => {
     let txDate = tx && tx.date ? tx.date : "";
-    if (
-      tx &&
-      !tx.is_refunded &&
-      !tx.is_refund &&
-      txDate.length >= 7 &&
-      expMonth.length >= 7 &&
-      txDate.substring(0, 7) === expMonth.substring(0, 7)
-    ) {
-      if (dashboardScope !== "all" && tx.scope !== dashboardScope) return;
-      (tx.debits || []).forEach((d) => {
-        let a = (accounts || []).find((ac) => ac && ac.id === d.account_id);
+    const inPeriod = periodStart && periodEnd
+      ? txDate >= periodStart && txDate <= periodEnd
+      : txDate.length >= 7 && expMonth.length >= 7 && txDate.substring(0, 7) === expMonth.substring(0, 7);
+    if (!tx || !inPeriod) return;
+    if (dashboardScope !== "all" && tx.scope !== dashboardScope) return;
+    if (tx.is_refund) {
+      const original = tx.ref_tx_id ? txById[tx.ref_tx_id] : null;
+      // 全額退款的原明細已排除，退款沖銷也排除，避免變成負支出；部分退款則扣減。
+      if (original && original.is_refunded) return;
+      (tx.credits || []).forEach((c) => {
+        let a = (accounts || []).find((ac) => ac && ac.id === c.account_id);
         if (a && a.type === "Expense") {
           let cat = a.category || "未分類";
-          let amt = Number(d.amount) || 0;
+          let amt = Number(c.amount) || 0;
           if (!exp[cat]) exp[cat] = 0;
-          exp[cat] += amt;
-          tot += amt;
+          exp[cat] -= amt;
+          tot -= amt;
         }
       });
+      return;
     }
+    if (tx.is_refunded) return;
+    (tx.debits || []).forEach((d) => {
+      let a = (accounts || []).find((ac) => ac && ac.id === d.account_id);
+      if (a && a.type === "Expense") {
+        let cat = a.category || "未分類";
+        let amt = Number(d.amount) || 0;
+        if (!exp[cat]) exp[cat] = 0;
+        exp[cat] += amt;
+        tot += amt;
+      }
+    });
   });
+  Object.keys(exp).forEach((cat) => { if (exp[cat] <= 0) delete exp[cat]; });
+  tot = Object.values(exp).reduce((sum, value) => sum + value, 0);
 
   if (tot <= 0) {
     drawChartEmptyState(prepared.canvas, prepared.ctx, "本月尚無支出");

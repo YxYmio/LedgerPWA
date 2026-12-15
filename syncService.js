@@ -55,11 +55,14 @@ const SyncService = {
         let cloudItem = map.get(item.id);
         if (same(item, cloudItem)) return;
         let ls = stamp(item), cs = stamp(cloudItem);
-        if (ls > cs) map.set(item.id, item);
-        else {
-          conflicts++;
-          // 保留雲端版（cs>=ls 或皆無時間戳），避免舊裝置靜默覆蓋。
-        }
+        let winner = ls > cs ? item : cloudItem;
+        if (ls <= cs) conflicts++;
+        // 瘦身基期欄位取兩邊較大值，避免一台裝置結轉後另一台同步遺失股利／折舊基期。
+        if (item.base_dividend !== undefined || cloudItem.base_dividend !== undefined)
+          winner.base_dividend = Math.max(Number(item.base_dividend) || 0, Number(cloudItem.base_dividend) || 0);
+        if (item.base_accumulated_depreciation !== undefined || cloudItem.base_accumulated_depreciation !== undefined)
+          winner.base_accumulated_depreciation = Math.max(Number(item.base_accumulated_depreciation) || 0, Number(cloudItem.base_accumulated_depreciation) || 0);
+        map.set(item.id, winner);
       });
       return Array.from(map.values());
     };
@@ -68,6 +71,13 @@ const SyncService = {
       if (cloudData[key] || data[key]) data[key] = mergeArrayById(data[key], cloudData[key]);
     });
     data.quick_tags = mergeStrArray(data.quick_tags, cloudData.quick_tags);
+    if (!data.archived_dividends_by_symbol) data.archived_dividends_by_symbol = {};
+    Object.keys(cloudData.archived_dividends_by_symbol || {}).forEach((key) => {
+      data.archived_dividends_by_symbol[key] = Math.max(
+        Number(data.archived_dividends_by_symbol[key]) || 0,
+        Number(cloudData.archived_dividends_by_symbol[key]) || 0,
+      );
+    });
     if (!data.main_categories) data.main_categories = { Expense: [], Income: [] };
     if (cloudData.main_categories) {
       data.main_categories.Expense = mergeStrArray(data.main_categories.Expense, cloudData.main_categories.Expense);
