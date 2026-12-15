@@ -449,47 +449,41 @@ const calculateNetBalances = (records, members) => {
 };
 
 // 2. 貪婪演算法：計算最佳化結算矩陣 (最少轉帳次數)
+// 台幣轉帳以整數元為單位：先逐人四捨五入，再把殘差分配給絕對值最大者，
+// 確保所有整數結餘總和為 0，分享文字、結算圖與連結都使用同一份整數結果。
 const optimizeSettlements = (balances) => {
-  let debtors = [];
-  let creditors = [];
-
-  // 拆分債務人(-)與債權人(+)；以分（cent）為單位保留小數總額，
-  // 避免逐筆 Math.round 後結算總額與分攤總額不一致。
-  for (let member in balances) {
-    let amountCents = Math.round((Number(balances[member]) || 0) * 100);
-    if (amountCents < 0) debtors.push({ member, amount: Math.abs(amountCents) });
-    else if (amountCents > 0) creditors.push({ member, amount: amountCents });
+  const entries = Object.keys(balances || {}).map((member) => ({
+    member: member,
+    original: Number(balances[member]) || 0,
+    amount: Math.round(Number(balances[member]) || 0),
+  }));
+  if (!entries.length) return [];
+  let residual = -entries.reduce((sum, item) => sum + item.amount, 0);
+  if (residual !== 0) {
+    const target = entries.slice().sort((a, b) =>
+      Math.abs(b.original) - Math.abs(a.original) || Math.abs(b.amount) - Math.abs(a.amount)
+    )[0];
+    target.amount += residual;
   }
-
-  // 金額由大到小排序，優先抵銷大額債務，確保最佳化
-  debtors.sort((a, b) => b.amount - a.amount);
-  creditors.sort((a, b) => b.amount - a.amount);
-
+  let debtors = entries.filter((item) => item.amount < 0)
+    .map((item) => ({ member: item.member, amount: Math.abs(item.amount) }))
+    .sort((a, b) => b.amount - a.amount);
+  let creditors = entries.filter((item) => item.amount > 0)
+    .map((item) => ({ member: item.member, amount: item.amount }))
+    .sort((a, b) => b.amount - a.amount);
   let settlements = [];
-  let i = 0; // debtors index
-  let j = 0; // creditors index
-
+  let i = 0;
+  let j = 0;
   while (i < debtors.length && j < creditors.length) {
-    let debtor = debtors[i];
-    let creditor = creditors[j];
-
-    let settleCents = Math.min(debtor.amount, creditor.amount);
-
-    if (settleCents > 0) {
-      settlements.push({
-        from: debtor.member,
-        to: creditor.member,
-        amount: settleCents / 100,
-      });
+    let settleAmount = Math.min(debtors[i].amount, creditors[j].amount);
+    if (settleAmount > 0) {
+      settlements.push({ from: debtors[i].member, to: creditors[j].member, amount: settleAmount });
     }
-
-    debtor.amount -= settleCents;
-    creditor.amount -= settleCents;
-
-    if (debtor.amount <= 0) i++;
-    if (creditor.amount <= 0) j++;
+    debtors[i].amount -= settleAmount;
+    creditors[j].amount -= settleAmount;
+    if (debtors[i].amount <= 0) i++;
+    if (creditors[j].amount <= 0) j++;
   }
-
   return settlements;
 };
 
