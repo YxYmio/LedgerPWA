@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.37"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.38"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -2067,13 +2067,13 @@ const app = createApp({
         // 我欠別人錢：直接從結算實體帳戶掏錢轉帳還款 (貸方)
         txObj.credits.push({
           account_id: groupSettleLedgerForm.settleAcc,
-          amount: Math.abs(myBalance),
+          amount: amountForAccount(groupSettleLedgerForm.settleAcc, Math.abs(myBalance)),
         });
       }
 
       // 3. 從當初代墊的各帳戶真實扣款 (貸方)
       for (let adv in advanceCreditsMap) {
-        txObj.credits.push({ account_id: adv, amount: advanceCreditsMap[adv] });
+        txObj.credits.push({ account_id: adv, amount: amountForAccount(adv, advanceCreditsMap[adv]) });
       }
 
       // 陣列整合壓平防呆
@@ -2318,6 +2318,7 @@ const app = createApp({
       if (acc) {
         acc.name = editingAccount.name;
         acc.icon = editingAccount.icon;
+        acc.updated_at = Date.now();
         if (acc.type === "Liability") {
           acc.billing_day = Number(editingAccount.billingDay) || 1;
           acc.payment_due_day = editingAccount.paymentDueDay
@@ -2687,6 +2688,17 @@ const app = createApp({
       if (!acc || !acc.currency || acc.currency === "TWD") return baseBalance;
       return baseBalance * (data.currencyRates[acc.currency] || 1);
     };
+    // 分錄金額語意：資產／負債科目存該帳戶原幣，損益與權益存 TWD。
+    // 輸入端先算 TWD baseAmt，再換成付款／入帳帳戶原幣，避免顯示時重複換算。
+    const amountForAccount = (accountId, baseAmount) => {
+      let acc = (data.accounts || []).find((a) => a && a.id === accountId);
+      let amt = Number(baseAmount) || 0;
+      if (!acc || !acc.currency || acc.currency === "TWD") return amt;
+      let rate = Number(data.currencyRates[acc.currency]) || 1;
+      return Math.round((amt / rate) * 100) / 100;
+    };
+    const baseAmountForAccount = (accountId, accountAmount) =>
+      getBaseBalance(accountId, Number(accountAmount) || 0);
 
     const accountsWithBalance = (accList) => {
       return accList.map((a) => ({
@@ -2728,7 +2740,7 @@ const app = createApp({
       let sum = 0;
       let cM = new Date().toISOString().substring(0, 7);
       liabilityAccountsWithBalance.value.forEach((acc) => {
-        if (acc.baseBalance < 0) sum += Math.abs(acc.baseBalance);
+        if (acc.baseBalance > 0) sum += acc.baseBalance;
       });
       activeInstallments.value.forEach((inst) => {
         if (inst && inst.next_month <= cM)
@@ -3157,11 +3169,12 @@ const app = createApp({
       if (!isFinite(value)) return "";
       return String(Math.round(value * 10000) / 10000);
     };
+    const markObjectUpdated = (key) => { data[key + "_updated_at"] = Date.now(); autoBackup(); };
     const updateCurrencyRate = (cur, event) => {
       const value = Number(event && event.target ? event.target.value : 0);
       if (!cur || !isFinite(value) || value <= 0) return;
       data.currencyRates[cur] = Math.round(value * 10000) / 10000;
-      autoBackup();
+      markObjectUpdated("currencyRates");
     };
     const getTxDesc = (tx) =>
       tx && (tx.desc || tx.description) ? tx.desc || tx.description : "無摘要";
@@ -3365,7 +3378,7 @@ const app = createApp({
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.37");
+      reportWorker = new Worker("./worker.js?v=1.1.38");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -3419,6 +3432,7 @@ const app = createApp({
             ...basePayload,
             startDate: reportStartDate.value,
             endDate: reportEndDate.value,
+            currencyRates: JSON.parse(JSON.stringify(data.currencyRates || {})),
           },
         });
       }
@@ -3539,7 +3553,7 @@ const app = createApp({
           return;
         } else {
           txObj.debits.push({ account_id: debitAcc, amount: baseAmt });
-          txObj.credits.push({ account_id: newTx.paymentAcc, amount: baseAmt });
+          txObj.credits.push({ account_id: newTx.paymentAcc, amount: amountForAccount(newTx.paymentAcc, baseAmt) });
         }
         if (!newTx.isReimbursement && newTx.isFA && newTx.faMonths > 0) {
           let monthlyDep = Math.round(baseAmt / newTx.faMonths);
@@ -3570,15 +3584,15 @@ const app = createApp({
           if (!data.smart_tags) data.smart_tags = {};
           data.smart_tags[newTx.desc] = newTx.paymentAcc;
         }
-        txObj.debits.push({ account_id: newTx.paymentAcc, amount: baseAmt });
+        txObj.debits.push({ account_id: newTx.paymentAcc, amount: amountForAccount(newTx.paymentAcc, baseAmt) });
         txObj.credits.push({ account_id: newTx.subAccount, amount: baseAmt });
       } else if (entryMode.value === "transfer") {
         if (!newTx.fromAcc || !newTx.toAcc || !baseAmt)
           return (txError.value = "欄位不完整");
         if (newTx.fromAcc === newTx.toAcc)
           return (txError.value = "轉出入不可相同");
-        txObj.debits.push({ account_id: newTx.toAcc, amount: baseAmt });
-        txObj.credits.push({ account_id: newTx.fromAcc, amount: baseAmt });
+        txObj.debits.push({ account_id: newTx.toAcc, amount: amountForAccount(newTx.toAcc, baseAmt) });
+        txObj.credits.push({ account_id: newTx.fromAcc, amount: amountForAccount(newTx.fromAcc, baseAmt) });
         if (txObj.desc === "無摘要") txObj.desc = "轉帳";
       } else if (entryMode.value === "invest") {
         // [修復] 將投資區塊的子判斷式改為正常的 if/else，移除錯亂的結尾大括號
@@ -3609,14 +3623,14 @@ const app = createApp({
           );
 
           if (feeAmt > 0 && feeAcc) {
-            txObj.debits.push({ account_id: newTx.paymentAcc, amount: netAmt });
+            txObj.debits.push({ account_id: newTx.paymentAcc, amount: amountForAccount(newTx.paymentAcc, netAmt) });
             txObj.debits.push({ account_id: feeAcc.id, amount: feeAmt });
             txObj.credits.push({ account_id: "4202", amount: grossAmt });
             txObj.desc = finalName
               ? `領取配息: ${finalName} (總額$${grossAmt},扣匯費$${feeAmt})`
               : `領取配息 (總額$${grossAmt},扣匯費$${feeAmt})`;
           } else {
-            txObj.debits.push({ account_id: newTx.paymentAcc, amount: netAmt });
+            txObj.debits.push({ account_id: newTx.paymentAcc, amount: amountForAccount(newTx.paymentAcc, netAmt) });
             txObj.credits.push({ account_id: "4202", amount: netAmt });
             txObj.desc = finalName ? `領取配息: ${finalName}` : "領取股利/配息";
             if (feeAmt > 0) txObj.desc += ` (已扣除匯費$${feeAmt})`;
@@ -3672,7 +3686,7 @@ const app = createApp({
             txObj.debits.push({ account_id: "1103", amount: totalAmt });
             txObj.credits.push({
               account_id: newTx.paymentAcc,
-              amount: totalAmt,
+              amount: amountForAccount(newTx.paymentAcc, totalAmt),
             });
             txObj.desc = `買進 ${newTx.stockName || newTx.symbol} ${newTx.shares}股`;
             txObj.invest_action = "buy";
@@ -3707,7 +3721,7 @@ const app = createApp({
             txObj.invest_cost_value = costProp;
             txObj.debits.push({
               account_id: newTx.paymentAcc,
-              amount: totalAmt,
+              amount: amountForAccount(newTx.paymentAcc, totalAmt),
             });
             txObj.credits.push({ account_id: "1103", amount: costProp });
             if (gain > 0) {
@@ -3743,9 +3757,10 @@ const app = createApp({
           txObj.debits.push({ account_id: "1104", amount: preview.excess });
           txObj.desc += ` (超額還款轉應收款項 $${preview.excess})`;
         }
-        txObj.credits.push({ account_id: newTx.paymentAcc, amount: baseAmt });
+        txObj.credits.push({ account_id: newTx.paymentAcc, amount: amountForAccount(newTx.paymentAcc, baseAmt) });
       }
 
+      txObj.updated_at = Date.now();
       data.transactions.unshift(txObj);
       newTx.amount = null;
       newTx.desc = "";
@@ -3894,6 +3909,22 @@ const app = createApp({
       }
     };
 
+    const rolloverPreview = computed(() => {
+      let cutoff = rolloverDate.value || "";
+      let oldTxs = cutoff ? (data.transactions || []).filter((tx) => tx && tx.date <= cutoff) : [];
+      let scopes = {};
+      oldTxs.forEach((tx) => { let sc = tx.scope || "personal"; scopes[sc] = (scopes[sc] || 0) + 1; });
+      return {
+        cutoff: cutoff,
+        removeCount: oldTxs.length,
+        remainCount: (data.transactions || []).length - oldTxs.length,
+        personalCount: scopes.personal || 0,
+        familyCount: scopes.family || 0,
+        isFuture: !!cutoff && cutoff > getLocalISODate(),
+        removesAll: oldTxs.length > 0 && oldTxs.length === (data.transactions || []).length,
+      };
+    });
+
     const openRolloverModal = () => {
       let d = new Date();
       d.setMonth(d.getMonth() - 3);
@@ -3914,114 +3945,96 @@ const app = createApp({
     const executeRollover = () => {
       if (!hasDownloadedBackup.value) return alert("請先下載備份檔！");
       if (!rolloverDate.value) return alert("請選擇切帳基準日！");
-
       const cutoffDate = rolloverDate.value;
-      const oldTxs = data.transactions.filter(
-        (tx) => tx && tx.date <= cutoffDate,
-      );
-      const newTxs = data.transactions.filter(
-        (tx) => tx && tx.date > cutoffDate,
-      );
+      if (cutoffDate > getLocalISODate())
+        return alert("切帳基準日不可為未來日期，已取消瘦身。");
+      const oldTxs = data.transactions.filter((tx) => tx && tx.date <= cutoffDate);
+      const newTxs = data.transactions.filter((tx) => tx && tx.date > cutoffDate);
+      if (oldTxs.length === 0) return alert("該日期前沒有任何明細可結轉！");
+      let preview = rolloverPreview.value;
+      let warning = "將刪除 " + cutoffDate + "（含）以前 " + oldTxs.length + " 筆明細（個人 " + preview.personalCount + " 筆、家庭 " + preview.familyCount + " 筆），保留 " + newTxs.length + " 筆，並依個人／家庭分別建立期初結轉。帳戶餘額與淨值應保持不變。";
+      if (preview.removesAll)
+        warning += "\n\n⚠️ 這會刪除全部歷史明細，只留下期初結轉。";
+      if (!confirm(warning + "\n\n確定執行？")) return;
 
-      if (oldTxs.length === 0) {
-        alert("該日期前沒有任何明細可結轉！");
-        return;
-      }
-
-      // [新增] 結轉前攔截歷史配息，固化至對應股票物件的 base_dividend
+      // 結轉前攔截歷史配息，固化至對應股票物件的 base_dividend。
+      // 只認明確 invest_symbol，避免無標的股利誤歸其他股票。
       oldTxs.forEach((tx) => {
-        if (!tx || tx.is_refunded || tx.is_refund) return;
-
-        let hasDividend = false;
+        if (!tx || tx.is_refunded || tx.is_refund || !tx.invest_symbol) return;
         let divAmount = 0;
         (tx.credits || []).forEach((c) => {
-          if (c && c.account_id === "4202") {
-            hasDividend = true;
-            divAmount += Number(c.amount) || 0;
-          }
+          if (c && c.account_id === "4202") divAmount += Number(c.amount) || 0;
         });
-
-        if (hasDividend && divAmount > 0) {
-          let targetInv = null;
-          if (tx.invest_symbol) {
-            targetInv = (data.investments || []).find(
-              (i) => i && i.symbol === tx.invest_symbol,
-            );
-          } else {
-            targetInv = (data.investments || []).find((i) => {
-              let sName = (i.name || "").replace(/^\[.*?\]\s*/, "");
-              return (
-                i &&
-                i.symbol &&
-                ((tx.desc && tx.desc.includes(i.symbol)) ||
-                  (tx.desc && sName && tx.desc.includes(sName)))
-              );
-            });
-          }
-
-          if (targetInv) {
-            targetInv.base_dividend =
-              (Number(targetInv.base_dividend) || 0) + divAmount;
-          }
+        if (divAmount > 0) {
+          let targetInv = (data.investments || []).find((i) => i && i.symbol === tx.invest_symbol);
+          if (targetInv)
+            targetInv.base_dividend = (Number(targetInv.base_dividend) || 0) + divAmount;
         }
       });
 
-      let rolloverDebits = [];
-      let rolloverCredits = [];
-      let rawBalances = {};
-
+      // 依 scope 分別彙總資產／負債原幣餘額；權益以 TWD 換算後平衡。
+      let scopes = {};
       oldTxs.forEach((tx) => {
+        let scope = tx.scope || "personal";
+        if (!scopes[scope]) scopes[scope] = {};
         (tx.debits || []).forEach((d) => {
-          rawBalances[d.account_id] =
-            (rawBalances[d.account_id] || 0) + Number(d.amount);
+          if (d && d.account_id) scopes[scope][d.account_id] = (scopes[scope][d.account_id] || 0) + (Number(d.amount) || 0);
         });
         (tx.credits || []).forEach((c) => {
-          rawBalances[c.account_id] =
-            (rawBalances[c.account_id] || 0) - Number(c.amount);
+          if (c && c.account_id) scopes[scope][c.account_id] = (scopes[scope][c.account_id] || 0) - (Number(c.amount) || 0);
         });
       });
-
-      let targetEquity = 0;
-
-      (data.accounts || []).forEach((acc) => {
-        if (acc && (acc.type === "Asset" || acc.type === "Liability")) {
-          let bal = rawBalances[acc.id] || 0;
-          if (bal > 0) rolloverDebits.push({ account_id: acc.id, amount: bal });
-          if (bal < 0)
-            rolloverCredits.push({ account_id: acc.id, amount: Math.abs(bal) });
-          targetEquity -= bal;
-        }
-      });
-
-      if (targetEquity > 0)
-        rolloverCredits.push({ account_id: "3101", amount: targetEquity });
-      if (targetEquity < 0)
-        rolloverDebits.push({
-          account_id: "3101",
-          amount: Math.abs(targetEquity),
-        });
 
       let [y, m, d_str] = cutoffDate.split("-");
       let nd = new Date(Number(y), Number(m) - 1, Number(d_str));
       nd.setDate(nd.getDate() + 1);
-      let nextDayStr =
-        typeof getLocalISODate === "function"
-          ? getLocalISODate(nd)
-          : `${nd.getFullYear()}-${String(nd.getMonth() + 1).padStart(2, "0")}-${String(nd.getDate()).padStart(2, "0")}`;
+      let nextDayStr = typeof getLocalISODate === "function"
+        ? getLocalISODate(nd)
+        : `${nd.getFullYear()}-${String(nd.getMonth() + 1).padStart(2, "0")}-${String(nd.getDate()).padStart(2, "0")}`;
 
-      let rolloverTx = {
-        id: "tx_rollover_" + Date.now(),
-        date: nextDayStr,
-        scope: "personal",
-        desc: `[系統結轉] ${cutoffDate} 前歷史資料合併`,
-        tags: ["系統結轉"],
-        debits: rolloverDebits,
-        credits: rolloverCredits,
-        auto_generated: true,
-      };
+      let rolloverTxs = [];
+      Object.keys(scopes).sort().forEach((scope, scopeIdx) => {
+        let debits = [];
+        let credits = [];
+        let equityBase = 0;
+        (data.accounts || []).forEach((acc) => {
+          if (!acc || (acc.type !== "Asset" && acc.type !== "Liability")) return;
+          let bal = scopes[scope][acc.id] || 0;
+          if (Math.abs(bal) < 0.005) return;
+          if (bal > 0) debits.push({ account_id: acc.id, amount: bal });
+          else credits.push({ account_id: acc.id, amount: Math.abs(bal) });
+          equityBase += baseAmountForAccount(acc.id, bal);
+        });
+        equityBase = Math.round(equityBase * 100) / 100;
+        if (equityBase > 0) credits.push({ account_id: "3101", amount: equityBase });
+        if (equityBase < 0) debits.push({ account_id: "3101", amount: Math.abs(equityBase) });
+        if (debits.length === 0 && credits.length === 0) return;
+        rolloverTxs.push({
+          id: "tx_rollover_" + Date.now() + "_" + scopeIdx + "_" + scope,
+          date: nextDayStr,
+          scope: scope,
+          desc: `[系統結轉] ${cutoffDate} 前歷史資料合併（${scope === "family" ? "家庭" : "個人"}）`,
+          tags: ["系統結轉"],
+          debits: debits,
+          credits: credits,
+          auto_generated: true,
+          is_rollover_opening: true,
+          rollover_cutoff: cutoffDate,
+          updated_at: Date.now(),
+        });
+      });
 
-      data.transactions = newTxs;
-      data.transactions.unshift(rolloverTx);
+      // 墓碑：所有被刪除明細都記錄，合併／匯入／雲端同步不得復活。
+      if (!data.deleted_ids) data.deleted_ids = [];
+      let deletedSet = new Set(data.deleted_ids);
+      oldTxs.forEach((tx) => {
+        if (tx && tx.id) deletedSet.add(tx.id);
+        if (tx && tx.receipt_image_id && typeof StorageDB !== "undefined" && StorageDB.removeImg)
+          StorageDB.removeImg(tx.receipt_image_id).catch(() => {});
+      });
+      data.deleted_ids = Array.from(deletedSet);
+
+      data.transactions = rolloverTxs.concat(newTxs);
       data.transactions.sort((a, b) => {
         let d1 = a && a.date ? a.date : "";
         let d2 = b && b.date ? b.date : "";
@@ -4030,13 +4043,10 @@ const app = createApp({
         let id2 = b && b.id ? b.id : "";
         return id2.localeCompare(id1);
       });
-
       showRolloverModal.value = false;
       autoBackup(true, true);
       updateCharts();
-      alert(
-        `✅ 結轉成功！已安全釋放空間，並清除 ${cutoffDate} (含) 之前的歷史明細。`,
-      );
+      alert(`✅ 結轉成功！已清除 ${cutoffDate} (含) 之前的 ${oldTxs.length} 筆歷史明細，並建立 ${rolloverTxs.length} 筆分 scope 期初結轉。`);
     };
     const submitNewAssetAccount = () => {
       if (!newAssetAcc.name) return;
@@ -4073,7 +4083,7 @@ const app = createApp({
             scope: "personal",
             desc: `期初餘額: ${newAssetAcc.name}`,
             debits: [{ account_id: newId, amount: newAssetAcc.initBalance }],
-            credits: [{ account_id: "3101", amount: newAssetAcc.initBalance }],
+            credits: [{ account_id: "3101", amount: baseAmountForAccount(newId, newAssetAcc.initBalance) }],
           });
         } else {
           data.transactions.unshift({
@@ -4081,7 +4091,7 @@ const app = createApp({
             date: getLocalISODate(),
             scope: "personal",
             desc: `期初欠款: ${newAssetAcc.name}`,
-            debits: [{ account_id: "3101", amount: newAssetAcc.initBalance }],
+            debits: [{ account_id: "3101", amount: baseAmountForAccount(newId, newAssetAcc.initBalance) }],
             credits: [{ account_id: newId, amount: newAssetAcc.initBalance }],
           });
         }
@@ -4153,6 +4163,7 @@ const app = createApp({
         tx.credits[0].amount = editingTx.amount;
         tx.credits[0].account_id = editingTx.creditAcc;
       }
+      tx.updated_at = Date.now();
       editTxModal.value = false;
       autoBackup(true, true);
       updateCharts();
@@ -4203,7 +4214,7 @@ const app = createApp({
         date: getLocalISODate(),
         scope: activeRefundTx.value.scope,
         desc: `[退款沖銷] ${activeRefundTx.value.desc || activeRefundTx.value.description || ""}`,
-        debits: [{ account_id: refundData.account, amount: refundData.amount }],
+        debits: [{ account_id: refundData.account, amount: amountForAccount(refundData.account, refundData.amount) }],
         credits: [{ account_id: expAcc, amount: refundData.amount }],
         is_refund: true,
         ref_tx_id: activeRefundTx.value.id,
@@ -4258,7 +4269,7 @@ const app = createApp({
         date: getLocalISODate(),
         scope: tx.scope,
         desc: `[代墊報銷] ${tx.desc || tx.description || ""}`,
-        debits: [{ account_id: toAccountId, amount: amount }],
+        debits: [{ account_id: toAccountId, amount: amountForAccount(toAccountId, amount) }],
         credits: [{ account_id: "1104", amount: amount }],
         ref_tx_id: tx.id,
       });
@@ -4279,8 +4290,7 @@ const app = createApp({
       if (!data.deleted_ids) data.deleted_ids = [];
       if (!data.deleted_ids.includes(id)) {
         data.deleted_ids.push(id);
-        // 限制最多保留近 2000 筆刪除紀錄，避免陣列無限膨脹
-        if (data.deleted_ids.length > 2000) data.deleted_ids.shift();
+        // 不截斷墓碑：截斷會讓瘦身／刪除明細在同步合併時復活重複計算。
       }
     };
 
@@ -4293,6 +4303,10 @@ const app = createApp({
       let idx = data.transactions.findIndex((t) => t && t.id === id);
       if (idx === -1) return false;
       let tx = data.transactions[idx];
+      if (tx && (tx.is_rollover_opening || String(tx.id || "").startsWith("tx_rollover_"))) {
+        if (!confirm("⚠️ 這是瘦身精靈的期初結轉分錄，刪除後帳戶餘額與淨值將失衡，且舊明細不會自動回來。仍要永久刪除？"))
+          return false;
+      }
 
       // [Phase 3] 將此明細 ID 寫入墓碑防雲端覆蓋復活
       if (typeof trackDeletion === "function") trackDeletion(id);
@@ -5891,7 +5905,7 @@ const app = createApp({
             auto_generated: true,
             inst_id: inst.id,
             debits: [{ account_id: inst.debit_acc, amount: amt }],
-            credits: [{ account_id: inst.credit_acc, amount: amt }],
+            credits: [{ account_id: inst.credit_acc, amount: amountForAccount(inst.credit_acc, amt) }],
           });
           inst.paid_periods++;
           let p = inst.next_month.split("-");
@@ -5927,12 +5941,12 @@ const app = createApp({
               account_id: sub ? sub.id : "5102",
               amount: rec.amount,
             });
-            txObj.credits.push({ account_id: rec.account, amount: rec.amount });
+            txObj.credits.push({ account_id: rec.account, amount: amountForAccount(rec.account, rec.amount) });
           } else {
             let sub = data.accounts.find(
               (a) => a && a.type === "Income" && a.name === rec.desc,
             );
-            txObj.debits.push({ account_id: rec.account, amount: rec.amount });
+            txObj.debits.push({ account_id: rec.account, amount: amountForAccount(rec.account, rec.amount) });
             txObj.credits.push({
               account_id: sub ? sub.id : "4201",
               amount: rec.amount,
@@ -5978,7 +5992,7 @@ const app = createApp({
               { account_id: "5103", amount: interest },
             ],
             credits: [
-              { account_id: loan.deduct_account_id, amount: totalDeduct },
+              { account_id: loan.deduct_account_id, amount: amountForAccount(loan.deduct_account_id, totalDeduct) },
             ],
             auto_generated: true,
             loan_id: loan.id,
@@ -7060,13 +7074,17 @@ const app = createApp({
             // ==========================================
             // 【核心升級】基礎資料 (帳戶、類別、標籤) 永遠保留並合併
             // ==========================================
+            const importDeletedIds = new Set([
+              ...(data.deleted_ids || []),
+              ...(p.deleted_ids || []),
+            ]);
             const mergeArray = (localArr, importedArr) => {
               let localMap = new Map();
               (localArr || []).forEach((item) => {
                 if (item && item.id) localMap.set(item.id, item);
               });
               (importedArr || []).forEach((item) => {
-                if (item && item.id && !localMap.has(item.id)) {
+                if (item && item.id && !localMap.has(item.id) && !importDeletedIds.has(item.id)) {
                   localArr.push(item);
                 }
               });
@@ -7132,6 +7150,9 @@ const app = createApp({
             let duplicateCount = 0;
 
             if (doMerge) {
+              data.deleted_ids = Array.from(importDeletedIds);
+              // 本機既有明細若已被墓碑標記（例如瘦身刪除）也一併移除防重複。
+              data.transactions = (data.transactions || []).filter((tx) => tx && !importDeletedIds.has(tx.id));
               mergeBaseData();
               // --- 智慧合併明細 ---
               mergeArray(data.split_records, p.split_records); // 分帳紀錄也採合併
@@ -7139,6 +7160,7 @@ const app = createApp({
               const localTxs = data.transactions || [];
               (p.transactions || []).forEach((tx) => {
                 if (!tx) return;
+                if (tx.id && importDeletedIds.has(tx.id)) { duplicateCount++; return; }
 
                 let isDuplicateById = localTxs.some(
                   (localTx) => localTx && localTx.id === tx.id,
@@ -7195,6 +7217,9 @@ const app = createApp({
 
               if (doOverwrite) {
                 mergeBaseData();
+                // 明確覆蓋還原：被還原明細自墓碑移除，其餘墓碑保留。
+                let restoredIds = new Set((p.transactions || []).map((tx) => tx && tx.id).filter(Boolean));
+                data.deleted_ids = Array.from(importDeletedIds).filter((id) => !restoredIds.has(id));
                 data.transactions = p.transactions || [];
                 data.split_records = p.split_records || []; // 分帳明細一併覆蓋
                 successCount = data.transactions.length;
@@ -7987,6 +8012,7 @@ const app = createApp({
       qaList,
       showDailyReminder,
       rolloverDate,
+      rolloverPreview,
       hasDownloadedBackup,
       previewImageUrl,
       openImagePreview,
@@ -8251,6 +8277,7 @@ const app = createApp({
       deleteAccount,
       runAutoTasks,
       autoBackup,
+      markObjectUpdated,
       initGoogleAuth,
       handleGoogleAuth,
       resetGoogleClientId,

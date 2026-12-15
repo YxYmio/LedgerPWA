@@ -30,7 +30,7 @@
     <link rel="apple-touch-icon" href="./logo.png" />
 
     <!-- PWA Manifest 實體綁定 -->
-    <link rel="manifest" href="./manifest.json?v=1.1.37" />
+    <link rel="manifest" href="./manifest.json?v=1.1.38" />
 
     <script>
       (function () {
@@ -45,7 +45,7 @@
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.37" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.38" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -70,7 +70,7 @@
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.37"></script>
+    <script src="./syncService.js?v=1.1.38"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -3494,7 +3494,7 @@ localStorage.clear();
                     type="number"
                     inputmode="decimal"
                     v-model.number="data.budgets[cat]"
-                    @change="autoBackup"
+                    @change="markObjectUpdated('budgets')"
                     placeholder="預算金額"
                     class="flex-1 border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white font-mono text-right text-blue-600 font-bold"
                   />
@@ -8420,6 +8420,12 @@ localStorage.clear();
                 />
               </div>
 
+              <div class="bg-slate-50 dark:bg-slate-700/50 p-3 rounded-lg border border-slate-200 dark:border-slate-600 text-xs leading-relaxed">
+                <div>預覽：刪除 <b>{{ rolloverPreview.removeCount }}</b> 筆（個人 {{ rolloverPreview.personalCount }}／家庭 {{ rolloverPreview.familyCount }}），保留 <b>{{ rolloverPreview.remainCount }}</b> 筆，依 scope 分別建立期初結轉。</div>
+                <div v-if="rolloverPreview.isFuture" class="text-red-500 font-bold mt-1">基準日不可為未來日期。</div>
+                <div v-if="rolloverPreview.removesAll" class="text-red-500 font-bold mt-1">警告：這會刪除全部歷史明細，只留下期初結轉。</div>
+              </div>
+
               <div
                 class="bg-amber-50 dark:bg-amber-900/20 p-3 rounded-lg border border-amber-200 dark:border-amber-800"
               >
@@ -8456,8 +8462,8 @@ localStorage.clear();
                 </div>
                 <button
                   @click="executeRollover"
-                  :disabled="!hasDownloadedBackup"
-                  :class="hasDownloadedBackup ? 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg' : 'bg-slate-300 text-slate-500 cursor-not-allowed dark:bg-slate-700 dark:text-slate-500'"
+                  :disabled="!hasDownloadedBackup || rolloverPreview.isFuture || rolloverPreview.removeCount === 0"
+                  :class="hasDownloadedBackup && !rolloverPreview.isFuture && rolloverPreview.removeCount > 0 ? 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg' : 'bg-slate-300 text-slate-500 cursor-not-allowed dark:bg-slate-700 dark:text-slate-500'"
                   class="w-full p-3 rounded-xl font-bold transition flex items-center justify-center gap-2"
                 >
                   <svg
@@ -9459,10 +9465,10 @@ localStorage.clear();
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.37"></script>
-    <script src="./helpers.js?v=1.1.37"></script>
-    <script src="./reports.js?v=1.1.37"></script>
-    <script src="./charts.js?v=1.1.37"></script>
-    <script src="./app.js?v=1.1.37"></script>
+    <script src="./constants.js?v=1.1.38"></script>
+    <script src="./helpers.js?v=1.1.38"></script>
+    <script src="./reports.js?v=1.1.38"></script>
+    <script src="./charts.js?v=1.1.38"></script>
+    <script src="./app.js?v=1.1.38"></script>
   </body>
 </html>

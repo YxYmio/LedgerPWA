@@ -17,7 +17,10 @@ const calculateBalanceSheet = (accounts, transactions, investments, dateRates, e
     
     (accounts || []).forEach(a => {
         if(!a) return;
-        let bal = calculateBalanceAsOf(accounts, transactions, a.id, ed);
+        let rawBal = calculateBalanceAsOf(accounts, transactions, a.id, ed);
+        let bal = (a.type === 'Asset' || a.type === 'Liability')
+            ? rawBal * ((dateRates && dateRates[a.currency || 'TWD']) || 1)
+            : rawBal;
         if (a.type === 'Asset') {
             if (['1103','1201','1201-DEP'].includes(a.id)) {
             } else {
@@ -84,7 +87,7 @@ const calculateIncomeStatement = (accounts, transactions, startDate, endDate) =>
     return { rev, exp, totalRev, totalExp, net: totalRev - totalExp };
 };
 
-const calculateCashFlow = (accounts, transactions, startDate, endDate) => {
+const calculateCashFlow = (accounts, transactions, startDate, endDate, dateRates) => {
     let sd = startDate || '0000-00-00';
     let ed = endDate || '9999-12-31';
     let op = 0, inv = 0, fin = 0;
@@ -100,8 +103,9 @@ const calculateCashFlow = (accounts, transactions, startDate, endDate) => {
     
     (accounts||[]).forEach(a => {
         if(a && isCashAcc(a.id)) {
-            startCash += calculateBalanceAsOf(accounts, transactions, a.id, prevD);
-            endCash += calculateBalanceAsOf(accounts, transactions, a.id, ed);
+            let rate = (dateRates && dateRates[a.currency || 'TWD']) || 1;
+            startCash += calculateBalanceAsOf(accounts, transactions, a.id, prevD) * rate;
+            endCash += calculateBalanceAsOf(accounts, transactions, a.id, ed) * rate;
         }
     });
 
@@ -112,11 +116,11 @@ const calculateCashFlow = (accounts, transactions, startDate, endDate) => {
         let nonCashTypes = new Set();
         
         (tx.debits||[]).forEach(d => {
-            if (isCashAcc(d.account_id)) cashChange += Number(d.amount);
+            if (isCashAcc(d.account_id)) { let ca = accounts.find(ac=>ac && ac.id===d.account_id); cashChange += Number(d.amount) * ((dateRates && dateRates[(ca && ca.currency) || 'TWD']) || 1); }
             else { let a = accounts.find(ac=>ac && ac.id===d.account_id); if (a) nonCashTypes.add(a.type + '|' + a.id); }
         });
         (tx.credits||[]).forEach(c => {
-            if (isCashAcc(c.account_id)) cashChange -= Number(c.amount);
+            if (isCashAcc(c.account_id)) { let ca = accounts.find(ac=>ac && ac.id===c.account_id); cashChange -= Number(c.amount) * ((dateRates && dateRates[(ca && ca.currency) || 'TWD']) || 1); }
             else { let a = accounts.find(ac=>ac && ac.id===c.account_id); if (a) nonCashTypes.add(a.type + '|' + a.id); }
         });
 
