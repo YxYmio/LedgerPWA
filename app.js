@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.47"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.48"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -204,6 +204,7 @@ return { pct: pct, label: "未設期限", overdue: false};
     };
 
     const saveEditFA = () => {
+      editFAForm.name = String(editFAForm.name || "").trim();
       if (
         !editFAForm.name ||
         !isValidDateString(editFAForm.date) ||
@@ -302,7 +303,11 @@ data.fixed_assets = data.fixed_assets.filter(
     };
 
     const saveEditBookName = () => {
-      if (!editBookForm.name) return alert("請輸入帳本名稱");
+      const bookName = String(editBookForm.name || "").trim();
+      if (!bookName) return alert("請輸入帳本名稱");
+      if ((settings.booksIndex || []).some((b) => b && b.id !== editBookForm.id && String(b.name || "").trim().toLowerCase() === bookName.toLowerCase()))
+        return alert("已有相同名稱的帳本，請改用不同名稱");
+      editBookForm.name = bookName;
       let b = settings.booksIndex.find((x) => x && x.id === editBookForm.id);
       if (b) {
         b.name = editBookForm.name;
@@ -330,11 +335,40 @@ data.fixed_assets = data.fixed_assets.filter(
     const showUpdateGoalModal = ref(false);
     const showManualStockModal = ref(false);
     const manualStockDrafts = ref([]);
+    const manualStockQuoteDate = ref(getLocalISODate());
+    const manualStockImportText = ref("");
     const openManualStockModal = () => {
+      manualStockQuoteDate.value = getLocalISODate();
+      manualStockImportText.value = "";
       manualStockDrafts.value = (data.investments || [])
         .filter((inv) => inv && Number(inv.shares) > 0)
-        .map((inv) => ({ id: inv.id, symbol: inv.symbol, name: inv.name || inv.symbol, price: Number(inv.last_price) || null }));
+        .map((inv) => ({
+          id: inv.id, symbol: inv.symbol, name: inv.name || inv.symbol,
+          price: Number(inv.last_price) || null,
+          quoteDate: inv.last_price_date || (inv.last_price_at ? getLocalISODate(new Date(inv.last_price_at)) : ""),
+          source: inv.last_price_source || "",
+        }));
       showManualStockModal.value = true;
+    };
+    const applyManualStockImportText = () => {
+      const lines = String(manualStockImportText.value || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+      if (!lines.length) return alert("請先貼上股價資料，每行格式：代號,價格,日期（日期可省略）");
+      let matched = 0;
+      const unmatched = [];
+      lines.forEach((line) => {
+        const parts = line.split(/[\t,，;；\s]+/).filter(Boolean);
+        if (parts.length < 2 || /^(代號|symbol)$/i.test(parts[0])) return;
+        const symbol = normalizeStockSymbol(parts[0]);
+        const price = Number(String(parts[1]).replace(/[$,]/g, ""));
+        const quoteDate = parts[2] && isValidDateString(parts[2]) ? parts[2] : manualStockQuoteDate.value;
+        const draft = manualStockDrafts.value.find((item) => normalizeStockSymbol(item.symbol) === symbol || rawStockSymbol(item.symbol) === rawStockSymbol(symbol));
+        if (!draft || !isFinite(price) || price <= 0) { unmatched.push(parts[0]); return; }
+        draft.price = price;
+        draft.quoteDate = quoteDate;
+        matched++;
+      });
+      if (!matched) return alert("沒有可套用的股價，請檢查格式：代號,價格,日期");
+      alert("已套用 " + matched + " 檔股價到手動更新表單" + (unmatched.length ? "；未配對：" + unmatched.join("、") : "") + "。確認後再按儲存現價。");
     };
 
     // ==========================================
@@ -358,17 +392,21 @@ data.fixed_assets = data.fixed_assets.filter(
       const minutes = Math.max(1, Math.ceil((Number(result && result.retryAfterMs) || 0) / 60000));
       return "約 " + minutes + " 分鐘後再試";
     };
-    const fetchDividendEvents = async (symbol) => {
-      const rawSym = String(symbol || "").trim().toUpperCase().replace(/\.(TWO|TW)$/i, "");
-      const suffixMatch = String(symbol || "").trim().toUpperCase().match(/\.(TWO|TW)$/i);
-      const suffixes = suffixMatch ? [suffixMatch[1].toUpperCase()] : ["TW", "TWO"];
+    const fetchDividendEvents = async (symbol, inv) => {
+      const normalized = normalizeStockSymbol(symbol);
+      const rawSym = rawStockSymbol(normalized);
+      const suffixMatch = normalized.match(/\.(TWO|TW)$/i);
+      const currency = inv && inv.currency ? String(inv.currency).toUpperCase() : "";
+      const isUsSymbol = !suffixMatch && (currency === "USD" || /^[A-Z][A-Z0-9.-]*$/.test(rawSym));
+      const suffixes = suffixMatch ? [suffixMatch[1].toUpperCase()] : isUsSymbol ? [""] : ["TW", "TWO"];
       let lastResult = null;
       for (const suffix of suffixes) {
-        const url = "https://query2.finance.yahoo.com/v8/finance/chart/" + rawSym + "." + suffix + "?interval=1mo&range=10y&events=div";
+        const yahooSymbol = suffix ? rawSym + "." + suffix : rawSym;
+        const url = "https://query2.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(yahooSymbol) + "?interval=1mo&range=10y&events=div";
         const result = await StockApiUtils.fetchJson(url, {
-          scope: "yahoo-dividend",
+          scope: "yahoo-dividend-" + yahooSymbol,
           ttlMs: 24 * 60 * 60 * 1000,
-          timeout: 8000,
+          timeout: 12000,
           transform: (parsed) => {
             const chart = parsed && parsed.chart ? parsed.chart : null;
             const first = chart && Array.isArray(chart.result) ? chart.result[0] : null;
@@ -380,20 +418,21 @@ data.fixed_assets = data.fixed_assets.filter(
         });
         lastResult = result;
         if (result.ok && result.data && result.data.found) {
-          return { ok: true, dividends: result.data.dividends || {}, cached: result.cached, stale: false };
+          return { ok: true, dividends: result.data.dividends || {}, cached: result.cached, stale: false, symbol: yahooSymbol };
         }
         if (!result.ok && result.error === "rate_limited") {
           if (result.data && result.data.found) {
-            return { ok: true, dividends: result.data.dividends || {}, cached: true, stale: true, rateLimited: true, retryAfterMs: result.retryAfterMs };
+            return { ok: true, dividends: result.data.dividends || {}, cached: true, stale: true, rateLimited: true, retryAfterMs: result.retryAfterMs, symbol: yahooSymbol };
           }
-          return { ok: false, error: "rate_limited", retryAfterMs: result.retryAfterMs };
+          return { ok: false, error: "rate_limited", retryAfterMs: result.retryAfterMs, symbol: yahooSymbol };
         }
-        if (result.ok && result.data && !result.data.found) continue;
-        if (!result.ok && result.error !== "not_found") {
-          if (result.data && result.data.found) {
-            return { ok: true, dividends: result.data.dividends || {}, cached: true, stale: true };
-          }
-          return { ok: false, error: result.error || "unavailable", retryAfterMs: result.retryAfterMs };
+        if (result.data && result.data.found) {
+          return { ok: true, dividends: result.data.dividends || {}, cached: true, stale: true, symbol: yahooSymbol };
+        }
+        // TW 查不到、逾時或一般冷卻都不是 429，繼續嘗試 TWO；只有真 429 才停止。
+        if (suffix !== suffixes[suffixes.length - 1]) continue;
+        if (!result.ok && result.error && result.error !== "not_found") {
+          return { ok: false, error: result.error || "unavailable", retryAfterMs: result.retryAfterMs, symbol: yahooSymbol };
         }
       }
       return { ok: false, error: "not_found", retryAfterMs: lastResult ? lastResult.retryAfterMs : 0 };
@@ -406,7 +445,7 @@ data.fixed_assets = data.fixed_assets.filter(
       divSyncResult.value = null;
 
       try {
-        const dividendResult = await fetchDividendEvents(divSyncTarget.value.symbol);
+        const dividendResult = await fetchDividendEvents(divSyncTarget.value.symbol, divSyncTarget.value);
         if (!dividendResult.ok) {
           const err = new Error(dividendResult.error === "rate_limited" ? "API_RATE_LIMITED" : "API_BLOCKED");
           err.retryAfterMs = dividendResult.retryAfterMs;
@@ -416,6 +455,7 @@ data.fixed_assets = data.fixed_assets.filter(
         if (!dividends) dividends = {};
 
         let expectedTotal = 0;
+        const dividendFxRate = investRate(divSyncTarget.value.currency || "TWD");
         let logs = [];
         let divKeys = Object.keys(dividends).sort((a, b) => a - b);
 
@@ -452,7 +492,7 @@ data.fixed_assets = data.fixed_assets.filter(
           });
 
           if (sharesAtDate > 0) {
-            let earned = Math.round(sharesAtDate * divObj.amount);
+            let earned = Math.round(sharesAtDate * divObj.amount * dividendFxRate);
             expectedTotal += earned;
             logs.push({
               date: divDateStr,
@@ -574,8 +614,8 @@ data.fixed_assets = data.fixed_assets.filter(
 
       const seenDividendSymbols = new Set();
       let targets = (data.investments || []).filter((i) => {
-        if (!i || !i.symbol || i.currency === "USD") return false;
-        const key = String(i.symbol).trim().toUpperCase().replace(/\.(TWO|TW)$/i, "");
+        if (!i || !i.symbol) return false;
+        const key = rawStockSymbol(i.symbol) + "|" + String(i.currency || "TWD").toUpperCase();
         if (seenDividendSymbols.has(key)) return false;
         seenDividendSymbols.add(key);
         return true;
@@ -589,7 +629,7 @@ data.fixed_assets = data.fixed_assets.filter(
         batchSyncProgress.value = `(${i + 1}/${targets.length}) 正在精算 ${inv.name || inv.symbol}...`;
 
         try {
-          const dividendResult = await fetchDividendEvents(inv.symbol);
+          const dividendResult = await fetchDividendEvents(inv.symbol, inv);
           if (!dividendResult.ok) {
             const err = new Error(dividendResult.error === "rate_limited" ? "API_RATE_LIMITED" : "API_BLOCKED");
             err.retryAfterMs = dividendResult.retryAfterMs;
@@ -599,6 +639,7 @@ data.fixed_assets = data.fixed_assets.filter(
           if (!dividends) dividends = {};
 
           let expectedTotal = 0;
+          const dividendFxRate = investRate(inv.currency || "TWD");
           let divKeys = Object.keys(dividends).sort((a, b) => a - b);
 
           const divCutoff = inv.div_history_cutoff || "";
@@ -633,7 +674,7 @@ data.fixed_assets = data.fixed_assets.filter(
               }
             });
             if (sharesAtDate > 0)
-              expectedTotal += Math.round(sharesAtDate * divObj.amount);
+              expectedTotal += Math.round(sharesAtDate * divObj.amount * dividendFxRate);
           });
 
           let recordedTotal = 0;
@@ -1179,8 +1220,20 @@ data.fixed_assets = data.fixed_assets.filter(
     });
 
     const addQuickEntry = () => {
-      if (!newQuickEntry.name || !isFinite(Number(newQuickEntry.amount)) || Number(newQuickEntry.amount) <= 0) {
+      const templateName = String(newQuickEntry.name || "").trim();
+      if (!templateName || !isFinite(Number(newQuickEntry.amount)) || Number(newQuickEntry.amount) <= 0) {
         return alert("請填妥範本名稱與大於 0 的預設金額！");
+      }
+      if ((data.quick_entries || []).some((q) => q && String(q.name || "").trim().toLowerCase() === templateName.toLowerCase()))
+        return alert("已有相同名稱的記帳範本，請改用不同名稱");
+      if (newQuickEntry.type !== "transfer") {
+        const categoryAcc = (data.accounts || []).find((a) => a && a.id === newQuickEntry.subAccount);
+        const expectedType = newQuickEntry.type === "income" ? "Income" : "Expense";
+        if (!categoryAcc || categoryAcc.type !== expectedType)
+          return alert("範本分類不存在或類型不符，請重新選擇分類");
+        const paymentAcc = (data.accounts || []).find((a) => a && a.id === newQuickEntry.paymentAcc);
+        if (!paymentAcc || (paymentAcc.type !== "Asset" && paymentAcc.type !== "Liability"))
+          return alert("範本付款／入帳帳戶不存在，請重新選擇帳戶");
       }
       // [新增] 轉帳模式防呆
       if (
@@ -1192,7 +1245,7 @@ data.fixed_assets = data.fixed_assets.filter(
       if (!data.quick_entries) data.quick_entries = [];
       data.quick_entries.push({
         id: makeUniqueId("qe_"),
-        name: newQuickEntry.name,
+        name: templateName,
         amount: newQuickEntry.amount,
         desc: newQuickEntry.desc,
         type: newQuickEntry.type,
@@ -1228,6 +1281,17 @@ data.fixed_assets = data.fixed_assets.filter(
 
     const applyQuickEntry = (entry) => {
       if (!entry) return;
+      if (entry.type === "transfer") {
+        const fromAcc = (data.accounts || []).find((a) => a && a.id === entry.fromAcc);
+        const toAcc = (data.accounts || []).find((a) => a && a.id === entry.toAcc);
+        if (!fromAcc || !toAcc) return alert("此範本的轉出或轉入帳戶已被刪除，請刪除或重建範本，避免產生孤兒明細");
+      } else {
+        const categoryAcc = (data.accounts || []).find((a) => a && a.id === entry.subAccount);
+        const paymentAcc = (data.accounts || []).find((a) => a && a.id === entry.paymentAcc);
+        const expectedType = entry.type === "income" ? "Income" : "Expense";
+        if (!categoryAcc || categoryAcc.type !== expectedType || !paymentAcc)
+          return alert("此範本引用的分類或帳戶已被刪除，請刪除或重建範本，避免產生孤兒明細");
+      }
       entryMode.value = entry.type || "expense";
       newTx.amount = entry.amount || null;
       newTx.currency = entry.currency || "TWD";
@@ -1279,6 +1343,7 @@ data.fixed_assets = data.fixed_assets.filter(
       scope: "personal",
       debitAcc: "",
       creditAcc: "",
+      investAction: "",
     });
     const selectedInstallment = ref(null);
     const projectBudgetForm = reactive({
@@ -1314,6 +1379,8 @@ data.fixed_assets = data.fixed_assets.filter(
     const txError = ref("");
     const historyFilter = reactive({
       keyword: "",
+      accountId: "",
+      investSymbol: "",
       scope: "all",
       dateFrom: "",
       dateTo: "",
@@ -1404,7 +1471,10 @@ _origName: m && m.name? m.name: "",
     };
 
     const saveGroupSplitProject = () => {
+      groupSplitProjectForm.name = String(groupSplitProjectForm.name || "").trim();
       if (!groupSplitProjectForm.name) return alert("請填寫專案名稱");
+      if ((data.split_projects || []).some((p) => p && p.id !== groupSplitProjectForm.id && String(p.name || "").trim().toLowerCase() === groupSplitProjectForm.name.toLowerCase()))
+        return alert("已有相同名稱的分帳專案，請改用不同名稱");
       if (!data.split_projects) data.split_projects = [];
 
       let memberNames = groupSplitProjectForm.members
@@ -2467,6 +2537,8 @@ trackDeletion(id);
     const historyPreviousTab = ref(null);
     const clearHistoryFilterAndBack = () => {
       historyFilter.keyword = "";
+      historyFilter.accountId = "";
+      historyFilter.investSymbol = "";
       historyFilter.dateFrom = "";
       historyFilter.dateTo = "";
       activeTab.value = historyPreviousTab.value || "assets";
@@ -2480,7 +2552,9 @@ trackDeletion(id);
     const filterByAccount = (acc, fromDate = "", toDate = "") => {
       if (!acc) return;
       historyPreviousTab.value = activeTab.value; // 紀錄是從哪個 Tab 過來的
-      historyFilter.keyword = acc.name || "";
+      historyFilter.keyword = acc.name || acc.symbol || "";
+      historyFilter.accountId = acc.id || "";
+      historyFilter.investSymbol = acc.symbol ? normalizeStockSymbol(acc.symbol) : "";
       historyFilter.dateFrom = fromDate || "";
       historyFilter.dateTo = toDate || "";
       historyFilter.scope = "all";
@@ -2505,6 +2579,11 @@ trackDeletion(id);
     };
 
     const saveEditAccount = () => {
+      const accountName = String(editingAccount.name || "").trim();
+      if (!accountName) return alert("請輸入帳戶名稱");
+      if ((data.accounts || []).some((a) => a && a.id !== editingAccount.id && String(a.name || "").trim().toLowerCase() === accountName.toLowerCase()))
+        return alert("已有相同名稱的帳戶或科目，請改用不同名稱");
+      editingAccount.name = accountName;
       let acc = data.accounts.find((a) => a.id === editingAccount.id);
       if (acc && acc.type === "Liability") {
         let bd = Number(editingAccount.billingDay);
@@ -2586,15 +2665,20 @@ trackDeletion(id);
         return alert("請輸入3碼英文幣別 (如: EUR, GBP)");
       if (data.currencyRates[code]) return alert("該幣別已經存在列表囉");
       clearDeletedKey("rate:" + code);
-      data.currencyRates[code] = 1.0;
+      data.currencyRates[code] = 0;
       markObjectUpdated("currencyRates");
       newCurrencyCode.value = "";
       autoBackup(true, true);
+      alert("已新增幣別 " + code + "，請在下方填寫有效匯率；未填寫前，相關記帳會被阻擋，不會以 1:1 換算。");
     };
 
     const deleteCustomCurrency = (code) => {
       if (code === "USD" || code === "JPY" || code === "TWD")
         return alert("系統預設幣別無法刪除");
+      const usedByAccount = (data.accounts || []).some((acc) => acc && acc.currency === code);
+      const usedByInvestment = (data.investments || []).some((inv) => inv && inv.currency === code);
+      if (usedByAccount || usedByInvestment)
+        return alert("幣別 " + code + " 仍被帳戶或投資標的使用，不能刪除匯率，以免金額以 1:1 錯誤換算。");
       if (
         !confirm(
           `確定要刪除幣別 ${code} 嗎？\n(注意：若有使用該幣別的帳戶，換算可能會受影響)`,
@@ -2607,29 +2691,93 @@ trackDeletion(id);
       autoBackup(true, true);
     };
 
-    const updateFxRates = async () => {
-      try {
-        let res = await fetchWithTimeout(
-          "https://api.exchangerate-api.com/v4/latest/TWD",
-          {},
-          4000,
-        );
-        let apiData = await res.json();
-        if (apiData && apiData.rates) {
-          for (let cur in data.currencyRates) {
-            if (cur !== "TWD" && apiData.rates[cur]) {
-              // API 回傳的是 1 台幣 = X 外幣，所以 1 外幣 = (1 / X) 台幣
-              data.currencyRates[cur] = Number(
-                (1 / apiData.rates[cur]).toFixed(4),
-              );
-            }
-          }
-          autoBackup();
-          alert("✅ 所有外幣匯率已自動雲端同步更新完畢！");
-        }
-      } catch (e) {
-        alert("⚠️ 無法連線至匯率 API，請檢查網路狀態或稍後再試。");
+    const currencyRateValue = (code) => {
+      const normalized = String(code || "TWD").trim().toUpperCase() || "TWD";
+      if (normalized === "TWD") return 1;
+      const rate = Number(data.currencyRates && data.currencyRates[normalized]);
+      return isFinite(rate) && rate > 0 ? rate : null;
+    };
+    const missingCurrencyRates = computed(() => {
+      const codes = new Set();
+      Object.keys(data.currencyRates || {}).forEach((code) => {
+        if (code !== "TWD" && !currencyRateValue(code)) codes.add(code);
+      });
+      (data.accounts || []).forEach((acc) => {
+        if (acc && acc.currency && acc.currency !== "TWD" && !currencyRateValue(acc.currency)) codes.add(acc.currency);
+      });
+      (data.investments || []).forEach((inv) => {
+        if (inv && inv.currency && inv.currency !== "TWD" && !currencyRateValue(inv.currency)) codes.add(inv.currency);
+      });
+      return Array.from(codes).sort();
+    });
+    const requireCurrencyRates = (codes) => {
+      const missing = Array.from(new Set((codes || []).map((code) => String(code || "TWD").trim().toUpperCase()).filter((code) => code && code !== "TWD" && !currencyRateValue(code))));
+      if (missing.length) {
+        alert("⚠️ 幣別 " + missing.join("、") + " 尚未設定有效匯率，已取消入帳，避免以 1:1 錯誤換算。請先到設定填寫匯率或執行雲端更新。");
+        return false;
       }
+      return true;
+    };
+    let fxUpdateInFlight = false;
+    const updateFxRates = async (options) => {
+      const opts = options && typeof options === "object" ? options : {};
+      const silent = !!opts.silent;
+      if (fxUpdateInFlight || encryptedBackupLocked.value || !dataLoaded.value) return false;
+      const bookId = settings.currentBookId || currentBookId.value || "default";
+      const today = getLocalISODate();
+      const stampKey = "ledger_fx_auto_update_stamp_" + bookId;
+      if (silent) {
+        const usedCurrencies = new Set();
+        (data.accounts || []).forEach((acc) => { if (acc && acc.currency && acc.currency !== "TWD") usedCurrencies.add(acc.currency); });
+        (data.investments || []).forEach((inv) => { if (inv && inv.currency && inv.currency !== "TWD") usedCurrencies.add(inv.currency); });
+        Object.keys(data.currencyRates || {}).forEach((code) => {
+          if (code !== "TWD" && code !== "USD" && code !== "JPY") usedCurrencies.add(code);
+        });
+        if (!usedCurrencies.size) return false;
+        try {
+          if (localStorage.getItem(stampKey) === today) return false;
+          localStorage.setItem(stampKey, today);
+        } catch (e) {}
+      }
+      fxUpdateInFlight = true;
+      try {
+        const res = await fetchWithTimeout("https://api.exchangerate-api.com/v4/latest/TWD", {}, 6000);
+        if (!res || !res.ok) throw new Error("FX_HTTP_" + (res ? res.status : 0));
+        const apiData = await res.json();
+        if (!apiData || apiData.base !== "TWD" || !apiData.rates || typeof apiData.rates !== "object") throw new Error("FX_INVALID_DATA");
+        if (encryptedBackupLocked.value || !dataLoaded.value || (settings.currentBookId || currentBookId.value) !== bookId) return false;
+        let updatedCount = 0;
+        const unsupported = [];
+        Object.keys(data.currencyRates || {}).forEach((cur) => {
+          if (cur === "TWD") return;
+          const foreignPerTwd = Number(apiData.rates[cur]);
+          if (!isFinite(foreignPerTwd) || foreignPerTwd <= 0) { unsupported.push(cur); return; }
+          const nextRate = Number((1 / foreignPerTwd).toFixed(6));
+          if (isFinite(nextRate) && nextRate > 0 && data.currencyRates[cur] !== nextRate) {
+            data.currencyRates[cur] = nextRate;
+            updatedCount++;
+          }
+        });
+        if (updatedCount > 0) {
+          data.currencyRates_updated_at = Date.now();
+          autoBackup(true, true);
+          updateCharts();
+        }
+        try { localStorage.setItem(stampKey, today); } catch (e) {}
+        if (!silent) {
+          alert(updatedCount > 0
+            ? "✅ 外幣匯率已更新 " + updatedCount + " 個幣別。" + (unsupported.length ? "\n以下幣別來源不支援，已保留原設定：" + unsupported.join("、") : "")
+            : "匯率已是最新，未變更。" + (unsupported.length ? "\n以下幣別來源不支援，已保留原設定：" + unsupported.join("、") : ""));
+        }
+        return true;
+      } catch (e) {
+        if (!silent) alert("⚠️ 無法更新匯率（連線或資料來源異常），已保留原匯率，請稍後再試。");
+        return false;
+      } finally { fxUpdateInFlight = false; }
+    };
+    const scheduleDailyFxAutoUpdate = () => {
+      if (encryptedBackupLocked.value || !dataLoaded.value) return;
+      setTimeout(() => { updateFxRates({ silent: true }); }, 1500);
     };
 
     const viewProjectDetails = (tag) => {
@@ -2691,6 +2839,40 @@ trackDeletion(id);
       if (settings.billingStartDay === undefined) settings.billingStartDay = 1;
       if (typeof patchAccountIcons === "function") {
         patchAccountIcons(data.accounts);
+      }
+      (data.transactions || []).forEach((tx) => {
+        if (tx && tx.invest_symbol) tx.invest_symbol = normalizeStockSymbol(tx.invest_symbol);
+      });
+      if (Array.isArray(data.investments)) {
+        const mergedInvestments = [];
+        const investmentBySymbol = {};
+        data.investments.forEach((inv) => {
+          if (!inv) return;
+          inv.symbol = normalizeStockSymbol(inv.symbol);
+          if (!inv.symbol) { mergedInvestments.push(inv); return; }
+          const mergeKey = rawStockSymbol(inv.symbol) + "|" + String(inv.currency || "TWD").toUpperCase();
+          const existing = investmentBySymbol[mergeKey];
+          if (!existing) {
+            investmentBySymbol[mergeKey] = inv;
+            mergedInvestments.push(inv);
+            return;
+          }
+          if (!/\.(TW|TWO)$/.test(existing.symbol) && /\.(TW|TWO)$/.test(inv.symbol)) existing.symbol = inv.symbol;
+          existing.shares = (Number(existing.shares) || 0) + (Number(inv.shares) || 0);
+          existing.total_cost = (Number(existing.total_cost) || 0) + (Number(inv.total_cost) || 0);
+          existing.base_dividend = (Number(existing.base_dividend) || 0) + (Number(inv.base_dividend) || 0);
+          existing.base_realized_gain = (Number(existing.base_realized_gain) || 0) + (Number(inv.base_realized_gain) || 0);
+          existing.base_sold_cost = (Number(existing.base_sold_cost) || 0) + (Number(inv.base_sold_cost) || 0);
+          if ((Number(inv.last_price_at) || 0) >= (Number(existing.last_price_at) || 0) && Number(inv.last_price) > 0) {
+            existing.last_price = inv.last_price;
+            existing.last_price_at = inv.last_price_at;
+            existing.last_price_date = inv.last_price_date;
+            existing.last_price_source = inv.last_price_source;
+          }
+          if (!existing.currency || existing.currency === "TWD") existing.currency = inv.currency || existing.currency;
+          existing.updated_at = Math.max(Number(existing.updated_at) || 0, Number(inv.updated_at) || 0, Date.now());
+        });
+        data.investments = mergedInvestments;
       }
     };
 
@@ -2881,10 +3063,11 @@ trackDeletion(id);
       return hist;
     });
 
-    const calculateBalance = (id, scope = "all") => {
+    const calculateBalance = (id, scope = "all", asOfDate = "") => {
       let bal = 0;
       (data.transactions || []).forEach((tx) => {
         if (!tx) return;
+        if (asOfDate && String(tx.date || "") > asOfDate) return;
         if (scope !== "all" && tx.scope !== scope) return;
         if (tx.debits)
           tx.debits.forEach((d) => {
@@ -2945,7 +3128,7 @@ trackDeletion(id);
       return Math.round(Math.max(debitBase, creditBase) * 100) / 100;
     };
 
-    const accountsWithBalance = (accList) => {
+    const accountsWithBalance = (accList, asOfDate = "") => {
       return accList.map((a) => ({
         id: a.id,
         name: a.name,
@@ -2956,8 +3139,8 @@ trackDeletion(id);
         icon: a.icon || "🏷️",
         billing_day: a.billing_day || null,
         payment_due_day: a.payment_due_day || null,
-        balance: calculateBalance(a.id, "all"),
-        baseBalance: getBaseBalance(a.id, calculateBalance(a.id, "all")),
+        balance: calculateBalance(a.id, "all", asOfDate),
+        baseBalance: getBaseBalance(a.id, calculateBalance(a.id, "all", asOfDate)),
       }));
     };
 
@@ -2968,7 +3151,7 @@ trackDeletion(id);
       accountsWithBalance(assetAccounts.value),
     );
     const liquidAccountsWithBalance = computed(() =>
-      accountsWithBalance(assetAccounts.value.filter((a) => a && a.id !== "1104")),
+      accountsWithBalance(assetAccounts.value.filter((a) => a && a.id !== "1104"), getLocalISODate()),
     );
     const liabilityAccountsWithBalance = computed(() =>
       accountsWithBalance(liabilityAccounts.value),
@@ -3113,6 +3296,20 @@ trackDeletion(id);
       let rate = data.currencyRates[inv.currency || "TWD"] || 1;
       return shares > 0 && rate > 0 ? (Number(inv.total_cost) || 0) / shares / rate : 0;
     };
+    const invAsOf = (inv, asOfDate) => {
+      let shares = Number(inv && inv.shares) || 0;
+      let cost = Number(inv && inv.total_cost) || 0;
+      if (!inv || !asOfDate) return { shares, cost };
+      (data.transactions || []).forEach((tx) => {
+        if (!tx || !tx.date || tx.date <= asOfDate || normalizeStockSymbol(tx.invest_symbol) !== normalizeStockSymbol(inv.symbol)) return;
+        const txShares = Number(tx.invest_shares) || 0;
+        const txCost = Number(tx.invest_cost_value) || 0;
+        if (["buy", "init", "stock_dividend"].includes(tx.invest_action)) { shares -= txShares; cost -= txCost; }
+        else if (tx.invest_action === "sell") { shares += txShares; cost += txCost; }
+      });
+      shares = Math.max(0, shares);
+      return { shares, cost: shares > 0 ? Math.max(0, cost) : 0 };
+    };
     const invRealizedStats = (inv) => {
       let gain = Number(inv && inv.base_realized_gain) || 0;
       let soldCost = Number(inv && inv.base_sold_cost) || 0;
@@ -3127,21 +3324,22 @@ trackDeletion(id);
     const totalAssets = computed(() => {
       let scope = dashboardScope.value;
       let sum = 0;
+      const todayStr = getLocalISODate();
       (data.accounts || []).forEach((a) => {
         if (a && a.type === "Asset")
-          sum += getBaseBalance(a.id, calculateBalance(a.id, scope));
+          sum += getBaseBalance(a.id, calculateBalance(a.id, scope, todayStr));
       });
-      let allStockCost = calculateBalance("1103", "all");
-      let scopeStockCost = calculateBalance("1103", scope);
+      let allStockCost = calculateBalance("1103", "all", todayStr);
+      let scopeStockCost = calculateBalance("1103", scope, todayStr);
       let scopeRatio = allStockCost ? scopeStockCost / allStockCost : 0;
       let totalInvMV = 0;
       let totalInvCost = 0;
       (data.investments || []).forEach((inv) => {
         if (inv) {
           let rate = data.currencyRates[inv.currency || "TWD"] || 1;
-          totalInvMV +=
-            (Number(inv.shares) || 0) * invEffectivePrice(inv) * rate;
-          totalInvCost += Number(inv.total_cost) || 0;
+          const asOf = invAsOf(inv, todayStr);
+          totalInvMV += asOf.shares * invEffectivePrice(inv) * rate;
+          totalInvCost += asOf.cost;
         }
       });
       sum += (totalInvMV - totalInvCost) * scopeRatio;
@@ -3153,16 +3351,17 @@ trackDeletion(id);
       let liquid = 0;
       (data.accounts || []).forEach((a) => {
         if (a && a.type === "Asset" && !a.is_contra && a.id !== "1103" && a.id !== "1201" && a.id !== "1104")
-          liquid += getBaseBalance(a.id, calculateBalance(a.id, scope));
+          liquid += getBaseBalance(a.id, calculateBalance(a.id, scope, getLocalISODate()));
       });
       let stock = 0;
       (data.investments || []).forEach((inv) => {
-        if (inv) stock += (Number(inv.shares) || 0) * invEffectivePrice(inv) * (data.currencyRates[inv.currency || "TWD"] || 1);
+        if (inv) stock += invAsOf(inv, getLocalISODate()).shares * invEffectivePrice(inv) * (data.currencyRates[inv.currency || "TWD"] || 1);
       });
-      const allCost = calculateBalance("1103", "all");
-      stock = allCost ? stock * (calculateBalance("1103", scope) / allCost) : 0;
-      const fixed = calculateBalance("1201", scope) + calculateBalance("1201-DEP", scope);
-      const receivable = getBaseBalance("1104", calculateBalance("1104", scope));
+      const todayStr = getLocalISODate();
+      const allCost = calculateBalance("1103", "all", todayStr);
+      stock = allCost ? stock * (calculateBalance("1103", scope, todayStr) / allCost) : 0;
+      const fixed = calculateBalance("1201", scope, todayStr) + calculateBalance("1201-DEP", scope, todayStr);
+      const receivable = getBaseBalance("1104", calculateBalance("1104", scope, todayStr));
       return liquid > 0 || stock > 0 || fixed > 0 || receivable > 0;
     });
 
@@ -3257,7 +3456,7 @@ trackDeletion(id);
       let sum = 0;
       (data.accounts || []).forEach((a) => {
         if (a && a.type === "Liability")
-          sum += getBaseBalance(a.id, calculateBalance(a.id, scope));
+          sum += getBaseBalance(a.id, calculateBalance(a.id, scope, getLocalISODate()));
       });
       return sum;
     });
@@ -3433,6 +3632,11 @@ desc.includes(kw) ||
 accD.includes(kw) ||
 accC.includes(kw) ||
 matchTags;
+        if (historyFilter.accountId) {
+          matchKw = [].concat(tx.debits || [], tx.credits || []).some((entry) => entry && entry.account_id === historyFilter.accountId);
+        } else if (historyFilter.investSymbol) {
+          matchKw = normalizeStockSymbol(tx.invest_symbol) === historyFilter.investSymbol;
+        }
         let matchScope =
           historyFilter.scope === "all" || tx.scope === historyFilter.scope;
         let matchDate =
@@ -3767,7 +3971,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.47");
+      reportWorker = new Worker("./worker.js?v=1.1.48");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -3909,6 +4113,16 @@ data.custom_tags.push(cleanTag);
 }
 });
 }
+const involvedCurrencies = [newTx.currency, newTx.investCurrency];
+      [newTx.paymentAcc, newTx.fromAcc, newTx.toAcc].forEach((accountId) => {
+        const acc = (data.accounts || []).find((a) => a && a.id === accountId);
+        if (acc && acc.currency) involvedCurrencies.push(acc.currency);
+      });
+      if (entryMode.value === "invest" && newTx.symbol) {
+        const existingInv = (data.investments || []).find((inv) => inv && normalizeStockSymbol(inv.symbol) === normalizeStockSymbol(newTx.symbol));
+        if (existingInv && existingInv.currency) involvedCurrencies.push(existingInv.currency);
+      }
+      if (!requireCurrencyRates(involvedCurrencies)) return;
 let txObj = {
 id: makeUniqueId("tx_"),
         date: newTx.date,
@@ -4011,6 +4225,12 @@ id: makeUniqueId("tx_"),
         txObj.credits.push({ account_id: newTx.fromAcc, amount: amountForAccount(newTx.fromAcc, baseAmt) });
         if (txObj.desc === "無摘要") txObj.desc = "轉帳";
       } else if (entryMode.value === "invest") {
+        newTx.symbol = normalizeStockSymbol(newTx.symbol);
+        newTx.manualSymbol = normalizeStockSymbol(newTx.manualSymbol);
+        if (newTx.investDividendSymbol && newTx.investDividendSymbol !== "manual")
+          newTx.investDividendSymbol = normalizeStockSymbol(newTx.investDividendSymbol);
+        newTx.stockName = String(newTx.stockName || "").trim();
+        newTx.manualName = String(newTx.manualName || "").trim();
         let investFee = Number(newTx.fee) || 0;
         let investTax = Number(newTx.tax) || 0;
         if (!isFinite(investFee) || investFee < 0 || !isFinite(investTax) || investTax < 0)
@@ -4307,7 +4527,11 @@ id: makeUniqueId("tx_"),
     const submitNewBook = () => {
       if (encryptedBackupLocked.value || !dataLoaded.value)
         return alert("⚠️ 本機加密備份尚未解鎖，不能建立或切換帳本。");
-      if (!newBookName.value) return;
+      const bookName = String(newBookName.value || "").trim();
+      if (!bookName) return alert("請輸入帳本名稱");
+      if ((settings.booksIndex || []).some((b) => b && String(b.name || "").trim().toLowerCase() === bookName.toLowerCase()))
+        return alert("已有相同名稱的帳本，請改用不同名稱");
+      newBookName.value = bookName;
       let newId = makeUniqueId("book_");
       settings.booksIndex.push({ id: newId, name: newBookName.value });
       // 【修復核心】：建立帳本後立刻將 settings 儲存至本機，確保網頁重整不遺失
@@ -4587,7 +4811,11 @@ hasDownloadedBackup.value =!!exportData();
       alert(`✅ 結轉成功！已清除 ${cutoffDate} (含) 之前的 ${oldTxs.length} 筆歷史明細，並建立 ${rolloverTxs.length} 筆分 scope 期初結轉。`);
     };
     const submitNewAssetAccount = () => {
-      if (!newAssetAcc.name) return;
+      const accountName = String(newAssetAcc.name || "").trim();
+      if (!accountName) return alert("請輸入帳戶名稱");
+      if ((data.accounts || []).some((a) => a && String(a.name || "").trim().toLowerCase() === accountName.toLowerCase()))
+        return alert("已有相同名稱的帳戶或科目，請改用不同名稱");
+      newAssetAcc.name = accountName;
       if (newAssetAcc.billingDay !== null && newAssetAcc.billingDay !== "" && newAssetAcc.billingDay !== undefined &&
           (!Number.isInteger(Number(newAssetAcc.billingDay)) || Number(newAssetAcc.billingDay) < 1 || Number(newAssetAcc.billingDay) > 31))
         return alert("結帳日必須是 1 到 31 的整數");
@@ -4600,6 +4828,7 @@ hasDownloadedBackup.value =!!exportData();
         newAssetAcc.name.includes("貸款")
           ? "Liability"
           : newAssetAcc.type || "Asset";
+      if (Number(newAssetAcc.initBalance) > 0 && !requireCurrencyRates([newAssetAcc.currency])) return;
       const newId =
         makeUniqueId(finalType === "Liability" ? "liab_" : "asset_");
       let finalIcon =
@@ -4676,8 +4905,19 @@ hasDownloadedBackup.value =!!exportData();
       }
       editingTx.desc = cleanDesc;
 
-      editingTx.amount = txBaseAmount(tx);
+      if (tx.invest_action === "stock_dividend") {
+        editingTx.amount = Number(tx.invest_shares) || 0;
+      } else if (tx.invest_action === "sell") {
+        const paymentBase = (tx.debits || []).reduce((sum, entry) => {
+          const acc = (data.accounts || []).find((a) => a && a.id === entry.account_id);
+          return acc && (acc.type === "Asset" || acc.type === "Liability") ? sum + txEntryBaseAmount(entry) : sum;
+        }, 0);
+        editingTx.amount = Math.round(paymentBase * 100) / 100;
+      } else {
+        editingTx.amount = txBaseAmount(tx);
+      }
       editingTx.scope = tx.scope || "personal";
+      editingTx.investAction = tx.invest_action || "";
       editingTx.debitAcc =
         tx.debits && tx.debits[0] ? tx.debits[0].account_id : "";
       editingTx.creditAcc =
@@ -4689,14 +4929,15 @@ hasDownloadedBackup.value =!!exportData();
       if (!isValidDateString(editingTx.date)) return alert("日期無效，請重新選擇日期");
       let tx = data.transactions.find((t) => t && t.id === editingTx.id);
       if (!tx) return;
-      if (!isFinite(Number(editingTx.amount)) || Number(editingTx.amount) <= 0)
-        return alert("金額必須大於 0");
+      const isStockDividendEdit = tx.invest_action === "stock_dividend";
+      if (!isFinite(Number(editingTx.amount)) || Number(editingTx.amount) < 0 || (!isStockDividendEdit && tx.invest_action !== "sell" && Number(editingTx.amount) <= 0) || (isStockDividendEdit && Number(editingTx.amount) <= 0))
+        return alert(isStockDividendEdit ? "配股股數必須大於 0" : "金額不可為負數");
       let newBaseAmt = Number(editingTx.amount) || 0;
       let refundedAmt = Number(tx.refunded_amount) || 0;
       let reimbursedAmt = Number(tx.reimbursed_amount) || 0;
-      if (newBaseAmt + 0.005 < refundedAmt)
+      if (!isStockDividendEdit && newBaseAmt + 0.005 < refundedAmt)
         return alert("編輯後金額不可低於已退款金額 " + refundedAmt);
-      if (newBaseAmt + 0.005 < reimbursedAmt)
+      if (!isStockDividendEdit && newBaseAmt + 0.005 < reimbursedAmt)
         return alert("編輯後金額不可低於已報銷金額 " + reimbursedAmt);
       if ((refundedAmt > 0 || reimbursedAmt > 0) &&
           ((editingTx.scope && editingTx.scope !== tx.scope) ||
@@ -4759,9 +5000,17 @@ tx.scope = editingTx.scope;
           target.amount = Math.round(((Number(target.amount) || 0) + residual / rate) * 100) / 100;
         }
       };
+      if (isStockDividendEdit) {
+        tx.invest_shares = newBaseAmt;
+        tx.invest_cost_value = 0;
+        tx.debits = [];
+        tx.credits = [];
+      }
       let oldInvestCost = Number(tx.invest_cost_value) || 0;
       let oldInvestBase = txBaseAmount(tx);
-      if (tx.invest_symbol && tx.invest_action === "sell") {
+      if (isStockDividendEdit) {
+        // 配股只調整股數與庫存均價，不產生現金分錄。
+      } else if (tx.invest_symbol && tx.invest_action === "sell") {
         // 賣出金額是成交淨額；成本由歷史平均成本重算，不隨售價等比縮放。
         let paymentEntry = (tx.debits || []).find((e) => {
           let a = (data.accounts || []).find((ac) => ac && ac.id === e.account_id);
@@ -4797,7 +5046,11 @@ tx.scope = editingTx.scope;
               let avgCost = shares > 0 ? cost / shares : 0;
               let soldCost = Math.round(Math.min(cost, avgCost * Math.min(sh, Math.max(shares, 0))) * 100) / 100;
               item.invest_cost_value = soldCost;
-              let proceedsBase = (item.debits || []).reduce((sum, e) => sum + txEntryBaseAmount(e), 0);
+              let proceedsBase = (item.debits || []).reduce((sum, e) => {
+                if (e.account_id === "4201") return sum;
+                const acc = (data.accounts || []).find((a) => a && a.id === e.account_id);
+                return acc && (acc.type === "Asset" || acc.type === "Liability" || acc.type === "Expense") ? sum + txEntryBaseAmount(e) : sum;
+              }, 0);
               let gain = Math.round((proceedsBase - soldCost) * 100) / 100;
               item.credits = (item.credits || []).filter((e) => e.account_id !== "1103" && e.account_id !== "4201");
               item.debits = (item.debits || []).filter((e) => e.account_id !== "4201");
@@ -4824,8 +5077,8 @@ tx.scope = editingTx.scope;
           let acc = (data.accounts || []).find((a) => a && a.id === c.account_id);
           return acc ? acc.type : "";
         });
-        let eligible = debitTypes.includes("Expense") ||
-          (debitTypes.includes("Asset") && !creditTypes.includes("Income"));
+        let eligible = !isStockDividendEdit && (debitTypes.includes("Expense") ||
+          (debitTypes.includes("Asset") && !creditTypes.includes("Income")));
         let desired = [];
         if (eligible) {
           extractedTags.forEach((tag) => {
@@ -5081,6 +5334,26 @@ tx.scope = editingTx.scope;
       if (linkedReversals.length && !skipConfirm &&
           !confirm("此明細有 " + linkedReversals.length + " 筆退款／報銷紀錄，將一併刪除，避免留下孤兒沖銷。確定繼續？"))
         return false;
+
+      if (tx && tx.invest_symbol && ["buy", "init", "stock_dividend"].includes(tx.invest_action)) {
+        const symbol = normalizeStockSymbol(tx.invest_symbol);
+        const chronological = (data.transactions || [])
+          .filter((item) => item && item.id !== id && normalizeStockSymbol(item.invest_symbol) === symbol)
+          .slice()
+          .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")) || String(a.id || "").localeCompare(String(b.id || "")));
+        let availableShares = 0;
+        let wouldGoNegative = false;
+        chronological.forEach((item) => {
+          const shares = Number(item.invest_shares) || 0;
+          if (["buy", "init", "stock_dividend"].includes(item.invest_action)) availableShares += shares;
+          else if (item.invest_action === "sell") {
+            if (shares > availableShares + 0.000001) wouldGoNegative = true;
+            availableShares -= shares;
+          }
+        });
+        if (wouldGoNegative || availableShares < -0.000001)
+          return alert("⚠️ 此買進／建倉／配股明細後面已有賣出紀錄，直接刪除會讓持股與已實現損益脫節。請先刪除或修正後續賣出明細，再刪除這一筆。") || false;
+      }
 
       // [Phase 3] 將此明細 ID 寫入墓碑防雲端覆蓋復活
       if (typeof trackDeletion === "function") trackDeletion(id);
@@ -6125,6 +6398,7 @@ tx.scope = editingTx.scope;
 
     const submitProjectBudget = () => {
       // 1. 寬鬆驗證：只強制要求名稱與金額上限
+      projectBudgetForm.name = String(projectBudgetForm.name || "").trim();
       if (!projectBudgetForm.name || !isFinite(Number(projectBudgetForm.limit)) || Number(projectBudgetForm.limit) <= 0) {
         return alert("請填妥專案名稱與大於 0 的預算總額上限！");
       }
@@ -6141,6 +6415,8 @@ tx.scope = editingTx.scope;
         .replace(/#/g, "")
         .trim();
       if (!tagClean) return alert("請填寫專案標籤");
+      if ((data.project_budgets || []).some((p) => p && p.id !== editingProjectId.value && String(p.name || "").trim().toLowerCase() === projectBudgetForm.name.toLowerCase()))
+        return alert("已有相同名稱的專案，請改用不同名稱");
       if ((data.project_budgets || []).some((p) => p && p.id !== editingProjectId.value && String(p.tag || "").replace(/#/g, "").trim() === tagClean))
         return alert("已有相同標籤的專案，請改用不同標籤，避免同一筆支出重複計算");
       let sDate = projectBudgetForm.startDate || getLocalISODate();
@@ -6228,6 +6504,8 @@ tx.scope = editingTx.scope;
     });
 
     const submitInitialStock = () => {
+      initStock.symbol = normalizeStockSymbol(initStock.symbol);
+      initStock.name = String(initStock.name || "").trim();
       if (initStock.date && !isValidDateString(initStock.date)) return alert("日期無效，請重新選擇日期");
       let s = Number(initStock.shares) || 0;
       if (initStock.unitType === "lot") s *= 1000;
@@ -6249,6 +6527,7 @@ tx.scope = editingTx.scope;
         : initStock.currency && initStock.currency !== "TWD"
           ? initStock.currency
           : /^[A-Za-z]/.test(String(initStock.symbol || "")) ? "USD" : "TWD";
+      if (!requireCurrencyRates([initCurrency])) return;
       let initBaseCost = Math.round(c * investRate(initCurrency) * 100) / 100;
       if (existingInv) {
         existingInv.shares += s;
@@ -6306,6 +6585,7 @@ tx.scope = editingTx.scope;
     };
 
     const submitFixedAsset = () => {
+      initFA.name = String(initFA.name || "").trim();
       if (!initFA.name || !(Number(initFA.cost) > 0) || !(Number(initFA.months) > 0) || !Number.isInteger(Number(initFA.months)) || (initFA.date && !isValidDateString(initFA.date)))
         return alert("請填寫完整，成本與月數必須大於 0，日期必須有效");
       let monthlyDep = Math.round(initFA.cost / initFA.months);
@@ -6424,6 +6704,7 @@ tx.scope = editingTx.scope;
     };
 
     const submitAddLoan = () => {
+      initLoan.name = String(initLoan.name || "").trim();
       if (
         !initLoan.name ||
         !isFinite(Number(initLoan.principal)) || Number(initLoan.principal) <= 0 ||
@@ -6498,13 +6779,14 @@ tx.scope = editingTx.scope;
 
     const submitAddGoal = () => {
       if (initGoal.deadline && !isValidDateString(initGoal.deadline)) return alert("截止日期無效，請重新選擇日期");
+      initGoal.name = String(initGoal.name || "").trim();
       if (!initGoal.name || !isFinite(Number(initGoal.target)) || Number(initGoal.target) <= 0)
         return alert("請填寫目標名稱與大於 0 的金額");
       let tagClean = initGoal.tag
         ? initGoal.tag.replace("#", "").trim()
         : initGoal.name.replace(/\s+/g, "");
       let duplicateGoal = (data.savings_goals || []).some((g) =>
-        g && g.id !== initGoal.id && (g.tag === tagClean || g.name === initGoal.name),
+        g && g.id !== initGoal.id && (g.tag === tagClean || String(g.name || "").trim().toLowerCase() === initGoal.name.toLowerCase()),
       );
       if (duplicateGoal) return alert("已有相同名稱或標籤的儲蓄目標，請改用不同標籤");
 
@@ -6564,6 +6846,7 @@ tx.scope = editingTx.scope;
     };
 
     const addRecurring = () => {
+      newRecurring.desc = String(newRecurring.desc || "").trim();
       if (!newRecurring.desc || !isFinite(Number(newRecurring.amount)) || Number(newRecurring.amount) <= 0 || !newRecurring.account)
         return alert("請填妥排程資訊，金額必須大於 0");
       if (!Number.isInteger(Number(newRecurring.day)) || Number(newRecurring.day) < 1 || Number(newRecurring.day) > 31)
@@ -6598,9 +6881,13 @@ tx.scope = editingTx.scope;
 
     const addMainCategory = () => {
       let list = data.main_categories[settingCategoryMode.value] || [];
-      if (newMainCat.value && !list.includes(newMainCat.value)) {
-        clearDeletedKey("mcat:" + settingCategoryMode.value + ":" + newMainCat.value);
-        data.main_categories[settingCategoryMode.value].push(newMainCat.value);
+      const categoryName = String(newMainCat.value || "").trim();
+      if (!categoryName) return alert("請輸入主分類名稱");
+      if (list.some((name) => String(name || "").trim().toLowerCase() === categoryName.toLowerCase()))
+        return alert("已有相同名稱的主分類");
+      if (categoryName) {
+        clearDeletedKey("mcat:" + settingCategoryMode.value + ":" + categoryName);
+        data.main_categories[settingCategoryMode.value].push(categoryName);
         newMainCat.value = "";
         autoBackup(true, true);
       }
@@ -6615,10 +6902,14 @@ tx.scope = editingTx.scope;
       autoBackup(true, true);
     };
     const addSubCategory = () => {
-      if (newSubCat.name && newSubCat.main) {
+      const subCategoryName = String(newSubCat.name || "").trim();
+      if (!subCategoryName || !newSubCat.main) return alert("請填寫子分類名稱並選擇主分類");
+      if ((data.accounts || []).some((a) => a && String(a.name || "").trim().toLowerCase() === subCategoryName.toLowerCase()))
+        return alert("已有相同名稱的帳戶或科目，請改用不同名稱");
+      if (subCategoryName && newSubCat.main) {
         data.accounts.push({
           id: makeUniqueId("acc_"),
-          name: newSubCat.name,
+          name: subCategoryName,
           type: settingCategoryMode.value,
           category: newSubCat.main,
           currency: "TWD",
@@ -6975,6 +7266,8 @@ tx.scope = editingTx.scope;
         }
       });
 
+      scheduleDailyFxAutoUpdate();
+
       // [新增] 每日收盤後背景自動更新股價機制
       let d_now = new Date();
       let isAfterClose = d_now.getHours() >= 14;
@@ -7328,119 +7621,138 @@ tx.scope = editingTx.scope;
       let twdInvestments = (data.investments || []).filter(
         (i) => i && i.currency !== "USD" && i.shares > 0,
       );
-
       if (twdInvestments.length === 0) {
         let hasHoldings = (data.investments || []).some((i) => i && Number(i.shares) > 0);
         if (!isSilent && hasHoldings) openManualStockModal();
         else if (!isSilent) alert("目前無持股需要更新");
         return;
       }
-
       const lastUpdate = localStorage.getItem("ledger_stock_last_update");
       if (lastUpdate && Date.now() - Number(lastUpdate) < 4 * 60 * 60 * 1000) {
         if (isSilent) return;
-        let hours = (4 - (Date.now() - Number(lastUpdate)) / 3600000).toFixed(
-          1,
-        );
-        if (
-          !confirm(
-            `⏱️ 為防 API 遭阻擋，系統已啟動 4 小時快取保護。\n距離下次開放還需約 ${hours} 小時。\n\n要跳過自動連線，直接進入「手動更新模式」嗎？`,
-          )
-        ) {
-          return;
-        } else {
-          openManualStockModal();
-          return;
-        }
+        let hours = (4 - (Date.now() - Number(lastUpdate)) / 3600000).toFixed(1);
+        if (!confirm(`⏱️ 為防 API 遭阻擋，系統已啟動 4 小時快取保護。\n距離下次開放還需約 ${hours} 小時。\n\n要跳過自動連線，直接進入「手動更新模式」嗎？`)) return;
+        openManualStockModal();
+        return;
       }
-
       const loadingScreen = document.getElementById("native-loading");
       if (!isSilent && loadingScreen) {
         loadingScreen.style.display = "flex";
         const title = loadingScreen.querySelector("h2");
-        if (title) title.innerText = "政府開放資料連線中...";
+        if (title) title.innerText = "公開報價連線中...";
       }
-
+      const parseQuoteDate = (value) => {
+        const raw = String(value || "").trim().replace(/\//g, "-");
+        let match = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+        if (match) return match[1] + "-" + match[2].padStart(2, "0") + "-" + match[3].padStart(2, "0");
+        match = raw.match(/^(\d{3})(\d{2})(\d{2})$/);
+        if (match) return String(Number(match[1]) + 1911) + "-" + match[2] + "-" + match[3];
+        match = raw.match(/^(\d{4})(\d{2})(\d{2})$/);
+        if (match) return match[1] + "-" + match[2] + "-" + match[3];
+        return "";
+      };
       try {
         const priceMap = {};
         const sourceResults = [];
-        const fetchPriceSource = async (scope, url, codeKey, priceKey) => {
+        const holdingSymbols = Array.from(new Set(twdInvestments.map((inv) => rawStockSymbol(inv.symbol)).filter(Boolean)));
+        const fetchPriceSource = async (scope, url, codeKey, priceKey, sourceName) => {
           const result = await StockApiUtils.fetchJson(url, {
             scope: scope,
             ttlMs: 30 * 60 * 1000,
             timeout: 8000,
-            routes: [url].concat(StockApiUtils.proxyRoutes(url)),
+            // 官方來源未提供可靠瀏覽器 CORS；只嘗試兩條有限代理路線，不直連硬打或無限換路線。
+            routes: StockApiUtils.proxyRoutes(url).slice(0, 2),
             transform: (rows) => {
               if (!Array.isArray(rows)) return null;
               const map = {};
               rows.forEach((item) => {
                 if (!item || !item[codeKey]) return;
                 const price = parseFloat(String(item[priceKey] || "").replace(/,/g, ""));
-                if (isFinite(price) && price > 0) map[String(item[codeKey]).trim()] = price;
+                if (isFinite(price) && price > 0) {
+                  map[String(item[codeKey]).trim().toUpperCase()] = {
+                    price: price,
+                    date: parseQuoteDate(item.Date || item.date),
+                    source: sourceName,
+                  };
+                }
               });
               return map;
             },
             validate: (map) => map && typeof map === "object" && Object.keys(map).length > 0,
           });
           sourceResults.push(result);
-          const map = result.ok ? result.data : result.data;
-          if (map && typeof map === "object") Object.assign(priceMap, map);
+          const map = result.data;
+          if (map && typeof map === "object") {
+            Object.keys(map).forEach((code) => {
+              const quote = map[code];
+              if (quote && typeof quote === "object" && Number(quote.price) > 0) priceMap[code] = quote;
+              else if (Number(quote) > 0) priceMap[code] = { price: Number(quote), date: "", source: sourceName };
+            });
+          }
           return result;
         };
 
-        // 官方全市場快照各抓一次；快取/去重/429 冷卻由 StockApiUtils 統一處理。
-        await fetchPriceSource(
+        const twseResult = await fetchPriceSource(
           "twse-price",
           "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL",
           "Code",
           "ClosingPrice",
+          "TWSE",
         );
-        const tpexResult = await fetchPriceSource(
-          "tpex-price",
-          "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
-          "SecuritiesCompanyCode",
-          "Close",
-        );
-        // 新端點若非限流且完全無資料，才試舊端點一次；429 不再換端點續打。
-        if (!tpexResult.ok && tpexResult.error !== "rate_limited" && !tpexResult.data) {
-          await fetchPriceSource(
-            "tpex-price-legacy",
-            "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes",
+        let missingSymbols = holdingSymbols.filter((symbol) => !priceMap[symbol]);
+        let tpexResult = null;
+        if (missingSymbols.length && twseResult.error !== "rate_limited") {
+          tpexResult = await fetchPriceSource(
+            "tpex-price",
+            "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
             "SecuritiesCompanyCode",
             "Close",
+            "TPEx",
           );
+          missingSymbols = holdingSymbols.filter((symbol) => !priceMap[symbol]);
+          if (missingSymbols.length && tpexResult && !tpexResult.ok && tpexResult.error !== "rate_limited" && !tpexResult.data) {
+            await fetchPriceSource(
+              "tpex-price-legacy",
+              "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes",
+              "SecuritiesCompanyCode",
+              "Close",
+              "TPEx",
+            );
+          }
         }
 
         const seenSymbols = new Set();
+        const quoteDates = new Set();
         for (let inv of twdInvestments) {
-          let rawSym = String(inv.symbol || "").trim().toUpperCase().replace(/\.(TWO|TW)$/i, "");
-          if (!rawSym) continue;
-          if (priceMap[rawSym]) {
-            inv.last_price = priceMap[rawSym];
-            inv.last_price_at = Date.now();
-            inv.updated_at = Date.now();
-            if (!seenSymbols.has(rawSym)) {
-              seenSymbols.add(rawSym);
-              updatedCount++;
-            }
+          let rawSym = rawStockSymbol(inv.symbol);
+          const quote = rawSym ? priceMap[rawSym] : null;
+          if (!quote) continue;
+          const existingDate = inv.last_price_date || (inv.last_price_at ? getLocalISODate(new Date(inv.last_price_at)) : "");
+          if (quote.date && existingDate && quote.date < existingDate) continue;
+          inv.last_price = quote.price;
+          inv.last_price_date = quote.date || getLocalISODate();
+          inv.last_price_source = quote.source || "公開報價";
+          inv.last_price_at = Date.parse(inv.last_price_date + "T00:00:00") || Date.now();
+          inv.updated_at = Date.now();
+          if (quote.date) quoteDates.add(quote.date);
+          if (!seenSymbols.has(rawSym)) {
+            seenSymbols.add(rawSym);
+            updatedCount++;
           }
         }
-        const uniqueHoldingCount = new Set(
-          twdInvestments.map((inv) => String(inv.symbol || "").trim().toUpperCase().replace(/\.(TWO|TW)$/i, "")).filter(Boolean),
-        ).size;
+        const uniqueHoldingCount = holdingSymbols.length;
         const rateLimitedResult = sourceResults.find((r) => r && r.error === "rate_limited");
         const failedSources = sourceResults.filter((r) => r && !r.ok && !r.data).length;
         const usedStale = sourceResults.some((r) => r && r.stale && r.data);
+        const quoteDateText = quoteDates.size ? "報價日期：" + Array.from(quoteDates).sort().join("、") + "。" : "來源未提供報價日期，已以今日標示。";
+        const missingText = holdingSymbols.filter((symbol) => !seenSymbols.has(symbol)).join("、");
 
         if (updatedCount > 0) {
           if (updatedCount === uniqueHoldingCount && failedSources === 0) {
             localStorage.setItem("ledger_stock_last_update", Date.now().toString());
             let d = new Date();
             let period = d.getHours() >= 14 ? "after_close" : "before_close";
-            localStorage.setItem(
-              "ledger_stock_auto_update_stamp",
-              (typeof getLocalISODate === "function" ? getLocalISODate() : new Date().toISOString().split("T")[0]) + "_" + period,
-            );
+            localStorage.setItem("ledger_stock_auto_update_stamp", getLocalISODate() + "_" + period);
           } else {
             localStorage.removeItem("ledger_stock_last_update");
             localStorage.removeItem("ledger_stock_auto_update_stamp");
@@ -7449,50 +7761,60 @@ tx.scope = editingTx.scope;
           updateCharts();
           if (!isSilent) {
             if (updatedCount === uniqueHoldingCount && failedSources === 0) {
-              alert(`✅ 股價自動更新完成！(成功 ${updatedCount}/${uniqueHoldingCount} 檔)`);
+              alert(`✅ 股價自動更新完成！(成功 ${updatedCount}/${uniqueHoldingCount} 檔)\n${quoteDateText}`);
             } else {
               alert(
-                `⚠️ 股價部分更新完成（成功 ${updatedCount}/${uniqueHoldingCount} 檔）。` +
+                `⚠️ 股價部分更新完成（成功 ${updatedCount}/${uniqueHoldingCount} 檔）。${quoteDateText}` +
+                (missingText ? "\n未更新：" + missingText + "。" : "") +
                 (rateLimitedResult ? "資料來源已限流，系統已停止重試，請" + stockCooldownText(rateLimitedResult) + "。" : "部分來源暫時無法連線，已保留原股價。") +
                 (usedStale ? "本次有使用快取報價。" : "") +
-                "\n未更新標的可稍後再試，或使用手動更新。",
+                "\n未更新標的可稍後再試，或使用手動更新／貼上匯入。",
               );
             }
           }
         } else if (!isSilent) {
           const message = rateLimitedResult
             ? "⚠️ 股價資料來源已限流（HTTP 429），系統已停止重試並進入冷卻，請" + stockCooldownText(rateLimitedResult) + "。\n要先進入手動更新模式嗎？"
-            : "⚠️ 目前無法取得報價，系統已暫停自動重試。\n要先進入手動更新模式嗎？";
+            : "⚠️ 目前無法取得報價。官方來源未提供可靠的瀏覽器跨域存取，代理也可能暫時失敗；系統已保留原股價。\n要先進入手動更新／貼上匯入模式嗎？";
           if (confirm(message)) openManualStockModal();
         }
       } catch (e) {
         console.warn("股價更新失敗", e);
-        if (!isSilent && confirm("⚠️ 股價資料格式異常或連線失敗。\n要先進入手動更新模式嗎？")) {
-          openManualStockModal();
-        }
+        if (!isSilent && confirm("⚠️ 股價資料格式異常或連線失敗，已保留原股價。\n要先進入手動更新／貼上匯入模式嗎？")) openManualStockModal();
       } finally {
         if (!isSilent && loadingScreen) loadingScreen.style.display = "none";
       }
     };
 
     const submitManualStockUpdate = () => {
+      if (!isValidDateString(manualStockQuoteDate.value)) return alert("請選擇有效報價日期");
+      let updatedCount = 0;
       for (let draft of manualStockDrafts.value) {
+        if (draft.price === null || draft.price === "" || draft.price === undefined) continue;
         if (!isFinite(Number(draft.price)) || Number(draft.price) <= 0)
           return alert("股價必須大於 0，請檢查 " + (draft.name || draft.symbol || ""));
+        if (draft.quoteDate && !isValidDateString(draft.quoteDate))
+          return alert("報價日期無效，請檢查 " + (draft.name || draft.symbol || ""));
       }
       manualStockDrafts.value.forEach((draft) => {
+        if (draft.price === null || draft.price === "" || draft.price === undefined) return;
         let inv = (data.investments || []).find((i) => i && i.id === draft.id);
         if (inv) {
           inv.last_price = Number(draft.price);
-          inv.last_price_at = Date.now();
+          inv.last_price_date = draft.quoteDate || manualStockQuoteDate.value;
+          inv.last_price_source = "手動／貼上匯入";
+          inv.last_price_at = Date.parse(inv.last_price_date + "T00:00:00") || Date.now();
           inv.updated_at = Date.now();
+          updatedCount++;
         }
       });
+      if (!updatedCount) return alert("請至少輸入一檔股價");
       showManualStockModal.value = false;
       autoBackup(true, true);
       updateCharts();
-      alert("✅ 手動股價更新完成");
+      alert("✅ 手動股價更新完成（" + updatedCount + " 檔，報價日期 " + manualStockQuoteDate.value + "）");
     };
+
     const setHistoryToCurrentMonth = () => {
       const now = new Date();
       const y = now.getFullYear();
@@ -7529,8 +7851,9 @@ tx.scope = editingTx.scope;
           {},
           3000,
         );
+        if (!res || !res.ok) return;
         const fx = await res.json();
-        if (fx && fx.rates && fx.rates.TWD) fxRate.value = fx.rates.TWD;
+        if (fx && fx.base === "USD" && fx.rates && Number(fx.rates.TWD) > 0) fxRate.value = Number(fx.rates.TWD);
       } catch (e) {}
     };
 
@@ -8844,6 +9167,23 @@ tx.scope = editingTx.scope;
           const entrySignature = (entries) => (entries || [])
             .map((entry) => entry.account_id + ":" + (Number(entry.amount) || 0))
             .sort().join("|");
+          const csvTxSignature = (date, scope, desc, debits, credits, tags, investAction, investSymbol, investShares, investCost) => [
+            date, scope, desc, entrySignature(debits), entrySignature(credits),
+            (tags || []).slice().sort().join(";"), investAction || "",
+            normalizeStockSymbol(investSymbol), Number(investShares) || 0, Number(investCost) || 0,
+          ].join("||");
+          const existingCsvCounts = {};
+          (data.transactions || []).forEach((tx) => {
+            if (!tx) return;
+            const key = csvTxSignature(tx.date, tx.scope || "personal", tx.desc || tx.description || "", tx.debits, tx.credits, tx.tags, tx.invest_action, tx.invest_symbol, tx.invest_shares, tx.invest_cost_value);
+            existingCsvCounts[key] = (existingCsvCounts[key] || 0) + 1;
+          });
+          const importedCsvCounts = {};
+          const isCsvDuplicate = (key, importedId) => {
+            if (importedId && (data.transactions || []).some((tx) => tx && tx.id === importedId)) return true;
+            importedCsvCounts[key] = (importedCsvCounts[key] || 0) + 1;
+            return importedCsvCounts[key] <= (existingCsvCounts[key] || 0);
+          };
 
           for (let i = 1; i < rows.length; i++) {
             const cols = rows[i];
@@ -8877,7 +9217,7 @@ tx.scope = editingTx.scope;
               if (stockMatch) {
                 isInvestment = true;
                 investAction = stockMatch[1] === "買" || stockMatch[1] === "買進" ? "buy" : "sell";
-                investSymbol = stockMatch[2];
+                investSymbol = normalizeStockSymbol(stockMatch[2]);
                 investName = stockMatch[3];
                 investShares = parseInt(stockMatch[4]);
                 if (!investShares || isNaN(investShares) || investShares <= 0) {
@@ -8890,30 +9230,17 @@ tx.scope = editingTx.scope;
             if (isInvestment) {
               let paymentAccId = getOrCreateAccount(creditStr, false);
               if (!paymentAccId) { invalidCount++; continue; }
-              let isDuplicate = (data.transactions || []).some((tx) =>
-                tx && ((importedId && tx.id === importedId) ||
-                (tx.date === dateStr && tx.scope === scope && tx.desc === targetDesc &&
-                tx.invest_action === investAction && tx.invest_symbol === investSymbol && tx.invest_shares === investShares &&
-                Math.abs(txBaseAmount(tx) - amount) < 0.01))
-              );
-              if (isDuplicate) { duplicateCount++; continue; }
-              let inv = (data.investments || []).find((item) => item && item.symbol === investSymbol);
+              let inv = (data.investments || []).find((item) => item && normalizeStockSymbol(item.symbol) === investSymbol);
               let txObj = {
                 id: importedId || makeUniqueId("tx_csv_inv_"),
                 date: dateStr, scope: scope, desc: targetDesc, debits: [], credits: [], tags: tags,
                 invest_action: investAction, invest_symbol: investSymbol, invest_shares: investShares, invest_cost_value: amount,
               };
+              let costProp = amount;
               if (investAction === "buy") {
                 txObj.debits.push({ account_id: "1103", amount: amount });
                 txObj.credits.push({ account_id: paymentAccId, amount: amount });
-                if (inv) {
-                  inv.shares += investShares; inv.total_cost += amount;
-                  if (!(Number(inv.last_price) > 0) && inv.shares > 0) inv.last_price = inv.total_cost / inv.shares;
-                } else {
-                  data.investments.push({ id: makeUniqueId("inv_"), symbol: investSymbol, name: investName, shares: investShares, total_cost: amount, last_price: amount / investShares, currency: "TWD" });
-                }
               } else {
-                let costProp = amount;
                 if (inv && inv.shares > 0) costProp = Math.round(inv.total_cost * (Math.min(investShares, inv.shares) / inv.shares));
                 let gain = amount - costProp;
                 txObj.invest_cost_value = costProp;
@@ -8921,12 +9248,21 @@ tx.scope = editingTx.scope;
                 if (costProp > 0) txObj.credits.push({ account_id: "1103", amount: costProp });
                 if (gain > 0) txObj.credits.push({ account_id: "4201", amount: gain });
                 else if (gain < 0) txObj.debits.push({ account_id: "4201", amount: Math.abs(gain) });
+              }
+              const duplicateKey = csvTxSignature(dateStr, scope, targetDesc, txObj.debits, txObj.credits, tags, investAction, investSymbol, investShares, txObj.invest_cost_value);
+              if (isCsvDuplicate(duplicateKey, importedId)) { duplicateCount++; continue; }
+              if (investAction === "buy") {
                 if (inv) {
-                  inv.shares = Math.max(0, inv.shares - investShares);
-                  inv.total_cost = Math.max(0, inv.total_cost - costProp);
+                  inv.shares += investShares; inv.total_cost += amount;
                   if (!(Number(inv.last_price) > 0) && inv.shares > 0) inv.last_price = inv.total_cost / inv.shares;
-                  else if (inv.shares <= 0) inv.total_cost = 0;
+                } else {
+                  data.investments.push({ id: makeUniqueId("inv_"), symbol: investSymbol, name: investName, shares: investShares, total_cost: amount, last_price: amount / investShares, currency: "TWD" });
                 }
+              } else if (inv) {
+                inv.shares = Math.max(0, inv.shares - investShares);
+                inv.total_cost = Math.max(0, inv.total_cost - costProp);
+                if (!(Number(inv.last_price) > 0) && inv.shares > 0) inv.last_price = inv.total_cost / inv.shares;
+                else if (inv.shares <= 0) inv.total_cost = 0;
               }
               data.transactions.unshift(txObj);
               successCount++;
@@ -8946,9 +9282,11 @@ tx.scope = editingTx.scope;
                 const acc = (data.accounts || []).find((a) => a && a.id === entry.account_id);
                 const amount = Number(entry.amount);
                 if (!isFinite(amount) || amount < 0) return NaN;
-                return acc && (acc.type === "Asset" || acc.type === "Liability")
-                  ? amount * (data.currencyRates[acc.currency || "TWD"] || 1)
-                  : amount;
+                if (acc && (acc.type === "Asset" || acc.type === "Liability")) {
+                  const rate = currencyRateValue(acc.currency || "TWD");
+                  return rate ? amount * rate : NaN;
+                }
+                return amount;
               };
               const debitBase = debits.reduce((sum, entry) => sum + entryBase(entry), 0);
               const creditBase = credits.reduce((sum, entry) => sum + entryBase(entry), 0);
@@ -8957,13 +9295,10 @@ tx.scope = editingTx.scope;
                 continue;
               }
             }
-            const isDuplicate = (data.transactions || []).some((tx) => {
-              if (!tx) return false;
-              if (importedId && tx.id === importedId) return true;
-              return tx.date === dateStr && tx.scope === scope && tx.desc === targetDesc &&
-                entrySignature(tx.debits) === entrySignature(debits) &&
-                entrySignature(tx.credits) === entrySignature(credits);
-            });
+            const duplicateKey = csvTxSignature(dateStr, scope, targetDesc, debits, credits, tags,
+              txInfo && txInfo.invest_action, txInfo && txInfo.invest_symbol,
+              txInfo && txInfo.invest_shares, txInfo && txInfo.invest_cost_value);
+            const isDuplicate = isCsvDuplicate(duplicateKey, importedId);
             if (isDuplicate) { duplicateCount++; continue; }
             const newTxObj = {
               id: importedId || makeUniqueId("tx_csv_"),
@@ -8971,6 +9306,7 @@ tx.scope = editingTx.scope;
               debits: isStockDividend ? [] : debits, credits: isStockDividend ? [] : credits, tags: tags,
             };
             if (txInfo && txInfo.invest_action && txInfo.invest_symbol) {
+              txInfo.invest_symbol = normalizeStockSymbol(txInfo.invest_symbol);
               newTxObj.invest_action = txInfo.invest_action;
               newTxObj.invest_symbol = txInfo.invest_symbol;
               newTxObj.invest_shares = Number(txInfo.invest_shares) || 0;
@@ -9053,28 +9389,28 @@ tx.scope = editingTx.scope;
               a.id !== "1201" &&
               a.id !== "1104"
             )
-              cTot += getBaseBalance(a.id, calculateBalance(a.id, scope));
+              cTot += getBaseBalance(a.id, calculateBalance(a.id, scope, getLocalISODate()));
           });
           (data.investments || []).forEach((inv) => {
             if (inv)
               sTot +=
-                (Number(inv.shares) || 0) *
+                invAsOf(inv, getLocalISODate()).shares *
                 invEffectivePrice(inv) *
                 (data.currencyRates[inv.currency || "TWD"] || 1);
           });
           // 股票市值依 1103 成本的 scope 比例分配，與總資產口徑一致。
           {
-            let allCost = calculateBalance("1103", "all");
-            let scopeCost = calculateBalance("1103", scope);
+            let allCost = calculateBalance("1103", "all", getLocalISODate());
+            let scopeCost = calculateBalance("1103", scope, getLocalISODate());
             sTot = allCost ? sTot * (scopeCost / allCost) : 0;
           }
           let fTot =
-            calculateBalance("1201", scope) +
-            calculateBalance("1201-DEP", scope);
+            calculateBalance("1201", scope, getLocalISODate()) +
+            calculateBalance("1201-DEP", scope, getLocalISODate());
           // 應收款項獨立顯示，並與總資產使用相同 Scope 口徑。
           let rTot = getBaseBalance(
             "1104",
-            calculateBalance("1104", scope),
+            calculateBalance("1104", scope, getLocalISODate()),
           );
           if (typeof renderAssetChart === "function") {
             assetChartInstance.value = renderAssetChart(
@@ -9090,17 +9426,18 @@ tx.scope = editingTx.scope;
           let histLabels = [];
           let histData = [];
           let d = new Date();
-          let allStockCost = calculateBalance("1103", "all");
-          let scopeStockCost = calculateBalance("1103", scope);
+          let allStockCost = calculateBalance("1103", "all", getLocalISODate());
+          let scopeStockCost = calculateBalance("1103", scope, getLocalISODate());
           let scopeRatio = allStockCost ? scopeStockCost / allStockCost : 0;
           let totalInvMV = 0;
           let totalInvCost = 0;
           (data.investments || []).forEach((inv) => {
+            const asOf = invAsOf(inv, getLocalISODate());
             totalInvMV +=
-              (Number(inv.shares) || 0) *
+              asOf.shares *
               invEffectivePrice(inv) *
               (data.currencyRates[inv.currency || "TWD"] || 1);
-            totalInvCost += Number(inv.total_cost) || 0;
+            totalInvCost += asOf.cost;
           });
           let scopeUnrealizedGain = (totalInvMV - totalInvCost) * scopeRatio;
 
@@ -9419,6 +9756,9 @@ getGoalStatus,
       showUpdateGoalModal,
       showManualStockModal,
       manualStockDrafts,
+      manualStockQuoteDate,
+      manualStockImportText,
+      applyManualStockImportText,
       openManualStockModal,
       showDividendSyncModal,
       divSyncTarget,
@@ -9586,6 +9926,8 @@ getGoalStatus,
       addCustomCurrency,
       deleteCustomCurrency,
       updateFxRates,
+      missingCurrencyRates,
+      scheduleDailyFxAutoUpdate,
       activeBookName,
       availableBooks,
       assetAccounts,
