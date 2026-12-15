@@ -293,20 +293,25 @@ const splitBillCalculator = (totalAmount, peopleCount, isPayer = true) => {
 const calculateNetBalances = (records, members) => {
   let balances = {};
   (members || []).forEach((m) => {
-    balances[m.name] = 0;
+    let name = String((m && m.name) || m || "").trim();
+    if (name && balances[name] === undefined) balances[name] = 0;
   });
+  const ensureMember = (name) => {
+    let key = String(name || "").trim();
+    if (!key) return "";
+    if (balances[key] === undefined) balances[key] = 0;
+    return key;
+  };
 
   (records || []).forEach((record) => {
     if (!record) return;
     // 加上代墊金額 (視為債權增加)
-    if (balances[record.payer] !== undefined) {
-      balances[record.payer] += Number(record.amount) || 0;
-    }
+    let payer = ensureMember(record.payer);
+    if (payer) balances[payer] += Number(record.amount) || 0;
     // 扣除應分攤金額 (視為債務增加)
     (record.splits || []).forEach((split) => {
-      if (balances[split.member] !== undefined) {
-        balances[split.member] -= Number(split.amount) || 0;
-      }
+      let member = ensureMember(split && split.member);
+      if (member) balances[member] -= Number(split.amount) || 0;
     });
   });
   return balances;
@@ -380,12 +385,12 @@ const evaluateCalc = (expression) => {
 const escapeCsvCell = (value) => {
   let text = value === null || value === undefined ? "" : String(value);
   // Excel/Sheets 會把 =、+、-、@ 開頭儲存格當公式；加單引號中和，匯入時再還原。
-  if (/^[ \t]*[=+\-@]/.test(text) || /^[\t\r]/.test(text)) text = "'" + text;
+  if (/^[ \t\r\n]*[=+\-@]/.test(text) || /^[\t\r]/.test(text) || /[\r\n][ \t]*[=+\-@]/.test(text) || /^'[ \t\r\n]*[=+\-@]/.test(text)) text = "'" + text;
   return '"' + text.replace(/"/g, '""') + '"';
 };
 const unescapeCsvCell = (value) => {
   let text = value === null || value === undefined ? "" : String(value);
-  if (/^'[ \t]*[=+\-@]/.test(text) || /^'[\t\r]/.test(text)) return text.substring(1);
+  if (/^'[ \t\r\n]*[=+\-@]/.test(text) || /^'[\t\r]/.test(text) || /^'[^\r\n]*[\r\n][ \t]*[=+\-@]/.test(text) || /^''[ \t\r\n]*[=+\-@]/.test(text)) return text.substring(1);
   return text;
 };
 const parseCsvText = (text) => {
@@ -602,6 +607,12 @@ const parseVoiceCommand = (text, accounts = []) => {
     const after = working.substring(end, end + 4);
     if (/第\s*$/.test(before)) return;
     if (/^(號|月|日|年|樓|歲|人|杯|個|件|張|台|次)/.test(after)) return;
+    // 裸單字數字多半是詞的一部分（零食、一起、買一送一），
+    // 只有明確金額單位或句尾金額語境才接受。
+    if (/^[零〇一二兩三四五六七八九]$/.test(raw)) {
+      let explicitAmountContext = /(花了|花|付了|付|刷了|刷|共|總共|金額|\$)\s*$/.test(before);
+      if (!explicitAmountContext || /^[\u4e00-\u9fa5]/.test(after)) return;
+    }
     if (/^點/.test(after) && !/(元|塊|圓)$/.test(raw)) return;
     const value = parseAmountToken(raw);
     if (value === null || !isFinite(value)) return;
@@ -613,10 +624,10 @@ const parseVoiceCommand = (text, accounts = []) => {
     if (value >= 10) score += 5;
     candidates.push({ raw: raw, start: start, end: end, value: value, score: score });
   };
-  const arabicPattern = /\$?(?:\d+點\d+\s*[萬億兆]|\d[\d,]*(?:\.\d+)?(?:\s*[十百千萬億](?:\s*(?:\d[\d,]*(?:\.\d+)?|[零〇一二兩三四五六七八九])\s*[十百千萬億]?)*)?)\s*(?:元|塊|圓)?/g;
+  const arabicPattern = /\$?(?:\d+點\d+\s*[萬億兆]|\d[\d,]*(?:\.\d+)?(?:\s*[十百千萬億兆](?:\s*(?:\d[\d,]*(?:\.\d+)?|[零〇一二兩三四五六七八九])\s*[十百千萬億兆]?)*)?)\s*(?:元|塊|圓)?/g;
   let amountMatch;
   while ((amountMatch = arabicPattern.exec(working)) !== null) addCandidate(amountMatch);
-  const chinesePattern = /[零〇一二兩三四五六七八九十百千萬億]+(?:點[零〇一二兩三四五六七八九\d]+[千萬億兆]?)?\s*(?:元|塊|圓)?/g;
+  const chinesePattern = /[零〇一二兩三四五六七八九十百千萬億兆]+(?:點[零〇一二兩三四五六七八九\d]+[千萬億兆]?)?\s*(?:元|塊|圓)?/g;
   while ((amountMatch = chinesePattern.exec(working)) !== null) addCandidate(amountMatch);
   candidates.sort((a, b) => b.score - a.score || b.end - a.end || b.raw.length - a.raw.length);
   const chosen = candidates[0];

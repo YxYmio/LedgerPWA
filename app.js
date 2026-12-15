@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.43"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.44"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -1104,7 +1104,15 @@ const app = createApp({
       amount: null,
       day: 1,
       account: "",
+      categoryAcc: "",
     });
+    const recurringCategoryAccounts = computed(() =>
+      (data.accounts || []).filter((a) =>
+        a && !a.is_hidden && a.id !== "5102" && a.id !== "5103" &&
+        ((newRecurring.type === "income" && a.type === "Income") ||
+          (newRecurring.type !== "income" && a.type === "Expense")),
+      ),
+    );
 
     // ==========================================
     // 快捷記帳範本管理邏輯
@@ -1165,6 +1173,7 @@ const app = createApp({
       newQuickEntry.toAcc = "";
       newQuickEntry.subAccount = "";
       newQuickEntry.paymentAcc = "";
+      newQuickEntry.currency = "TWD";
       autoBackup(true, true);
       alert("✅ 記帳範本建立成功！");
     };
@@ -1358,11 +1367,16 @@ const app = createApp({
       if (!groupSplitProjectForm.name) return alert("請填寫專案名稱");
       if (!data.split_projects) data.split_projects = [];
 
-      let validMembers = groupSplitProjectForm.members.filter(
-        (m) => (m.name || "").trim() !== "",
-      );
+      let memberNames = groupSplitProjectForm.members
+        .map((m) => String((m && m.name) || "").trim())
+        .filter((name) => name !== "");
+      if (new Set(memberNames).size !== memberNames.length)
+        return alert("分帳成員不可重名，請改用不同名稱");
+      let validMembers = memberNames.map((name) => ({ name: name }));
       if (!validMembers.find((m) => m.name === "我"))
         validMembers.unshift({ name: "我" });
+      if (validMembers.length < 2)
+        return alert("請至少加入一位分帳成員");
 
       if (groupSplitProjectForm.id) {
         // 編輯模式
@@ -1771,7 +1785,7 @@ const app = createApp({
       const width = 1080;
       const rowHeight = 150;
       const height =
-        860 +
+        956 +
         Math.max(1, visibleSettlements.length) * rowHeight +
         (settlements.length > visibleSettlements.length ? 70 : 0);
       const canvas = document.createElement("canvas");
@@ -2953,12 +2967,24 @@ const app = createApp({
       });
       safeRecurring.value.forEach((rec) => {
         if (!rec || rec.type !== "expense" || !(Number(rec.amount) > 0)) return;
-        if (rec.start_month && rec.start_month > horizonStr.substring(0, 7)) return;
-        let due = clampedDate(today.getFullYear(), today.getMonth(), rec.day || 1);
-        const txId = "tx_rec_" + rec.id + "_" + todayStr.substring(0, 7);
-        if (due < today || (data.transactions || []).some((tx) => tx && tx.id === txId))
-          due = clampedDate(today.getFullYear(), today.getMonth() + 1, rec.day || 1);
-        if (withinHorizon(due)) sum += Number(rec.amount) || 0;
+        let startMonth = rec.start_month || todayStr.substring(0, 7);
+        if (startMonth > horizonStr.substring(0, 7)) return;
+        let cursor = startMonth > todayStr.substring(0, 7) ? startMonth : todayStr.substring(0, 7);
+        for (let guard = 0; guard < 24; guard++) {
+          let parts = cursor.split("-");
+          let due = clampedDate(Number(parts[0]), Number(parts[1]) - 1, rec.day || 1);
+          const txId = "tx_rec_" + rec.id + "_" + cursor;
+          let already = (data.transactions || []).some((tx) => tx && tx.id === txId) ||
+            (data.deleted_ids || []).includes(txId) ||
+            (rec.last_exec_month && cursor <= rec.last_exec_month);
+          if (due >= today && (!rec.start_date || iso(due) >= rec.start_date) && !already) {
+            if (withinHorizon(due)) sum += Number(rec.amount) || 0;
+          }
+          if (due > horizon) break;
+          let next = new Date(Number(parts[0]), Number(parts[1]), 1);
+          cursor = next.getFullYear() + "-" + String(next.getMonth() + 1).padStart(2, "0");
+          if (cursor > horizonStr.substring(0, 7)) break;
+        }
       });
       return Math.round(sum * 100) / 100;
     });
@@ -3163,23 +3189,16 @@ const app = createApp({
       let sum = 0;
       let p = activeBillingPeriod.value;
       (data.transactions || []).forEach((tx) => {
-        if (
-          tx &&
-          tx.date >= p.startDate &&
-          tx.date <= p.endDate &&
-          !tx.is_refunded &&
-          !tx.is_refund
-        ) {
-          if (
-            dashboardScope.value !== "all" &&
-            tx.scope !== dashboardScope.value
-          )
-            return;
-          (tx.credits || []).forEach((c) => {
-            let a = data.accounts.find((ac) => ac && ac.id === c.account_id);
-            if (a && a.type === "Income") sum += Number(c.amount) || 0;
-          });
-        }
+        if (!tx || tx.date < p.startDate || tx.date > p.endDate) return;
+        if (dashboardScope.value !== "all" && tx.scope !== dashboardScope.value) return;
+        (tx.credits || []).forEach((c) => {
+          let a = data.accounts.find((ac) => ac && ac.id === c.account_id);
+          if (a && a.type === "Income") sum += Number(c.amount) || 0;
+        });
+        (tx.debits || []).forEach((d) => {
+          let a = data.accounts.find((ac) => ac && ac.id === d.account_id);
+          if (a && a.type === "Income") sum -= Number(d.amount) || 0;
+        });
       });
       return sum;
     });
@@ -3194,7 +3213,7 @@ const app = createApp({
         if (dashboardScope.value !== "all" && tx.scope !== dashboardScope.value) return;
         if (tx.is_refund) {
           const original = tx.ref_tx_id ? txById[tx.ref_tx_id] : null;
-          if (original && original.is_refunded) return;
+          if ((tx.ref_tx_id && !original) || (original && original.is_refunded)) return;
           (tx.credits || []).forEach((c) => {
             let a = data.accounts.find((ac) => ac && ac.id === c.account_id);
             if (a && a.type === "Expense") sum -= Number(c.amount) || 0;
@@ -3221,7 +3240,7 @@ const app = createApp({
         if (dashboardScope.value !== "all" && tx.scope !== dashboardScope.value) return;
         if (tx.is_refund) {
           const original = tx.ref_tx_id ? txById[tx.ref_tx_id] : null;
-          if (original && original.is_refunded) return;
+          if ((tx.ref_tx_id && !original) || (original && original.is_refunded)) return;
           (tx.credits || []).forEach((c) => {
             let a = (data.accounts || []).find((ac) => ac && ac.id === c.account_id);
             if (a && a.type === "Expense") {
@@ -3638,7 +3657,7 @@ const app = createApp({
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.43");
+      reportWorker = new Worker("./worker.js?v=1.1.44");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -4573,17 +4592,40 @@ const app = createApp({
       if (!tx) return;
       if (!isFinite(Number(editingTx.amount)) || Number(editingTx.amount) <= 0)
         return alert("金額必須大於 0");
-      tx.date = editingTx.date;
+      let newBaseAmt = Number(editingTx.amount) || 0;
+      let refundedAmt = Number(tx.refunded_amount) || 0;
+      let reimbursedAmt = Number(tx.reimbursed_amount) || 0;
+      if (newBaseAmt + 0.005 < refundedAmt)
+        return alert("編輯後金額不可低於已退款金額 " + refundedAmt);
+      if (newBaseAmt + 0.005 < reimbursedAmt)
+        return alert("編輯後金額不可低於已報銷金額 " + reimbursedAmt);
+      if ((refundedAmt > 0 || reimbursedAmt > 0) &&
+          ((editingTx.scope && editingTx.scope !== tx.scope) ||
+           (tx.debits && tx.debits.length === 1 && editingTx.debitAcc && editingTx.debitAcc !== tx.debits[0].account_id)))
+        return alert("已有退款／報銷的明細不可直接變更歸屬或支出科目，請先刪除退款／報銷紀錄");
 
-      // [修改] 儲存時重新解析摘要欄位中的標籤
+      const oldContributions = Array.isArray(tx.savings_goal_contributions)
+        ? JSON.parse(JSON.stringify(tx.savings_goal_contributions)) : null;
+      const oldInvestDerived = (() => {
+        if (!tx.invest_symbol) return null;
+        let shares = 0, cost = 0;
+        (data.transactions || []).forEach((item) => {
+          if (!item || item.invest_symbol !== tx.invest_symbol) return;
+          let sh = Number(item.invest_shares) || 0;
+          let co = Number(item.invest_cost_value) || 0;
+          if (item.invest_action === "buy" || item.invest_action === "init") { shares += sh; cost += co; }
+          else if (item.invest_action === "stock_dividend") shares += sh;
+          else if (item.invest_action === "sell") { shares -= sh; cost -= co; }
+        });
+        return { shares: shares, cost: cost };
+      })();
+
+      tx.date = editingTx.date;
       let extractedTags = [];
       let tagMatches = (editingTx.desc || "").match(/#\S+/g);
       if (tagMatches) extractedTags = tagMatches.map((t) => t.substring(1));
-
       tx.desc = (editingTx.desc || "").trim();
       tx.tags = extractedTags;
-
-      let newBaseAmt = Number(editingTx.amount) || 0;
       tx.scope = editingTx.scope;
       if (tx.debits && tx.debits.length === 1 && editingTx.debitAcc)
         tx.debits[0].account_id = editingTx.debitAcc;
@@ -4610,21 +4652,99 @@ const app = createApp({
       };
       let oldInvestCost = Number(tx.invest_cost_value) || 0;
       let oldInvestBase = txBaseAmount(tx);
-      scaleEntries(tx.debits);
-      scaleEntries(tx.credits);
-      if (tx.invest_symbol && ["buy", "init", "sell"].includes(tx.invest_action) && oldInvestBase > 0) {
-        let newInvestCost = Math.round(oldInvestCost * newBaseAmt / oldInvestBase * 100) / 100;
-        tx.invest_cost_value = newInvestCost;
+      if (tx.invest_symbol && tx.invest_action === "sell") {
+        // 賣出金額是成交淨額；成本由歷史平均成本重算，不隨售價等比縮放。
+        let paymentEntry = (tx.debits || []).find((e) => {
+          let a = (data.accounts || []).find((ac) => ac && ac.id === e.account_id);
+          return a && (a.type === "Asset" || a.type === "Liability");
+        }) || (tx.debits || [])[0];
+        let otherDebitsBase = (tx.debits || []).filter((e) => e !== paymentEntry && e.account_id !== "4201")
+          .reduce((sum, e) => sum + txEntryBaseAmount(e), 0);
+        if (paymentEntry) paymentEntry.amount = amountForAccount(paymentEntry.account_id, Math.max(0, newBaseAmt - otherDebitsBase));
+      } else {
+        scaleEntries(tx.debits);
+        scaleEntries(tx.credits);
+        if (tx.invest_symbol && ["buy", "init"].includes(tx.invest_action) && oldInvestBase > 0)
+          tx.invest_cost_value = Math.round(oldInvestCost * newBaseAmt / oldInvestBase * 100) / 100;
+      }
+      if (tx.invest_symbol && ["buy", "init", "sell", "stock_dividend"].includes(tx.invest_action)) {
         let inv = (data.investments || []).find((i) => i && i.symbol === tx.invest_symbol);
-        if (inv) {
-          let delta = newInvestCost - oldInvestCost;
-          inv.total_cost = tx.invest_action === "sell"
-            ? Math.max(0, (Number(inv.total_cost) || 0) - delta)
-            : Math.max(0, (Number(inv.total_cost) || 0) + delta);
-          if (!(Number(inv.shares) > 0)) inv.total_cost = 0;
+        if (inv && oldInvestDerived) {
+          let baseShares = (Number(inv.shares) || 0) - oldInvestDerived.shares;
+          let baseCost = (Number(inv.total_cost) || 0) - oldInvestDerived.cost;
+          let shares = baseShares;
+          let cost = baseCost;
+          let symbolTxs = (data.transactions || [])
+            .filter((item) => item && item.invest_symbol === tx.invest_symbol)
+            .slice()
+            .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")) || String(a.id || "").localeCompare(String(b.id || "")));
+          symbolTxs.forEach((item) => {
+            let sh = Number(item.invest_shares) || 0;
+            if (item.invest_action === "buy" || item.invest_action === "init") {
+              shares += sh; cost += Number(item.invest_cost_value) || 0;
+            } else if (item.invest_action === "stock_dividend") {
+              shares += sh;
+            } else if (item.invest_action === "sell") {
+              let avgCost = shares > 0 ? cost / shares : 0;
+              let soldCost = Math.round(Math.min(cost, avgCost * Math.min(sh, Math.max(shares, 0))) * 100) / 100;
+              item.invest_cost_value = soldCost;
+              let proceedsBase = (item.debits || []).reduce((sum, e) => sum + txEntryBaseAmount(e), 0);
+              let gain = Math.round((proceedsBase - soldCost) * 100) / 100;
+              item.credits = (item.credits || []).filter((e) => e.account_id !== "1103" && e.account_id !== "4201");
+              item.debits = (item.debits || []).filter((e) => e.account_id !== "4201");
+              if (soldCost > 0) item.credits.push({ account_id: "1103", amount: soldCost });
+              if (gain > 0) item.credits.push({ account_id: "4201", amount: gain });
+              else if (gain < 0) item.debits.push({ account_id: "4201", amount: Math.abs(gain) });
+              shares = Math.max(0, shares - sh);
+              cost = Math.max(0, cost - soldCost);
+              if (shares <= 0) cost = 0;
+            }
+          });
+          inv.shares = Math.max(0, shares);
+          inv.total_cost = inv.shares > 0 ? Math.max(0, Math.round(cost * 100) / 100) : 0;
           inv.updated_at = Date.now();
         }
       }
+      // 儲蓄目標：依新標籤與新金額重算貢獻，差額同步到 goal.saved。
+      {
+        let debitTypes = (tx.debits || []).map((d) => {
+          let acc = (data.accounts || []).find((a) => a && a.id === d.account_id);
+          return acc ? acc.type : "";
+        });
+        let creditTypes = (tx.credits || []).map((c) => {
+          let acc = (data.accounts || []).find((a) => a && a.id === c.account_id);
+          return acc ? acc.type : "";
+        });
+        let eligible = debitTypes.includes("Expense") ||
+          (debitTypes.includes("Asset") && !creditTypes.includes("Income"));
+        let desired = [];
+        if (eligible) {
+          extractedTags.forEach((tag) => {
+            let goal = (data.savings_goals || []).find((g) => g && (g.name === tag || g.tag === tag));
+            if (goal && !desired.some((item) => item.id === goal.id))
+              desired.push({ id: goal.id, amount: newBaseAmt });
+          });
+        }
+        let oldMap = {};
+        (oldContributions || []).forEach((item) => { oldMap[item.id] = (oldMap[item.id] || 0) + (Number(item.amount) || 0); });
+        let rollbackMap = {};
+        (data.transactions || []).forEach((item) => {
+          if (item && item.is_refund && item.ref_tx_id === tx.id)
+            (item.savings_goal_rollbacks || []).forEach((rb) => { rollbackMap[rb.id] = (rollbackMap[rb.id] || 0) + (Number(rb.amount) || 0); });
+        });
+        let desiredMap = {};
+        desired.forEach((item) => { desiredMap[item.id] = item.amount; });
+        Array.from(new Set([].concat(Object.keys(oldMap), Object.keys(desiredMap)))).forEach((id) => {
+          let goal = (data.savings_goals || []).find((g) => g && g.id === id);
+          if (!goal) return;
+          let oldNet = Math.max(0, (oldMap[id] || 0) - (rollbackMap[id] || 0));
+          let newNet = Math.max(0, (desiredMap[id] || 0) - (rollbackMap[id] || 0));
+          goal.saved = Math.max(0, (Number(goal.saved) || 0) + newNet - oldNet);
+        });
+        if (oldContributions !== null || desired.length) tx.savings_goal_contributions = desired;
+      }
+      if (refundedAmt > 0) tx.is_refunded = newBaseAmt <= refundedAmt + 0.005;
+      if (reimbursedAmt > 0) tx.is_reimbursed = newBaseAmt <= reimbursedAmt + 0.005;
       tx.updated_at = Date.now();
       editTxModal.value = false;
       autoBackup(true, true);
@@ -4646,7 +4766,11 @@ const app = createApp({
       if (!tx) return;
       resetSwipeRows(null);
       activeRefundTx.value = tx;
-      const originalAmt = getDebitAmount(tx);
+      const expenseDebitTotal = (tx.debits || []).reduce((sum, d) => {
+        let a = (data.accounts || []).find((ac) => ac && ac.id === d.account_id);
+        return a && a.type === "Expense" ? sum + (Number(d.amount) || 0) : sum;
+      }, 0);
+      const originalAmt = expenseDebitTotal > 0 ? expenseDebitTotal : getDebitAmount(tx);
       const refundedAmt = Number(tx.refunded_amount) || 0;
       refundData.maxAmount = originalAmt - refundedAmt;
       refundData.amount = refundData.maxAmount;
@@ -4665,11 +4789,40 @@ const app = createApp({
       if (refundData.amount <= 0 || refundData.amount > refundData.maxAmount)
         return alert("輸入金額無效或大於可退餘額");
       if (!refundData.account) return alert("請選擇退款入帳帳戶");
-      let expAcc =
-        activeRefundTx.value.debits && activeRefundTx.value.debits[0]
-          ? activeRefundTx.value.debits[0].account_id
-          : null;
-      if (!expAcc) return alert("無法解析原始支出科目");
+      let expenseEntries = (activeRefundTx.value.debits || []).filter((d) => {
+        let a = (data.accounts || []).find((ac) => ac && ac.id === d.account_id);
+        return a && a.type === "Expense" && Number(d.amount) > 0;
+      });
+      if (!expenseEntries.length && activeRefundTx.value.debits && activeRefundTx.value.debits[0])
+        expenseEntries = [activeRefundTx.value.debits[0]];
+      if (!expenseEntries.length) return alert("無法解析原始支出科目");
+      let alreadyByAccount = {};
+      (data.transactions || []).forEach((item) => {
+        if (item && item.is_refund && item.ref_tx_id === activeRefundTx.value.id)
+          (item.credits || []).forEach((c) => {
+            alreadyByAccount[c.account_id] = (alreadyByAccount[c.account_id] || 0) + (Number(c.amount) || 0);
+          });
+      });
+      let remainingEntries = expenseEntries.map((d) => ({
+        account_id: d.account_id,
+        remaining: Math.max(0, (Number(d.amount) || 0) - (alreadyByAccount[d.account_id] || 0)),
+      })).filter((item) => item.remaining > 0);
+      if (!remainingEntries.length) return alert("此明細已無可退餘額");
+      let remainingTotal = remainingEntries.reduce((sum, item) => sum + item.remaining, 0);
+      let allocated = 0;
+      let refundCredits = remainingEntries.map((item, idx) => {
+        let amount = idx === remainingEntries.length - 1
+          ? Math.round((refundData.amount - allocated) * 100) / 100
+          : Math.round(refundData.amount * item.remaining / remainingTotal * 100) / 100;
+        amount = Math.min(item.remaining, Math.max(0, amount));
+        allocated += amount;
+        return { account_id: item.account_id, amount: amount };
+      }).filter((item) => item.amount > 0);
+      let residual = Math.round((refundData.amount - refundCredits.reduce((sum, item) => sum + item.amount, 0)) * 100) / 100;
+      if (Math.abs(residual) >= 0.01 && refundCredits.length) {
+        let target = refundCredits.reduce((best, item) => item.amount > best.amount ? item : best, refundCredits[0]);
+        target.amount = Math.round((target.amount + residual) * 100) / 100;
+      }
 
       let refundTx = {
         id: makeUniqueId("tx_refund_"),
@@ -4677,20 +4830,24 @@ const app = createApp({
         scope: activeRefundTx.value.scope,
         desc: `[退款沖銷] ${activeRefundTx.value.desc || activeRefundTx.value.description || ""}`,
         debits: [{ account_id: refundData.account, amount: amountForAccount(refundData.account, refundData.amount) }],
-        credits: [{ account_id: expAcc, amount: refundData.amount }],
+        credits: refundCredits,
         is_refund: true,
         ref_tx_id: activeRefundTx.value.id,
+        refund_amount: refundData.amount,
       };
       {
         let orig = activeRefundTx.value;
-        let origAmt = getDebitAmount(orig);
+        let origAmt = (orig.debits || []).reduce((sum, d) => {
+          let a = (data.accounts || []).find((ac) => ac && ac.id === d.account_id);
+          return a && a.type === "Expense" ? sum + (Number(d.amount) || 0) : sum;
+        }, 0) || getDebitAmount(orig);
         let ratio = origAmt > 0 ? Math.min(1, refundData.amount / origAmt) : 0;
         let contributions = Array.isArray(orig.savings_goal_contributions)
           ? orig.savings_goal_contributions
-          : (orig.tags || []).map((tag) => {
+          : Array.from(new Map((orig.tags || []).map((tag) => {
               let g = (data.savings_goals || []).find((x) => x && (x.name === tag || x.tag === tag));
-              return g ? { id: g.id, amount: origAmt } : null;
-            }).filter(Boolean);
+              return g ? [g.id, { id: g.id, amount: origAmt }] : null;
+            }).filter(Boolean)).values());
         refundTx.savings_goal_rollbacks = contributions.map((item) => ({
           id: item.id,
           amount: Math.round((Number(item.amount) || 0) * ratio * 100) / 100,
@@ -4706,7 +4863,10 @@ const app = createApp({
         (Number(activeRefundTx.value.refunded_amount) || 0) + refundData.amount;
       if (
         activeRefundTx.value.refunded_amount >=
-        getDebitAmount(activeRefundTx.value)
+        ((activeRefundTx.value.debits || []).reduce((sum, d) => {
+          let a = (data.accounts || []).find((ac) => ac && ac.id === d.account_id);
+          return a && a.type === "Expense" ? sum + (Number(d.amount) || 0) : sum;
+        }, 0) || getDebitAmount(activeRefundTx.value))
       )
         activeRefundTx.value.is_refunded = true;
       closeRefundModal();
@@ -4805,8 +4965,17 @@ const app = createApp({
           return false;
       }
 
+      let linkedReversals = (data.transactions || []).filter((item) =>
+        item && item.id !== id && item.ref_tx_id === id &&
+        (item.is_refund || String(item.id || "").startsWith("tx_reimb_")),
+      );
+      if (linkedReversals.length && !skipConfirm &&
+          !confirm("此明細有 " + linkedReversals.length + " 筆退款／報銷紀錄，將一併刪除，避免留下孤兒沖銷。確定繼續？"))
+        return false;
+
       // [Phase 3] 將此明細 ID 寫入墓碑防雲端覆蓋復活
       if (typeof trackDeletion === "function") trackDeletion(id);
+      linkedReversals.forEach((item) => trackDeletion(item.id));
 
       // [Phase 1] 若有圖片 ID，同步刪除 IndexedDB 中的實體檔案釋放硬碟空間
       if (tx && tx.receipt_image_id) {
@@ -4857,21 +5026,32 @@ const app = createApp({
             });
           }
         }
+        let rollbackByGoal = {};
+        linkedReversals.forEach((item) => {
+          (item.savings_goal_rollbacks || []).forEach((rb) => {
+            rollbackByGoal[rb.id] = (rollbackByGoal[rb.id] || 0) + (Number(rb.amount) || 0);
+          });
+        });
         contributions.forEach((item) => {
           let goal = (data.savings_goals || []).find((g) => g && g.id === item.id);
-          if (goal) goal.saved = Math.max(0, (Number(goal.saved) || 0) - (Number(item.amount) || 0));
+          let effective = Math.max(0, (Number(item.amount) || 0) - (rollbackByGoal[item.id] || 0));
+          if (goal) goal.saved = Math.max(0, (Number(goal.saved) || 0) - effective);
         });
       }
-      if (tx && tx.is_refund && tx.ref_tx_id) {
-        let orig = data.transactions.find((t) => t && t.id === tx.ref_tx_id);
+      if (tx && tx.is_refund) {
+        let orig = tx.ref_tx_id ? data.transactions.find((t) => t && t.id === tx.ref_tx_id) : null;
         if (orig) {
-          let refundAmt = getDebitAmount(tx);
+          let refundAmt = Number(tx.refund_amount) || (tx.credits || []).reduce((sum, c) => {
+            let a = (data.accounts || []).find((ac) => ac && ac.id === c.account_id);
+            return a && a.type === "Expense" ? sum + (Number(c.amount) || 0) : sum;
+          }, 0) || txBaseAmount(tx);
           orig.refunded_amount = Math.max(
             0,
             (Number(orig.refunded_amount) || 0) - refundAmt,
           );
           if (orig.refunded_amount < getDebitAmount(orig))
             orig.is_refunded = false;
+          orig.updated_at = Date.now();
         }
         (tx.savings_goal_rollbacks || []).forEach((item) => {
           let goal = (data.savings_goals || []).find((g) => g && g.id === item.id);
@@ -4881,7 +5061,7 @@ const app = createApp({
       if (tx && tx.id.startsWith("tx_reimb_") && tx.ref_tx_id) {
         let orig = data.transactions.find((t) => t && t.id === tx.ref_tx_id);
         if (orig) {
-          let reimbAmt = getDebitAmount(tx);
+          let reimbAmt = (tx.credits || []).reduce((sum, c) => sum + txEntryBaseAmount(c), 0) || txBaseAmount(tx);
           orig.reimbursed_amount = Math.max(
             0,
             (Number(orig.reimbursed_amount) || 0) - reimbAmt,
@@ -4936,7 +5116,12 @@ const app = createApp({
         if (proj) proj.is_settled = false;
       }
 
-      data.transactions.splice(idx, 1);
+      if (linkedReversals.length) {
+        let linkedIds = new Set(linkedReversals.map((item) => item.id));
+        data.transactions = data.transactions.filter((item) => item && !linkedIds.has(item.id));
+        idx = data.transactions.findIndex((t) => t && t.id === id);
+      }
+      if (idx >= 0) data.transactions.splice(idx, 1);
       autoBackup(true, true);
       updateCharts();
       return true;
@@ -5147,7 +5332,8 @@ const app = createApp({
         date.getUTCDate() !== day ||
         !isFinite(totalAmount) ||
         totalAmount <= 0 ||
-        salesAmount > totalAmount
+        salesAmount > totalAmount ||
+        (year + "-" + String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0")) > getLocalISODate()
       ) return null;
       return {
         invNumber: match[1],
@@ -5836,8 +6022,11 @@ const app = createApp({
 
       // 3. 智慧補全：未填標籤自動用名稱替代；未填日期則給予預設涵蓋極大範圍的日期
       let tagClean = (projectBudgetForm.tag || projectBudgetForm.name)
-        .replace("#", "")
+        .replace(/#/g, "")
         .trim();
+      if (!tagClean) return alert("請填寫專案標籤");
+      if ((data.project_budgets || []).some((p) => p && p.id !== editingProjectId.value && String(p.tag || "").replace(/#/g, "").trim() === tagClean))
+        return alert("已有相同標籤的專案，請改用不同標籤，避免同一筆支出重複計算");
       let sDate = projectBudgetForm.startDate || getLocalISODate();
       let eDate = projectBudgetForm.endDate || "2099-12-31";
 
@@ -5881,58 +6070,42 @@ const app = createApp({
     };
 
     const projectBudgetStats = computed(() => {
+      const txById = {};
+      (data.transactions || []).forEach((tx) => { if (tx && tx.id) txById[tx.id] = tx; });
+      const exactTag = (tx, tag) => {
+        if (!tx || !tag) return false;
+        if (Array.isArray(tx.tags) && tx.tags.map((t) => String(t).replace(/#/g, "").trim()).includes(tag)) return true;
+        let tokens = String(tx.desc || tx.description || "").match(/#[^\s#，。,.!?;；:：]+/g) || [];
+        return tokens.map((t) => t.substring(1)).includes(tag);
+      };
       return (data.project_budgets || [])
         .map((proj) => {
           if (!proj) return null;
           let spent = 0;
-          const txById = {};
-          (data.transactions || []).forEach((tx) => { if (tx && tx.id) txById[tx.id] = tx; });
+          let tag = String(proj.tag || "").replace(/#/g, "").trim();
           (data.transactions || []).forEach((tx) => {
-            if (
-              tx &&
-              tx.date >= proj.startDate &&
-              tx.date <= proj.endDate &&
-              !tx.is_refunded &&
-              !(tx.is_refund && tx.ref_tx_id && txById[tx.ref_tx_id] && txById[tx.ref_tx_id].is_refunded)
-            ) {
-              const tagSource = tx.is_refund && tx.ref_tx_id && txById[tx.ref_tx_id] ? txById[tx.ref_tx_id] : tx;
-              let hasTag =
-                (tagSource.tags && tagSource.tags.includes(proj.tag)) ||
-                (tagSource.desc && tagSource.desc.includes("#" + proj.tag)) ||
-                (tx.tags && tx.tags.includes(proj.tag));
-              if (hasTag) {
-                let txNetCost = 0;
-                // 借方 (費用增加) => 專案開銷增加
-                (tx.debits || []).forEach((d) => {
-                  let a = (data.accounts || []).find(
-                    (ac) => ac && ac.id === d.account_id,
-                  );
-                  if (a && a.type === "Expense") {
-                    txNetCost += Number(d.amount) || 0;
-                  }
-                });
-                // 貸方 (退款費用減少 或 收入增加) => 專案開銷減少 (補血)
-                (tx.credits || []).forEach((c) => {
-                  let a = (data.accounts || []).find(
-                    (ac) => ac && ac.id === c.account_id,
-                  );
-                  if (a && (a.type === "Expense" || a.type === "Income")) {
-                    txNetCost -= Number(c.amount) || 0;
-                  }
-                });
-                spent += txNetCost;
-              }
-            }
+            if (!tx) return;
+            if (dashboardScope.value !== "all" && tx.scope !== dashboardScope.value) return;
+            const original = tx.is_refund && tx.ref_tx_id ? txById[tx.ref_tx_id] : null;
+            if (tx.is_refund && tx.ref_tx_id && !original) return;
+            const inPeriod = tx.date >= proj.startDate && tx.date <= proj.endDate;
+            const originalInPeriod = original && original.date >= proj.startDate && original.date <= proj.endDate;
+            if (!inPeriod && !originalInPeriod) return;
+            if (!exactTag(tx, tag) && !exactTag(original, tag)) return;
+            (tx.debits || []).forEach((d) => {
+              let a = (data.accounts || []).find((ac) => ac && ac.id === d.account_id);
+              if (a && (a.type === "Expense" || a.type === "Income")) spent += Number(d.amount) || 0;
+            });
+            (tx.credits || []).forEach((c) => {
+              let a = (data.accounts || []).find((ac) => ac && ac.id === c.account_id);
+              if (a && (a.type === "Expense" || a.type === "Income")) spent -= Number(c.amount) || 0;
+            });
           });
-          // 確保計算比例與剩餘額度
           return {
             ...proj,
             spent,
             remaining: proj.limit - spent,
-            pct: Math.max(
-              0,
-              Math.min(Math.round((spent / proj.limit) * 100), 100),
-            ),
+            pct: Math.max(0, Math.min(Math.round((spent / proj.limit) * 100), 100)),
           };
         })
         .filter(Boolean);
@@ -6279,6 +6452,9 @@ const app = createApp({
         return alert("請填妥排程資訊，金額必須大於 0");
       if (!Number.isInteger(Number(newRecurring.day)) || Number(newRecurring.day) < 1 || Number(newRecurring.day) > 31)
         return alert("每月執行日必須是 1 到 31 的整數");
+      let categoryAcc = (data.accounts || []).find((a) => a && a.id === newRecurring.categoryAcc);
+      if (newRecurring.categoryAcc && (!categoryAcc || categoryAcc.type !== (newRecurring.type === "income" ? "Income" : "Expense")))
+        return alert("排程分類與收支類型不符，請重新選擇");
       data.recurring.push({
         id: makeUniqueId("rec_"),
         type: newRecurring.type,
@@ -6286,12 +6462,15 @@ const app = createApp({
         amount: newRecurring.amount,
         day: newRecurring.day,
         account: newRecurring.account,
+        category_acc: newRecurring.categoryAcc || "",
+        start_date: getLocalISODate(),
         created_at: Date.now(),
         start_month: getLocalISODate().substring(0, 7),
       });
       newRecurring.desc = "";
       newRecurring.amount = null;
       newRecurring.day = 1;
+      newRecurring.categoryAcc = "";
       autoBackup(true, true);
       alert("✅ 排程建立成功！");
     };
@@ -6504,6 +6683,8 @@ const app = createApp({
       (data.installments || []).forEach((inst) => {
         if (!inst || !inst.next_month) return;
         while (inst.paid_periods < inst.periods && inst.next_month <= curM) {
+          let dueDayNum = Math.min(Number(inst.date_day) || 1, new Date(Number(inst.next_month.substring(0, 4)), Number(inst.next_month.substring(5, 7)), 0).getDate());
+          if (inst.next_month === curM && today < dueDayNum) break;
           let existingInstTx = (data.transactions || []).some((tx) =>
             tx && tx.inst_id === inst.id && String(tx.date || "").substring(0, 7) === inst.next_month,
           );
@@ -6572,7 +6753,8 @@ const app = createApp({
         while (cursor <= curM && guard++ < 600) {
           let isCurrent = cursor === curM;
           let clampedDay = Math.min(day, new Date(Number(cursor.substring(0, 4)), Number(cursor.substring(5, 7)), 0).getDate());
-          if (!isCurrent || today >= clampedDay) {
+          let occurrenceDate = cursor + "-" + String(clampedDay).padStart(2, "0");
+          if ((!isCurrent || today >= clampedDay) && (!rec.start_date || occurrenceDate >= rec.start_date)) {
             let txId = "tx_rec_" + rec.id + "_" + cursor;
             let exists = (data.transactions || []).some((tx) => tx && tx.id === txId);
             if (!exists && !(data.deleted_ids || []).includes(txId)) {
@@ -6587,16 +6769,30 @@ const app = createApp({
                 recurring_id: rec.id,
               };
               if (rec.type === "expense") {
-                let sub = data.accounts.find((a) => a && a.type === "Expense" && a.name === rec.desc);
-                let expFallback = data.accounts.find((a) => a && a.type === "Expense" && a.id !== "5102" && a.id !== "5103" && /其他|雜項|未分類/.test(a.name || ""))
-                  || data.accounts.find((a) => a && a.type === "Expense" && a.id !== "5102" && a.id !== "5103" && !a.is_hidden);
-                txObj.debits.push({ account_id: sub ? sub.id : expFallback ? expFallback.id : "5102", amount: rec.amount });
+                let sub = data.accounts.find((a) => a && a.id === rec.category_acc && a.type === "Expense")
+                  || data.accounts.find((a) => a && a.type === "Expense" && a.name === rec.desc)
+                  || data.accounts.find((a) => a && a.type === "Expense" && /房租|租金|住房/.test(rec.desc || "") && /房租|租金|住房|居住/.test((a.name || "") + (a.category || "")))
+                  || data.accounts.find((a) => a && a.type === "Expense" && a.id !== "5102" && a.id !== "5103" && /其他|雜項|未分類/.test(a.name || ""));
+                if (!sub) {
+                  sub = { id: "exp_recurring_other", name: "其他支出", type: "Expense", category: "未分類", currency: "TWD", is_hidden: false, icon: "🏷️" };
+                  if (!data.accounts.some((a) => a && a.id === sub.id)) data.accounts.push(sub);
+                  if (!data.main_categories) data.main_categories = { Expense: [], Income: [] };
+                  if (!data.main_categories.Expense.includes("未分類")) data.main_categories.Expense.push("未分類");
+                }
+                txObj.debits.push({ account_id: sub.id, amount: rec.amount });
                 txObj.credits.push({ account_id: rec.account, amount: amountForAccount(rec.account, rec.amount) });
               } else {
-                let sub = data.accounts.find((a) => a && a.type === "Income" && a.name === rec.desc);
-                let fallback = data.accounts.find((a) => a && a.type === "Income" && a.id !== "4201" && a.id !== "4202");
+                let sub = data.accounts.find((a) => a && a.id === rec.category_acc && a.type === "Income")
+                  || data.accounts.find((a) => a && a.type === "Income" && a.name === rec.desc)
+                  || data.accounts.find((a) => a && a.type === "Income" && a.id !== "4201" && a.id !== "4202" && /其他|雜項|未分類/.test(a.name || ""));
+                if (!sub) {
+                  sub = { id: "inc_recurring_other", name: "其他收入", type: "Income", category: "未分類", currency: "TWD", is_hidden: false, icon: "💰" };
+                  if (!data.accounts.some((a) => a && a.id === sub.id)) data.accounts.push(sub);
+                  if (!data.main_categories) data.main_categories = { Expense: [], Income: [] };
+                  if (!data.main_categories.Income.includes("未分類")) data.main_categories.Income.push("未分類");
+                }
                 txObj.debits.push({ account_id: rec.account, amount: amountForAccount(rec.account, rec.amount) });
-                txObj.credits.push({ account_id: sub ? sub.id : fallback ? fallback.id : "4201", amount: rec.amount });
+                txObj.credits.push({ account_id: sub.id, amount: rec.amount });
               }
               data.transactions.unshift(txObj);
             }
@@ -6979,7 +7175,9 @@ const app = createApp({
       );
 
       if (twdInvestments.length === 0) {
-        if (!isSilent) alert("目前無持股需要更新");
+        let hasHoldings = (data.investments || []).some((i) => i && Number(i.shares) > 0);
+        if (!isSilent && hasHoldings) openManualStockModal();
+        else if (!isSilent) alert("目前無持股需要更新");
         return;
       }
 
@@ -7898,9 +8096,16 @@ const app = createApp({
 
             let validTransactions = [];
             let invalidDateCount = 0;
+            let invalidTxCount = 0;
+            let missingIdCount = 0;
+            let zeroTxCount = 0;
             (p.transactions || []).forEach((tx) => {
-              if (!tx) return;
+              if (!tx || typeof tx !== "object") { invalidTxCount++; return; }
               if (!isValidDateString(tx.date)) { invalidDateCount++; return; }
+              if (!tx.id) {
+                tx.id = makeUniqueId("tx_import_");
+                missingIdCount++;
+              }
 
               if (
                 tx.invest_action &&
@@ -7919,6 +8124,7 @@ const app = createApp({
                     console.warn(
                       `⚠️ 未輸入有效股數，明細「${tx.desc}」已略過。`,
                     );
+                    invalidTxCount++;
                     return;
                   }
                   tx.invest_shares = s;
@@ -7956,6 +8162,7 @@ const app = createApp({
                 isInvalid = true;
               }
 
+              if (isInvalid) invalidTxCount++;
               if (!isInvalid) {
                 const accountMap = {};
                 (data.accounts || []).concat(p.accounts || []).forEach((a) => { if (a && a.id) accountMap[a.id] = a; });
@@ -7972,8 +8179,10 @@ const app = createApp({
                 const creditBase = (tx.credits || []).reduce((sum, entry) => sum + entryBase(entry), 0);
                 if (!isFinite(debitBase) || !isFinite(creditBase) || Math.abs(debitBase - creditBase) > 0.02) {
                   console.warn("略過借貸不平衡的匯入明細", tx.desc, debitBase, creditBase);
+                  invalidTxCount++;
                   return;
                 }
+                if (debitBase <= 0 && creditBase <= 0) { zeroTxCount++; return; }
                 validTransactions.push(tx);
               }
             });
@@ -8099,29 +8308,30 @@ const app = createApp({
               mergeArray(data.split_records, p.split_records); // 分帳紀錄也採合併
 
               const localTxs = data.transactions || [];
+              const contentSig = (tx) => {
+                const sig = (entries) => (entries || [])
+                  .map((e) => (e ? e.account_id : "") + ":" + (Number(e && e.amount) || 0))
+                  .sort().join("|");
+                return [tx.date, tx.scope, tx.desc, sig(tx.debits), sig(tx.credits)].join("||");
+              };
+              const existingContentCounts = {};
+              localTxs.forEach((localTx) => {
+                if (!localTx) return;
+                let sig = contentSig(localTx);
+                existingContentCounts[sig] = (existingContentCounts[sig] || 0) + 1;
+              });
+              const seenImportIds = new Set();
               (p.transactions || []).forEach((tx) => {
                 if (!tx) return;
                 if (tx.id && importDeletedIds.has(tx.id)) { duplicateCount++; return; }
-
-                let isDuplicateById = localTxs.some(
+                if (tx.id && seenImportIds.has(tx.id)) { duplicateCount++; return; }
+                if (tx.id) seenImportIds.add(tx.id);
+                let isDuplicateById = !!(tx.id && localTxs.some(
                   (localTx) => localTx && localTx.id === tx.id,
-                );
-                let isDuplicateByContent = localTxs.some((localTx) => {
-                  if (!localTx) return false;
-                  if (
-                    localTx.date !== tx.date ||
-                    localTx.scope !== tx.scope ||
-                    localTx.desc !== tx.desc
-                  )
-                    return false;
-
-                  const sig = (entries) => (entries || [])
-                    .map((e) => (e ? e.account_id : "") + ":" + (Number(e && e.amount) || 0))
-                    .sort().join("|");
-                  return sig(localTx.debits) === sig(tx.debits) &&
-                    sig(localTx.credits) === sig(tx.credits);
-                });
-
+                ));
+                let sig = contentSig(tx);
+                let isDuplicateByContent = !isDuplicateById && (existingContentCounts[sig] || 0) > 0;
+                if (isDuplicateByContent) existingContentCounts[sig]--;
                 if (isDuplicateById || isDuplicateByContent) {
                   duplicateCount++;
                 } else {
@@ -8179,6 +8389,11 @@ const app = createApp({
             updateCharts();
             if (typeof refreshIcons === "function") refreshIcons();
 
+            let importWarnings = "";
+            if (missingIdCount > 0) importWarnings += `\n⚠️ 有 ${missingIdCount} 筆明細缺少 ID，已自動產生新 ID。`;
+            if (invalidDateCount > 0) importWarnings += `\n⚠️ 已略過 ${invalidDateCount} 筆日期無效明細。`;
+            if (invalidTxCount > 0) importWarnings += `\n⚠️ 已略過 ${invalidTxCount} 筆格式／借貸不平衡明細。`;
+            if (zeroTxCount > 0) importWarnings += `\n⚠️ 已略過 ${zeroTxCount} 筆零金額明細。`;
             if (successCount > 0) {
               let msg = doMerge
                 ? `✅ 成功合併匯入 ${successCount} 筆新明細！`
@@ -8186,13 +8401,13 @@ const app = createApp({
               msg += `\n(您原有的自訂帳戶與科目皆已安全保留)`;
               if (duplicateCount > 0)
                 msg += `\n\n⚠️ 已自動攔截並略過 ${duplicateCount} 筆「已存在系統中」的重複明細。`;
-              alert(msg);
+              alert(msg + importWarnings);
             } else if (duplicateCount > 0) {
               alert(
-                `🛡️ 檔案內的所有明細 (${duplicateCount}筆) 系統中皆已存在，已自動略過以防止重複記帳。`,
+                `🛡️ 檔案內的所有明細 (${duplicateCount}筆) 系統中皆已存在，已自動略過以防止重複記帳。` + importWarnings,
               );
             } else {
-              alert("⚠️ 找不到可新增的有效明細。");
+              alert("⚠️ 找不到可新增的有效明細。" + importWarnings);
             }
           }
         } catch (err) {
@@ -8234,7 +8449,8 @@ const app = createApp({
           let successCount = 0;
           let duplicateCount = 0;
           let invalidCount = 0;
-          let damagedDetailCount = 0;
+          let damagedDetailRows = new Set();
+          let invalidMetadataCount = 0;
 
           const getOrCreateAccount = (accName, isDebit, preferredId, meta) => {
             if (preferredId) {
@@ -8245,7 +8461,7 @@ const app = createApp({
             let cleanInput = clean(accName).trim();
             // 匯出科目名稱可能帶圖示，匯入時先剝除圖示再比對。
             let nameOnly = cleanInput.replace(/^[^\w\u4e00-\u9fa5]+/u, "").trim() || cleanInput;
-            let target = (data.accounts || []).find((a) => {
+            let target = preferredId ? null : (data.accounts || []).find((a) => {
               if (!a) return false;
               let rawName = String(a.name || "").trim();
               let iconName = a.icon ? a.icon + " " + rawName : rawName;
@@ -8277,8 +8493,15 @@ const app = createApp({
               icon: meta && meta.account_icon ? meta.account_icon : icon,
             };
             if (meta && meta.account_contra) newAcc.is_contra = true;
-            if (meta && meta.account_billing_day) newAcc.billing_day = Number(meta.account_billing_day) || null;
-            if (meta && meta.account_payment_due_day) newAcc.payment_due_day = Number(meta.account_payment_due_day) || null;
+            const validDay = (value) => Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= 31 ? Number(value) : null;
+            if (meta && meta.account_billing_day) {
+              newAcc.billing_day = validDay(meta.account_billing_day);
+              if (!newAcc.billing_day) invalidMetadataCount++;
+            }
+            if (meta && meta.account_payment_due_day) {
+              newAcc.payment_due_day = validDay(meta.account_payment_due_day);
+              if (!newAcc.payment_due_day) invalidMetadataCount++;
+            }
             if (meta && meta.account_category) newAcc.category = meta.account_category;
             if (meta && meta.account_currency && meta.account_currency !== "TWD" && Number(meta.account_rate) > 0 &&
                 !(Number(data.currencyRates[meta.account_currency]) > 0))
@@ -8292,7 +8515,7 @@ const app = createApp({
             data.accounts.push(newAcc);
             return newId;
           };
-          const parseEntries = (jsonText, isDebit) => {
+          const parseEntries = (jsonText, isDebit, rowIndex) => {
             if (!jsonText) return null;
             try {
               const parsed = JSON.parse(jsonText);
@@ -8307,7 +8530,7 @@ const app = createApp({
               }
               return entries;
             } catch (err) {
-              damagedDetailCount++;
+              damagedDetailRows.add(rowIndex);
               return null;
             }
           };
@@ -8326,12 +8549,12 @@ const app = createApp({
             const tagsStr = clean(cell(cols, col.tags));
             const importedId = clean(cell(cols, col.id)).trim();
             if (typeof isValidDateString === "function" && !isValidDateString(dateStr)) { invalidCount++; continue; }
-            let debits = parseEntries(cell(cols, col.debitEntries), true);
-            let credits = parseEntries(cell(cols, col.creditEntries), false);
+            let debits = parseEntries(cell(cols, col.debitEntries), true, i);
+            let credits = parseEntries(cell(cols, col.creditEntries), false, i);
             let txInfo = null;
             const txInfoText = cell(cols, col.txInfo);
             if (txInfoText) {
-              try { txInfo = JSON.parse(txInfoText); } catch (err) { damagedDetailCount++; }
+              try { txInfo = JSON.parse(txInfoText); } catch (err) { damagedDetailRows.add(i); }
             }
             const isStockDividend = !!(txInfo && txInfo.invest_action === "stock_dividend" && txInfo.invest_symbol && Number(txInfo.invest_shares) > 0);
             const detailedAmount = debits ? debits.reduce((sum, entry) => sum + entry.amount, 0) : amount;
@@ -8361,8 +8584,10 @@ const app = createApp({
               let paymentAccId = getOrCreateAccount(creditStr, false);
               if (!paymentAccId) { invalidCount++; continue; }
               let isDuplicate = (data.transactions || []).some((tx) =>
-                tx && tx.date === dateStr && tx.scope === scope && tx.desc === targetDesc &&
-                tx.invest_action === investAction && tx.invest_symbol === investSymbol && tx.invest_shares === investShares
+                tx && ((importedId && tx.id === importedId) ||
+                (tx.date === dateStr && tx.scope === scope && tx.desc === targetDesc &&
+                tx.invest_action === investAction && tx.invest_symbol === investSymbol && tx.invest_shares === investShares &&
+                Math.abs(txBaseAmount(tx) - amount) < 0.01))
               );
               if (isDuplicate) { duplicateCount++; continue; }
               let inv = (data.investments || []).find((item) => item && item.symbol === investSymbol);
@@ -8478,7 +8703,8 @@ const app = createApp({
           let msg = successCount > 0 ? `✅ 成功匯入 ${successCount} 筆明細！` : "⚠️ 找不到可匯入的有效明細。";
           if (duplicateCount > 0) msg += `\n🛡️ 已略過 ${duplicateCount} 筆重複明細。`;
           if (invalidCount > 0) msg += `\n⚠️ 已略過 ${invalidCount} 筆日期／金額／格式無效明細。`;
-          if (damagedDetailCount > 0) msg += `\n⚠️ 有 ${damagedDetailCount} 筆借貸明細 JSON 已損壞，已改用摘要欄位還原，請檢查該幾筆。`;
+          if (damagedDetailRows.size > 0) msg += `\n⚠️ 有 ${damagedDetailRows.size} 列借貸明細 JSON 已損壞，已改用摘要欄位還原，請檢查該幾列。`;
+          if (invalidMetadataCount > 0) msg += `\n⚠️ 有 ${invalidMetadataCount} 個信用卡結帳／繳款日無效，已忽略該設定。`;
           alert(msg);
         } catch (err) {
           alert("匯入失敗: " + err.message);
@@ -8963,6 +9189,7 @@ const app = createApp({
       activeLoan,
       rateData,
       newRecurring,
+      recurringCategoryAccounts,
       newQuickEntry,
       currentModeQuickEntries,
       addQuickEntry,

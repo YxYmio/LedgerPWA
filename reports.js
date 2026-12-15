@@ -54,13 +54,18 @@ const calculateBalanceSheet = (accounts, transactions, investments, dateRates, e
     
     let faNet = calculateBalanceAsOf(accounts, transactions, '1201', ed) - Math.abs(calculateBalanceAsOf(accounts, transactions, '1201-DEP', ed));
     if(faNet !== 0) { nonCurAssts.push({ name: '固定資產淨值', amount: faNet }); tAssets += faNet; }
+    // 外幣資產／負債以期末匯率重估，損益與期初權益為 TWD；
+    // 差額即未實現匯兌／估值損益，計入保留盈餘使資產負債表平衡。
+    let fxGainLoss = tAssets - tLiab - initEq - retainedEarn;
+    if (Math.abs(fxGainLoss) < 0.005) fxGainLoss = 0;
+    retainedEarn += fxGainLoss;
 
     return { 
         currentAssetsList: curAssts, nonCurrentAssetsList: nonCurAssts, liabList: liabs, 
         currentAssets: curAssts.reduce((s,x)=>s+(x&&x.amount?x.amount:0),0), 
         nonCurrentAssets: nonCurAssts.reduce((s,x)=>s+(x&&x.amount?x.amount:0),0), 
-        totalAssets: tAssets, totalLiab: tLiab, initialEquity: initEq, 
-        retainedEarnings: retainedEarn, totalEquity: initEq + retainedEarn 
+        totalAssets: tAssets, totalLiab: tLiab, initialEquity: initEq,
+        retainedEarnings: retainedEarn, totalEquity: initEq + retainedEarn, fxGainLoss: fxGainLoss 
     };
 };
 
@@ -74,7 +79,7 @@ const calculateIncomeStatement = (accounts, transactions, startDate, endDate) =>
     (transactions || []).forEach(tx => {
         if (!tx || tx.date < sd || tx.date > ed || tx.is_refunded) return;
         // 全額退款原明細已排除，退款沖銷同步排除；部分退款保留沖銷，與 dashboard／預算口徑一致。
-        if (tx.is_refund && tx.ref_tx_id && txById[tx.ref_tx_id] && txById[tx.ref_tx_id].is_refunded) return;
+        if (tx.is_refund && tx.ref_tx_id && (!txById[tx.ref_tx_id] || txById[tx.ref_tx_id].is_refunded)) return;
         (tx.credits||[]).forEach(c => {
             let a = accounts.find(ac=>ac && ac.id===c.account_id);
             if (a && a.type === 'Income') rev[a.name] = (rev[a.name]||0) + Number(c.amount);
@@ -129,15 +134,23 @@ const calculateCashFlow = (accounts, transactions, startDate, endDate, dateRates
         });
 
         if (cashChange !== 0) {
-            let isInv = false, isFin = false;
-            nonCashTypes.forEach(t => {
-                if (t.includes('1103') || t.includes('1201') || t.includes('4201') || t.includes('4202')) isInv = true;
-                if (t.includes('Liability') || t.includes('Equity')) isFin = true;
-            });
-
-            if (isInv) inv += cashChange;
-            else if (isFin) fin += cashChange;
-            else op += cashChange;
+            // 逐分錄分配：貸款本金屬融資、利息屬營業；信用卡繳款是清償營業支出。
+            let allocated = 0;
+            const classify = (entry, sign) => {
+                let a = accounts.find(ac=>ac && ac.id===entry.account_id);
+                if (!a || isCashAcc(entry.account_id)) return;
+                let rate = (a.type === 'Asset' || a.type === 'Liability') ? ((dateRates && dateRates[a.currency || 'TWD']) || 1) : 1;
+                let cashPart = -sign * (Number(entry.amount) || 0) * rate;
+                let isCard = a.type === 'Liability' && (a.billing_day || /信用卡|卡費/.test(a.name || ''));
+                if (['1103','1201','1201-DEP','4201','4202'].includes(a.id) || (a.type === 'Asset' && a.id !== '1104')) inv += cashPart;
+                else if (a.type === 'Equity' || (a.type === 'Liability' && !isCard)) fin += cashPart;
+                else op += cashPart;
+                allocated += cashPart;
+            };
+            (tx.debits||[]).forEach(d => classify(d, 1));
+            (tx.credits||[]).forEach(c => classify(c, -1));
+            let residual = cashChange - allocated;
+            if (Math.abs(residual) >= 0.005) op += residual;
         }
     });
     return { op, inv, fin, net: op + inv + fin, startCash, endCash };

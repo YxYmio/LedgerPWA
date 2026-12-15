@@ -301,3 +301,10 @@ body {
 .swipe-container::-webkit-scrollbar {
   display: none; /* Chrome/Safari/Opera */
 }
+
+/* 長表單彈窗在矮螢幕可捲動，避免內容被裁切。 */
+.fixed.inset-0 > div {
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

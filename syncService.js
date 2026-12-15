@@ -75,6 +75,7 @@ const SyncService = {
       });
     };
     let conflicts = 0;
+    let syncWarnings = [];
     const stamp = (item) => {
       if (!item) return 0;
       let v = item.updated_at || item.updatedAt || item.last_modified || item.lastModified || 0;
@@ -150,7 +151,18 @@ const SyncService = {
           }
           deleted.add(tx.id);
         }
-        else keptRollovers.push(tx);
+        else {
+          let partial = source && source.length ? keptRollovers.find((kept) => {
+            if ((kept.scope || "personal") !== scope) return false;
+            let keptSource = Array.isArray(kept.rollover_source_ids) ? kept.rollover_source_ids : null;
+            if (!keptSource || !keptSource.length) return false;
+            let keptSet = new Set(keptSource);
+            let overlap = source.filter((id) => keptSet.has(id)).length;
+            return overlap > 0 && overlap < Math.min(source.length, keptSource.length);
+          }) : null;
+          if (partial) syncWarnings.push("兩台裝置瘦身來源部分重疊，共同明細可能重複計算；已保留兩筆結轉未自動刪除，請先匯出備份並檢查餘額。");
+          keptRollovers.push(tx);
+        }
       });
       if (rollovers.length) {
         data.transactions = (data.transactions || []).filter((tx) => tx && !deleted.has(tx.id));
@@ -282,7 +294,7 @@ const SyncService = {
       if (d1 !== d2) return d1 < d2 ? 1 : -1;
       return String(b && b.id ? b.id : "").localeCompare(String(a && a.id ? a.id : ""));
     });
-    return { conflicts: conflicts, deletedCount: deleted.size };
+    return { conflicts: conflicts, deletedCount: deleted.size, warnings: syncWarnings };
   },
 
   async syncWithDrive(context, isManual = false) {
@@ -497,7 +509,9 @@ const SyncService = {
             );
             completePlainDriveMigration();
             updateCharts();
-            if (mergeResult.conflicts > 0)
+            if (mergeResult.warnings && mergeResult.warnings.length)
+              alert("⚠️ " + mergeResult.warnings.join("\n"));
+            else if (mergeResult.conflicts > 0)
               alert("⚠️ 同步發現 " + mergeResult.conflicts + " 筆同 ID 衝突，已保留較新／雲端版本，避免舊資料覆蓋。請檢查最近編輯內容。");
             else if (isManual)
               alert("✅ 多裝置資料已自動智慧合併，並同步至最新狀態！");
