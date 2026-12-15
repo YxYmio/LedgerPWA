@@ -201,6 +201,7 @@ const getCreditCardCycle = (account, transactions, accounts, todayStr) => {
   const todayIso = iso(today);
   let statementAmount = 0;
   let paidAmount = 0;
+  let refundAdjustment = 0;
   const accountById = {};
   (accounts || []).forEach((a) => { if (a && a.id) accountById[a.id] = a; });
   (transactions || []).forEach((tx) => {
@@ -222,6 +223,7 @@ const getCreditCardCycle = (account, transactions, accounts, todayStr) => {
         return source && source.type === "Asset";
       });
       if (paidFromAsset) paidAmount += debitToCard;
+      else if (tx.is_refund) refundAdjustment += debitToCard;
     }
   });
   // 瘦身切點若落在結帳日之後，期初分錄日期會晚於結帳日，單看保留明細會把本期應繳算成 0。
@@ -242,7 +244,7 @@ const getCreditCardCycle = (account, transactions, accounts, todayStr) => {
     paidAmount += rolloverPaid;
   }
   statementAmount = Math.max(0, statementAmount);
-  const remainingAmount = Math.max(0, statementAmount - paidAmount);
+  const remainingAmount = Math.max(0, statementAmount - paidAmount - refundAdjustment);
   let dueDate = null;
   let daysUntilDue = null;
   if (paymentDueDay) {
@@ -267,6 +269,7 @@ const getCreditCardCycle = (account, transactions, accounts, todayStr) => {
     daysUntilDue: daysUntilDue,
     statementAmount: statementAmount,
     paidAmount: paidAmount,
+    refundAdjustment: refundAdjustment,
     remainingAmount: remainingAmount,
     isPaid: isPaid,
     isOverdue: isOverdue,
@@ -315,12 +318,12 @@ const optimizeSettlements = (balances) => {
   let debtors = [];
   let creditors = [];
 
-  // 拆分債務人(-)與債權人(+)
+  // 拆分債務人(-)與債權人(+)；以分（cent）為單位保留小數總額，
+  // 避免逐筆 Math.round 後結算總額與分攤總額不一致。
   for (let member in balances) {
-    let amount = balances[member];
-    // 處理浮點數誤差，只處理大於 1 元的帳
-    if (amount < -0.5) debtors.push({ member, amount: Math.abs(amount) });
-    else if (amount > 0.5) creditors.push({ member, amount });
+    let amountCents = Math.round((Number(balances[member]) || 0) * 100);
+    if (amountCents < 0) debtors.push({ member, amount: Math.abs(amountCents) });
+    else if (amountCents > 0) creditors.push({ member, amount: amountCents });
   }
 
   // 金額由大到小排序，優先抵銷大額債務，確保最佳化
@@ -335,22 +338,21 @@ const optimizeSettlements = (balances) => {
     let debtor = debtors[i];
     let creditor = creditors[j];
 
-    let settleAmount = Math.min(debtor.amount, creditor.amount);
-    settleAmount = Math.round(settleAmount);
+    let settleCents = Math.min(debtor.amount, creditor.amount);
 
-    if (settleAmount > 0) {
+    if (settleCents > 0) {
       settlements.push({
         from: debtor.member,
         to: creditor.member,
-        amount: settleAmount,
+        amount: settleCents / 100,
       });
     }
 
-    debtor.amount -= settleAmount;
-    creditor.amount -= settleAmount;
+    debtor.amount -= settleCents;
+    creditor.amount -= settleCents;
 
-    if (debtor.amount < 0.5) i++;
-    if (creditor.amount < 0.5) j++;
+    if (debtor.amount <= 0) i++;
+    if (creditor.amount <= 0) j++;
   }
 
   return settlements;
@@ -516,6 +518,7 @@ const parseVoiceCommand = (text, accounts = []) => {
     let section = 0;
     let pending = null;
     let lastUnit = 1;
+    let explicitZero = false;
     let index = 0;
     while (index < integerPart.length) {
       const rest = integerPart.substring(index);
@@ -530,7 +533,10 @@ const parseVoiceCommand = (text, accounts = []) => {
       const ch = integerPart[index];
       if (Object.prototype.hasOwnProperty.call(chineseDigits, ch)) {
         const value = chineseDigits[ch];
-        if (pending === null) pending = value;
+        if (value === 0 && pending === null && (section > 0 || total > 0)) {
+          explicitZero = true;
+          pending = 0;
+        } else if (pending === null) pending = value;
         else if (pending === 0) pending = value;
         else {
           // 一二三這類連續讀法視為 123；一般單位寫法不會連續出現兩個數字。
@@ -539,12 +545,14 @@ const parseVoiceCommand = (text, accounts = []) => {
         }
         index++;
       } else if (smallUnits[ch]) {
+        explicitZero = false;
         const unit = smallUnits[ch];
         section += (pending === null ? 1 : pending) * unit;
         pending = null;
         lastUnit = unit;
         index++;
       } else if (bigUnits[ch]) {
+        explicitZero = false;
         const unit = bigUnits[ch];
         section += pending === null ? 0 : pending;
         if (section === 0) section = 1;
@@ -559,7 +567,9 @@ const parseVoiceCommand = (text, accounts = []) => {
     }
     if (pending !== null) {
       // 口語省略尾單位：一百五=150、兩千五=2500、一萬二=12000。
-      if (lastUnit >= 10 && (section > 0 || total > 0)) section += pending * (lastUnit / 10);
+      // 明確零讀法：一百零五=105、一千零五=1005，尾數為個位。
+      if (explicitZero) section += pending;
+      else if (lastUnit >= 10 && (section > 0 || total > 0)) section += pending * (lastUnit / 10);
       else section += pending;
     }
     let value = total + section;
@@ -682,6 +692,27 @@ const patchAccountIcons = (accountsList) => {
 };
 
 const setupDefaultData = (data, defaultCategories) => {
+  const defaults = defaultCategories || {};
+  const defaultExpense = Array.isArray(defaults.Expense) ? defaults.Expense : [];
+  const defaultIncome = Array.isArray(defaults.Income) ? defaults.Income : [];
+  const defaultQuickTags = Array.isArray(defaults.QuickTags) ? defaults.QuickTags : [];
+  const hadAccounts = Array.isArray(data.accounts) && data.accounts.length > 0;
+  const hasExistingBookData =
+    hadAccounts ||
+    (Array.isArray(data.transactions) && data.transactions.length > 0) ||
+    (Array.isArray(data.investments) && data.investments.length > 0) ||
+    (Array.isArray(data.fixed_assets) && data.fixed_assets.length > 0) ||
+    (Array.isArray(data.installments) && data.installments.length > 0) ||
+    (Array.isArray(data.loans) && data.loans.length > 0) ||
+    (Array.isArray(data.recurring) && data.recurring.length > 0) ||
+    (Array.isArray(data.savings_goals) && data.savings_goals.length > 0) ||
+    (Array.isArray(data.split_projects) && data.split_projects.length > 0) ||
+    (Array.isArray(data.split_records) && data.split_records.length > 0) ||
+    (Array.isArray(data.deleted_ids) && data.deleted_ids.length > 0) ||
+    (Array.isArray(data.deleted_keys) && data.deleted_keys.length > 0);
+  // 舊帳本沒有此旗標時，只要已有帳戶或紀錄就視為已初始化；
+  // 使用者刪光分類／快速標籤後不可在每次載入或同步時自動回填。
+  const neverInitialized = data.defaults_initialized !== true && !hasExistingBookData;
   if (!data.transactions) data.transactions = [];
   if (!data.investments) data.investments = [];
   if (!data.fixed_assets) data.fixed_assets = [];
@@ -701,13 +732,14 @@ const setupDefaultData = (data, defaultCategories) => {
   if (!data.split_records) data.split_records = [];
 
   if (!data.accounts || data.accounts.length === 0) {
-    data.main_categories.Expense = defaultCategories.Expense.map(
-      (c) => c.category,
-    );
-    data.main_categories.Income = defaultCategories.Income.map(
-      (c) => c.category,
-    );
-    data.quick_tags = [...defaultCategories.QuickTags];
+    if (neverInitialized) {
+      if (!Array.isArray(data.main_categories.Expense) || data.main_categories.Expense.length === 0)
+        data.main_categories.Expense = defaultExpense.map((c) => c.category);
+      if (!Array.isArray(data.main_categories.Income) || data.main_categories.Income.length === 0)
+        data.main_categories.Income = defaultIncome.map((c) => c.category);
+      if (!Array.isArray(data.quick_tags) || data.quick_tags.length === 0)
+        data.quick_tags = [...defaultQuickTags];
+    }
 
     let defaultAccs = [
       {
@@ -810,7 +842,7 @@ const setupDefaultData = (data, defaultCategories) => {
       },
     ];
 
-    defaultCategories.Expense.forEach((cat) => {
+    defaultExpense.forEach((cat) => {
       cat.sub.forEach((sub, idx) => {
         defaultAccs.push({
           id: `exp_${cat.category}_${idx}`,
@@ -823,7 +855,7 @@ const setupDefaultData = (data, defaultCategories) => {
       });
     });
 
-    defaultCategories.Income.forEach((cat) => {
+    defaultIncome.forEach((cat) => {
       cat.sub.forEach((sub, idx) => {
         defaultAccs.push({
           id: `inc_${cat.category}_${idx}`,
@@ -877,19 +909,16 @@ const setupDefaultData = (data, defaultCategories) => {
       icon: "🧾",
     });
 
-  if (
-    !data.main_categories.Expense ||
-    data.main_categories.Expense.length === 0
-  )
-    data.main_categories.Expense = defaultCategories.Expense.map(
-      (c) => c.category,
-    );
-  if (!data.main_categories.Income || data.main_categories.Income.length === 0)
-    data.main_categories.Income = defaultCategories.Income.map(
-      (c) => c.category,
-    );
-  if (!data.quick_tags || data.quick_tags.length === 0)
-    data.quick_tags = [...defaultCategories.QuickTags];
+  if (neverInitialized) {
+    if (!Array.isArray(data.main_categories.Expense) || data.main_categories.Expense.length === 0)
+      data.main_categories.Expense = defaultExpense.map((c) => c.category);
+    if (!Array.isArray(data.main_categories.Income) || data.main_categories.Income.length === 0)
+      data.main_categories.Income = defaultIncome.map((c) => c.category);
+    if (!Array.isArray(data.quick_tags) || data.quick_tags.length === 0)
+      data.quick_tags = [...defaultQuickTags];
+  }
+  if (Array.isArray(data.accounts) && data.accounts.length > 0)
+    data.defaults_initialized = true;
 
   let accountsList = data.accounts || [];
   for (let i = 0; i < accountsList.length; i++) {

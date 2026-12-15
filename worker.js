@@ -36,6 +36,6 @@ self.onmessage = function (e) {
     // 運算完成，將結果回傳給主執行緒
     self.postMessage({ type: "SUCCESS", reqId, reqType: type, data: result });
   } catch (err) {
-    self.postMessage({ type: "ERROR", reqId, error: err.message });
+    self.postMessage({ type: "ERROR", reqId, reqType: type, error: err.message });
   }
 };
