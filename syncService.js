@@ -268,6 +268,7 @@ const SyncService = {
       getPin,
       getEncryptionState,
       recoverCloudEncryption,
+      onPlainDriveMigrationComplete,
     } = context;
     let encryptionState =
       typeof getEncryptionState === "function"
@@ -277,8 +278,27 @@ const SyncService = {
     const activePin = () => encryptionState.pin || "";
     const hasEncryptionSession = () =>
       !!encryptionState.dataKeyBytes || String(activePin()).length === 4;
+    const isAdvancedEncryption = () =>
+      settings.securityMode === "advanced" && !!settings.pinEnabled;
+    const allowPlainDriveMigration = () =>
+      !!encryptionState.allowPlainDriveMigration;
+    const completePlainDriveMigration = () => {
+      if (!allowPlainDriveMigration()) return;
+      if (
+        settings.pendingDrivePlainMigrationBooks &&
+        typeof settings.pendingDrivePlainMigrationBooks === "object"
+      ) {
+        delete settings.pendingDrivePlainMigrationBooks[currentBookId.value];
+        if (!Object.keys(settings.pendingDrivePlainMigrationBooks).length)
+          settings.pinKeyring = null;
+      }
+      saveSettings(false);
+      if (typeof onPlainDriveMigrationComplete === "function")
+        onPlainDriveMigrationComplete();
+    };
     const buildUploadBody = async () => {
-      if (!settings.pinEnabled && !cloudEncrypted) return JSON.stringify(data);
+      if (!isAdvancedEncryption() && (!cloudEncrypted || allowPlainDriveMigration()))
+        return JSON.stringify(data);
       if (!hasEncryptionSession()) {
         const locked = new Error("PIN 尚未解鎖，已停止上傳以避免明文外洩");
         locked.isPinLocked = true;
@@ -304,6 +324,8 @@ const SyncService = {
           let recovered = await recoverCloudEncryption(raw, encryptionState);
           if (recovered && recovered.plaintext) {
             encryptionState = Object.assign({}, encryptionState, recovered);
+            settings.securityMode = "advanced";
+            settings.pendingDrivePlainMigrationBooks = {};
             settings.pinEnabled = true;
             value = recovered.plaintext;
           }
@@ -420,7 +442,7 @@ const SyncService = {
               setupDefaultData(data, typeof DEFAULT_CATEGORIES !== "undefined" ? DEFAULT_CATEGORIES : {});
             runAutoTasks();
             let mergedDataStr = JSON.stringify(data);
-            if (settings.pinEnabled || cloudEncrypted) {
+            if (isAdvancedEncryption() || (cloudEncrypted && !allowPlainDriveMigration())) {
               if (!hasEncryptionSession()) {
                 const locked = new Error("PIN 尚未解鎖，已停止保存／上傳以避免明文外洩");
                 locked.isPinLocked = true;
@@ -439,6 +461,7 @@ const SyncService = {
               }),
               "上傳合併資料",
             );
+            completePlainDriveMigration();
             updateCharts();
             if (mergeResult.conflicts > 0)
               alert("⚠️ 同步發現 " + mergeResult.conflicts + " 筆同 ID 衝突，已保留較新／雲端版本，避免舊資料覆蓋。請檢查最近編輯內容。");
@@ -483,6 +506,7 @@ const SyncService = {
           throw new Error("建立雲端備份失敗：回應缺少檔案 ID");
         }
         rememberFileId(result.id);
+        completePlainDriveMigration();
         syncStatus.value = "ok";
         if (isManual) alert("雲端備份已建立");
       }
@@ -513,7 +537,7 @@ const SyncService = {
           e && e.isInvalidCloudData
             ? "⚠️ 雲端資料無效，已保留本機資料防止覆蓋！"
             : e && e.isCloudRecoveryNeeded
-              ? "⚠️ 雲端備份已加密。請在設定 > Google Drive 同步的「加密備份還原」輸入救援碼並設定新 PIN，再按同步；未上傳明文資料。"
+              ? "⚠️ 雲端備份是進階加密格式。一般模式不會自動改成明文；請展開設定 > Google Drive 同步的「進階加密備份還原」，輸入救援碼並設定新 PIN 後再同步。"
               : e && e.isPinLocked
                 ? "⚠️ PIN 尚未解鎖，已停止同步，未上傳明文資料。"
                 : "⚠️ Google Drive 同步失敗，本機資料已保留，請稍後再試。",
