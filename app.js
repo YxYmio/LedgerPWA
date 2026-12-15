@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.41"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.42"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -38,10 +38,25 @@ const app = createApp({
 
     const activeTab = ref("dashboard");
     const isDrawerOpen = ref(false);
-    const resetPin = () => {
+    const resetPin = async () => {
+      if (settings.securityMode !== "advanced") {
+        if (!confirm("忘記 PIN？\n\n一般模式的 PIN 只是 App 防窺鎖，不加密資料。重設只會移除 PIN 鎖，不會刪除帳本資料。\n\n提醒：拿到已解鎖裝置或你的 Google 帳號的人，仍可能看到資料。確定重設 PIN 鎖嗎？")) return;
+        settings.pinEnabled = false;
+        settings.pinVerifier = null;
+        settings.pinHint = "";
+        sessionPin = "";
+        sessionDataKeyBytes = null;
+        pinInput.value = "";
+        pinError.value = "";
+        isUnlocked.value = true;
+        saveSettings(false);
+        await initData();
+        alert("✅ PIN 鎖已重設，帳本資料未刪除。可在設定重新設定 PIN。");
+        return;
+      }
       if (
         confirm(
-          "⚠️ 忘記密碼？\n為保護隱私，重置將會「清空本機所有資料與設定」！\n\n💡 救援方式：\n若您先前有開啟「Google Drive 雲端同步」，重置後只要使用 Google 登入並輸入救援碼（舊版加密備份仍需原 PIN），即可一鍵將資料下載還原。\n\n確定要強制重置並清空本機資料嗎？",
+          "⚠️ 進階加密模式忘記 PIN？\n請先使用救援碼解鎖。若 PIN 與救援碼都遺失，強制重置將會「清空本機所有資料與設定」，加密備份也無法還原。\n\n確定要強制重置並清空本機資料嗎？",
         )
       ) {
         let check = prompt("請輸入大寫「RESET」以確認執行：");
@@ -747,7 +762,7 @@ const app = createApp({
     const qaList = ref([
       {
         q: "Q1：資料存在哪裡？安全嗎？",
-        a: "卡度記帳是純前端應用，資料預設存於您的設備本機 (IndexedDB)。未啟用 PIN 時本機與 Drive 備份為一般 JSON；啟用 PIN 後，系統會產生隨機資料金鑰，分別由 PIN 與救援碼包裝；本機與 Google Drive 備份都以資料金鑰加密。4 位數 PIN 主要防窺，強度有限，請另外安全保管救援碼與設備。",
+        a: "卡度記帳是純前端應用，資料存於設備本機 (IndexedDB)，也可同步到您自己的 Google Drive。一般模式（建議）像多數 App：Google 登入即可同步，PIN 只是防窺鎖，忘記可重設且不刪資料；但拿到已解鎖裝置或 Google 帳號的人可能看到資料。進階加密模式會另外加密本機與 Drive 備份，忘記 PIN 必須用救援碼，兩者都遺失便無法還原。",
       },
       {
         q: "Q2：什麼是「公款代墊」與「報銷入帳」？",
@@ -767,7 +782,7 @@ const app = createApp({
       },
       {
         q: "Q6：忘記 PIN 碼防窺鎖怎麼辦？",
-        a: "PIN 不以明文儲存，系統只保存加鹽驗證值，解鎖後 PIN 僅保留在目前工作階段記憶體。若已建立救援碼，可在解鎖畫面選「忘記 PIN？使用救援碼」，驗證後強制設定新 PIN。救援碼只顯示一次且不以明文保存；若 PIN 與救援碼都遺失，加密備份無法還原。舊版 PIN-only 備份仍只能用原 PIN，解鎖後請在設定建立救援碼升級。",
+        a: "一般模式：PIN 只是 App 防窺鎖，忘記時可在解鎖畫面重設 PIN 鎖，不會刪除帳本。進階加密模式：PIN 參與資料加密，忘記時必須輸入啟用時保存的救援碼並設定新 PIN；PIN 與救援碼都遺失時，加密備份無法還原。舊版 PIN-only 加密仍屬進階模式，只能用原 PIN 解鎖，之後可建立救援碼或明確改用一般模式。",
       },
       {
         q: "Q7：「個人」與「家庭」的帳務歸屬有何差異？",
@@ -775,7 +790,7 @@ const app = createApp({
       },
       {
         q: "Q8：如何使用「多帳本」功能？",
-        a: "多帳本可以讓您將「公司帳」與「個人帳」完全獨立。在「設定 > 帳本管理與切換」中可建立新帳本，每個帳本皆擁有獨立的資產、明細與 Google Drive 備份檔，啟用 PIN 時，切換帳本會以加密形式存檔當前進度。",
+        a: "多帳本可以讓您將「公司帳」與「個人帳」完全獨立。在「設定 > 帳本管理與切換」中可建立新帳本，每個帳本皆擁有獨立的資產、明細與 Google Drive 備份檔，進階加密模式下，切換帳本會以加密形式存檔當前進度；一般模式 PIN 只鎖 App，不加密帳本。",
       },
       {
         q: "Q9：什麼是「高頻記帳範本」？",
@@ -837,6 +852,8 @@ const app = createApp({
       googleToken: "",
       fileId: "",
       fileIds: {},
+      securityMode: "simple",
+      pendingDrivePlainMigrationBooks: {},
       pinEnabled: false,
       pinVerifier: null,
       pinKeyring: null,
@@ -854,6 +871,13 @@ const app = createApp({
     let sessionDataKeyBytes = null;
     let pendingPinRecovery = null;
     let legacyPin = "";
+    const isAdvancedEncryption = () =>
+      settings.securityMode === "advanced" && !!settings.pinEnabled;
+    const hasPendingDrivePlainMigration = () =>
+      !!(
+        settings.pendingDrivePlainMigrationBooks &&
+        Object.keys(settings.pendingDrivePlainMigrationBooks).length
+      );
     const appearanceOptions = [
       { id: "a", name: "霧海藍灰" },
       { id: "b", name: "深墨綠" },
@@ -3550,7 +3574,7 @@ const app = createApp({
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.41");
+      reportWorker = new Worker("./worker.js?v=1.1.42");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -4022,7 +4046,7 @@ const app = createApp({
 
       // [資安升級 Phase 3] 切換前將舊帳本加密存檔
       let oldDataStr = JSON.stringify(data);
-      if (settings.pinEnabled) {
+      if (isAdvancedEncryption()) {
         oldDataStr = await encryptBookData(oldDataStr);
       }
       // 將當下記憶體中的資料寫入「舊 ID」的資料庫中
@@ -4042,8 +4066,8 @@ const app = createApp({
 
       if (backup) {
         let decryptedStr = backup;
-        // [資安升級 Phase 3] 載入新帳本時解密
-        if (settings.pinEnabled) {
+        // 進階加密或既有加密備份才解密；一般模式不因 PIN 鎖加密資料。
+        if (isAdvancedEncryption() || isEncryptedBackup(backup)) {
           decryptedStr = await decryptBookData(backup);
         }
         if (!decryptedStr) {
@@ -6544,8 +6568,8 @@ const app = createApp({
             value === null ? undefined : value,
           );
 
-          // [資安升級 Phase 3] 寫入前使用 Web Crypto API 進行 AES 加密
-          if (settings.pinEnabled) {
+          // 只有進階加密模式才加密本機備份；一般模式 PIN 僅為 App 鎖。
+          if (isAdvancedEncryption()) {
             serializedData = await encryptBookData(serializedData);
           }
 
@@ -6585,7 +6609,7 @@ const app = createApp({
 
             // 降載後再次加密寫入
             let trimmedData = JSON.stringify(data);
-            if (settings.pinEnabled) {
+            if (isAdvancedEncryption()) {
               trimmedData = await encryptBookData(trimmedData);
             }
             await StorageDB.set(
@@ -6693,6 +6717,8 @@ const app = createApp({
           ),
         };
       }
+      settings.securityMode = "advanced";
+      settings.pendingDrivePlainMigrationBooks = {};
       settings.pinEnabled = true;
       settings.pinKeyring = nextKeyring;
       settings.pinVerifier = await CryptoUtils.createPinVerifier(newPin);
@@ -6737,7 +6763,19 @@ const app = createApp({
           recoveryCode: cloudRecovery.code,
           newPin: cloudRecovery.newPin,
           originalPin: cloudRecovery.originalPin,
+          securityMode: settings.securityMode,
+          allowPlainDriveMigration: !!(
+            settings.pendingDrivePlainMigrationBooks &&
+            settings.pendingDrivePlainMigrationBooks[currentBookId.value]
+          ),
         }),
+        onPlainDriveMigrationComplete: () => {
+          if (!hasPendingDrivePlainMigration()) {
+            settings.pinKeyring = null;
+            sessionDataKeyBytes = null;
+          }
+          saveSettings(false);
+        },
         recoverCloudEncryption: recoverCloudEncryption,
       };
       await SyncService.syncWithDrive(context, isManual);
@@ -6757,7 +6795,7 @@ const app = createApp({
       ) {
         try {
           if (!hasPinSession()) throw new Error("PIN locked");
-          const resetBody = settings.pinEnabled
+          const resetBody = isAdvancedEncryption()
             ? await encryptDriveEnvelope(JSON.stringify(data))
             : JSON.stringify(data);
           const resetRes = await fetch(
@@ -6998,7 +7036,7 @@ const app = createApp({
 
 
     const hasPinSession = () =>
-      !settings.pinEnabled || !!sessionDataKeyBytes || sessionPin.length === 4;
+      !isAdvancedEncryption() || !!sessionDataKeyBytes || sessionPin.length === 4;
     const encryptBookData = async (plaintext, override) => {
       const opts = override || {};
       const dataKeyBytes = opts.dataKeyBytes || sessionDataKeyBytes;
@@ -7028,10 +7066,24 @@ const app = createApp({
         if (s && typeof s === "object") {
           if (/^\d{4}$/.test(String(s.pinCode || ""))) legacyPin = String(s.pinCode);
           delete s.pinCode;
+          if (s.securityMode !== "simple" && s.securityMode !== "advanced")
+            settings.securityMode = "";
           Object.assign(settings, s);
         }
       } catch (e) {}
       delete settings.pinCode;
+      if (settings.securityMode !== "simple" && settings.securityMode !== "advanced") {
+        // 既有 PIN 使用者原本就是加密模式，升級時絕不自動降級。
+        settings.securityMode =
+          settings.pinEnabled || settings.pinKeyring ? "advanced" : "simple";
+      }
+      if (settings.pinKeyring && settings.securityMode === "advanced")
+        settings.pinEnabled = true;
+      if (
+        !settings.pendingDrivePlainMigrationBooks ||
+        typeof settings.pendingDrivePlainMigrationBooks !== "object"
+      )
+        settings.pendingDrivePlainMigrationBooks = {};
       if (!settings.googleClientId || !String(settings.googleClientId).trim())
         settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
       if (!settings.appName) settings.appName = "Kadu｜卡度記帳";
@@ -7061,13 +7113,17 @@ const app = createApp({
       let ok = false;
       let unlockedDataKey = null;
       try {
-        if (settings.pinKeyring) {
+        if (isAdvancedEncryption() && settings.pinKeyring) {
           unlockedDataKey = await CryptoUtils.unwrapWithPin(
             settings.pinKeyring, entered,
           );
           ok = !!unlockedDataKey;
-        } else if (legacyPin) ok = entered === legacyPin;
+        } else if (legacyPin && isAdvancedEncryption()) ok = entered === legacyPin;
         else ok = await CryptoUtils.verifyPin(entered, settings.pinVerifier);
+        if (ok && !isAdvancedEncryption() && settings.pinKeyring && hasPendingDrivePlainMigration()) {
+          // 明確遷移至一般模式後，保留一次解開舊加密 Drive 並改寫為一般備份所需金鑰。
+          unlockedDataKey = await CryptoUtils.unwrapWithPin(settings.pinKeyring, entered);
+        }
       } catch (e) { ok = false; }
       if (ok) {
         sessionPin = entered;
@@ -7083,22 +7139,24 @@ const app = createApp({
         saveSettings(false);
         isUnlocked.value = true;
         await initData();
-        if (settings.pinEnabled && !settings.pinKeyring) {
+        if (isAdvancedEncryption() && !settings.pinKeyring) {
           setTimeout(() => {
-            alert("⚠️ 這是舊版 PIN-only 加密，忘記 PIN 將無法救援。請到設定 > App PIN 碼防窺鎖，建立救援碼並升級加密。");
+            alert("⚠️ 這是舊版進階加密，忘記 PIN 將無法救援。請到設定 > 安全模式，建立救援碼，或明確改用一般模式。");
           }, 600);
         }
       } else {
         pinError.value = settings.pinKeyring || settings.pinVerifier || legacyPin
           ? "PIN錯誤"
-          : "找不到 PIN 驗證資料，請使用備份救援或強制重置";
+          : settings.securityMode === "advanced"
+            ? "找不到 PIN 驗證資料，請使用救援碼或強制重置"
+            : "找不到 PIN 驗證資料，可重設 PIN 鎖，帳本不會刪除";
       }
     };
 
     const unlockWithRecoveryCode = async () => {
       const newPin = String(recoveryNewPin.value || "").trim();
-      if (!settings.pinKeyring) {
-        pinError.value = "此裝置尚未建立救援碼，舊版加密備份只能使用原 PIN。";
+      if (!isAdvancedEncryption() || !settings.pinKeyring) {
+        pinError.value = "一般模式不需要救援碼；進階加密且已建立救援碼時才能使用。";
         return;
       }
       if (!/^\d{4}$/.test(newPin)) {
@@ -7249,7 +7307,7 @@ const app = createApp({
       if (pinMigrationBusy || pendingPinRecovery) return;
       if (sessionPin.length !== 4) {
         isPinSettingOpen.value = true;
-        return alert("請先輸入 4 位數字 PIN，再建立救援碼。");
+        return alert("啟用進階加密前，請先輸入 4 位數字 PIN。");
       }
       if (mode === "rotate" && (!settings.pinKeyring || !sessionDataKeyBytes)) {
         return alert("請先解鎖 App，才能重新產生救援碼。");
@@ -7325,8 +7383,7 @@ const app = createApp({
     };
 
     const exportForPinRecovery = () => {
-      exportData();
-      pinRecoverySetup.exported = true;
+      pinRecoverySetup.exported = !!exportData();
     };
 
     const confirmPinRecoverySetup = async () => {
@@ -7341,6 +7398,7 @@ const app = createApp({
       pinMigrationBusy = true;
       const pending = pendingPinRecovery;
       const oldSettings = {
+        securityMode: settings.securityMode,
         pinEnabled: settings.pinEnabled,
         pinKeyring: settings.pinKeyring,
         pinVerifier: settings.pinVerifier,
@@ -7356,6 +7414,8 @@ const app = createApp({
             newDataKeyBytes: pending.dataKeyBytes,
           });
         }
+        settings.securityMode = "advanced";
+        settings.pendingDrivePlainMigrationBooks = {};
         settings.pinEnabled = true;
         settings.pinKeyring = pending.metadata;
         if (!settings.pinVerifier)
@@ -7368,10 +7428,11 @@ const app = createApp({
         alert(
           pending.mode === "rotate"
             ? "✅ 新救援碼已啟用，舊救援碼已失效。"
-            : "✅ PIN 鎖與救援碼已啟用，所有帳本已升級加密；Drive 之後上傳也會使用新格式。",
+            : "✅ 進階加密已啟用，所有帳本已加密；Drive 之後上傳也會加密。請安全保管救援碼。",
         );
       } catch (e) {
         console.warn("PIN 救援設定失敗", e);
+        settings.securityMode = oldSettings.securityMode;
         settings.pinEnabled = oldSettings.pinEnabled;
         settings.pinKeyring = oldSettings.pinKeyring;
         settings.pinVerifier = oldSettings.pinVerifier;
@@ -7383,22 +7444,29 @@ const app = createApp({
       }
     };
 
-    const handlePinEnabledChange = async (event) => {
-      const desired = !!(event && event.target && event.target.checked);
-      const oldEnabled = settings.pinEnabled;
-      if (pinMigrationBusy || desired === oldEnabled) return;
-      if (sessionPin.length !== 4) {
-        settings.pinEnabled = oldEnabled;
-        if (event && event.target) event.target.checked = oldEnabled;
-        isPinSettingOpen.value = true;
-        return alert("請先在下方輸入 4 位數字 PIN 碼，再啟用或停用 PIN 鎖。");
+    const migrateToSimpleMode = async (options) => {
+      const opts = options || {};
+      if (!isAdvancedEncryption() || pinMigrationBusy) return false;
+      if (!hasPinSession()) {
+        alert("請先用 PIN 或救援碼解鎖，才能改用一般模式。");
+        return false;
       }
-      if (desired) {
-        if (event && event.target) event.target.checked = false;
-        return startPinRecoverySetup("enable");
+      if (settings.googleToken) {
+        await syncWithGoogleDrive(true);
+        if (syncStatus.value !== "ok") {
+          alert("⚠️ 尚未完成加密 Drive 同步，已取消改用一般模式，避免遺漏雲端資料。");
+          return false;
+        }
       }
+      if (!exportData()) return false;
+      const driveText = settings.googleToken
+        ? "完成後會立即把目前帳本的 Drive 備份改寫為一般（未加密）格式；其他帳本會在各自下次同步時明確改寫。"
+        : "目前未登入 Google；本機先改為一般模式，下次同步各帳本時才會把 Drive 加密備份改寫為一般格式。";
+      if (!confirm("改用一般模式？\n\nPIN 只保留為 App 防窺鎖，本機與 Drive 備份不再加密，忘記 PIN 可重設且不刪資料。拿到已解鎖裝置或 Google 帳號的人可能看到資料。\n\n" + driveText + "\n\n確定繼續嗎？")) return false;
       pinMigrationBusy = true;
-      const oldKeyring = settings.pinKeyring;
+      const oldMode = settings.securityMode;
+      const oldEnabled = settings.pinEnabled;
+      const oldPending = Object.assign({}, settings.pendingDrivePlainMigrationBooks || {});
       let rollback = null;
       try {
         rollback = await migratePinBackups({
@@ -7407,21 +7475,61 @@ const app = createApp({
           oldKeyring: settings.pinKeyring,
           target: "plain",
         });
-        settings.pinEnabled = false;
-        settings.pinKeyring = null;
+        const pending = {};
+        (settings.booksIndex || []).forEach((book) => {
+          if (book && book.id) pending[book.id] = true;
+        });
+        pending[currentBookId.value] = true;
+        settings.pendingDrivePlainMigrationBooks = pending;
+        settings.securityMode = "simple";
+        settings.pinEnabled = opts.keepLock === false ? false : true;
         saveSettings(false);
-        sessionDataKeyBytes = null;
-        alert("✅ PIN 碼鎖已停用，備份已解密，舊救援碼已失效。");
       } catch (e) {
-        console.warn("PIN 設定變更失敗", e);
+        console.warn("改用一般模式失敗", e);
+        settings.securityMode = oldMode;
         settings.pinEnabled = oldEnabled;
-        settings.pinKeyring = oldKeyring;
+        settings.pendingDrivePlainMigrationBooks = oldPending;
         if (rollback) await rollback();
-        if (event && event.target) event.target.checked = oldEnabled;
-        alert("⚠️ PIN 設定變更失敗，原設定與備份未變更。");
-      } finally {
+        alert("⚠️ 改用一般模式失敗，原加密設定與備份未變更。");
         pinMigrationBusy = false;
+        return false;
       }
+      pinMigrationBusy = false;
+      if (settings.googleToken) await syncWithGoogleDrive(true);
+      alert(
+        hasPendingDrivePlainMigration()
+          ? "✅ 本機已改用一般模式。尚有帳本的 Drive 備份待下次同步時改寫為一般格式；在此之前不會靜默降級其他帳本。"
+          : "✅ 已改用一般模式，PIN 只作為 App 防窺鎖，救援碼不再需要。",
+      );
+      return true;
+    };
+
+    const handlePinEnabledChange = async (event) => {
+      const desired = !!(event && event.target && event.target.checked);
+      const oldEnabled = settings.pinEnabled;
+      if (pinMigrationBusy || desired === oldEnabled) return;
+      if (desired) {
+        if (sessionPin.length !== 4 && !settings.pinVerifier) {
+          settings.pinEnabled = oldEnabled;
+          if (event && event.target) event.target.checked = oldEnabled;
+          isPinSettingOpen.value = true;
+          return alert("請先在下方輸入 4 位數字 PIN，再開啟 App 防窺鎖。");
+        }
+        settings.securityMode = settings.securityMode === "advanced" ? "advanced" : "simple";
+        settings.pinEnabled = true;
+        saveSettings(false);
+        alert("✅ App PIN 防窺鎖已開啟。一般模式不加密資料，忘記 PIN 可重設且不刪帳本。");
+        return;
+      }
+      if (isAdvancedEncryption()) {
+        if (event && event.target) event.target.checked = true;
+        const migrated = await migrateToSimpleMode({ keepLock: false });
+        if (event && event.target) event.target.checked = settings.pinEnabled;
+        return migrated;
+      }
+      settings.pinEnabled = false;
+      saveSettings(false);
+      alert("✅ App PIN 防窺鎖已關閉，帳本資料未變更。");
     };
 
     const handlePinCodeChange = async (event) => {
@@ -7432,9 +7540,9 @@ const app = createApp({
         if (event && event.target) event.target.value = "";
         return alert("PIN 碼必須為 4 位數字，原 PIN 未變更。");
       }
-      if (settings.pinEnabled && oldPin.length !== 4) {
+      if (isAdvancedEncryption() && oldPin.length !== 4) {
         if (event && event.target) event.target.value = "";
-        return alert("請先解鎖 App，才能變更 PIN。");
+        return alert("請先解鎖 App，才能變更進階加密 PIN。");
       }
       pinMigrationBusy = true;
       const oldKeyring = settings.pinKeyring;
@@ -7442,13 +7550,13 @@ const app = createApp({
       let rollback = null;
       try {
         if (
-          settings.pinEnabled && newPin !== oldPin &&
+          isAdvancedEncryption() && newPin !== oldPin &&
           settings.pinKeyring && sessionDataKeyBytes
         ) {
           settings.pinKeyring = await CryptoUtils.rewrapPin(
             settings.pinKeyring, sessionDataKeyBytes, newPin,
           );
-        } else if (settings.pinEnabled && newPin !== oldPin) {
+        } else if (isAdvancedEncryption() && newPin !== oldPin) {
           rollback = await migratePinBackups({
             oldPin: oldPin,
             oldDataKeyBytes: sessionDataKeyBytes,
@@ -7462,7 +7570,13 @@ const app = createApp({
         sessionPin = newPin;
         legacyPin = "";
         if (event && event.target) event.target.value = "";
-        alert(settings.pinEnabled ? "✅ PIN 碼已更新，救援碼仍可使用。" : "✅ PIN 碼已設定，可再開啟 PIN 鎖。");
+        alert(
+          isAdvancedEncryption()
+            ? "✅ PIN 碼已更新，救援碼仍可使用。"
+            : settings.pinEnabled
+              ? "✅ App PIN 防窺鎖已更新。忘記時可重設，不會刪除帳本。"
+              : "✅ PIN 碼已設定，可再開啟 App 防窺鎖。",
+        );
       } catch (e) {
         console.warn("PIN 碼更新失敗", e);
         settings.pinKeyring = oldKeyring;
@@ -7476,8 +7590,8 @@ const app = createApp({
     };
 
     const exportData = () => {
-      if (settings.pinEnabled && !confirm("⚠️ JSON 匯出是未加密明文，拿到檔案的人可直接讀取帳本。請只保存在安全位置。確定匯出？"))
-        return;
+      if (isAdvancedEncryption() && !confirm("⚠️ JSON 匯出是未加密明文，拿到檔案的人可直接讀取帳本。請只保存在安全位置。確定匯出？"))
+        return false;
       const a = document.createElement("a");
       const url = URL.createObjectURL(
         new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
@@ -7489,6 +7603,7 @@ const app = createApp({
       settings.lastJsonExportAt = new Date().toISOString();
       if (showPinRecoverySetup.value) pinRecoverySetup.exported = true;
       saveSettings(false);
+      return true;
     };
 
     // --- CSV 匯出：前 7 欄維持舊格式，另加借貸明細 JSON 以完整 roundtrip 多分錄。 ---
@@ -8333,8 +8448,8 @@ const app = createApp({
         }
         if (backup) {
           let decryptedData = backup;
-          // [資安升級 Phase 3] 讀取時進行 AES 解密
-          if (settings.pinEnabled) {
+          // 進階加密或既有加密備份才解密；一般模式 PIN 不加密資料。
+          if (isAdvancedEncryption() || isEncryptedBackup(backup)) {
             decryptedData = await decryptBookData(backup);
             if (!decryptedData) {
               resetData();
@@ -8342,7 +8457,7 @@ const app = createApp({
                 setupDefaultData(data, typeof DEFAULT_CATEGORIES !== "undefined" ? DEFAULT_CATEGORIES : {});
               isUnlocked.value = false;
               pinInput.value = "";
-              pinError.value = "本機備份無法解密，原備份未覆寫。請確認 PIN；若已建立救援碼，可使用救援碼重設 PIN。舊版加密備份仍需原 PIN。";
+              pinError.value = "本機加密備份無法解密，原備份未覆寫。進階加密請確認 PIN 或使用救援碼；舊版加密備份仍需原 PIN。";
               isAppReady.value = true;
               let failLoading = document.getElementById("native-loading");
               if (failLoading) failLoading.style.display = "none";
@@ -8664,6 +8779,8 @@ const app = createApp({
       saveSettings,
       handlePinEnabledChange,
       handlePinCodeChange,
+      migrateToSimpleMode,
+      isAdvancedEncryption,
       exportData,
       exportCSV,
       importData,
