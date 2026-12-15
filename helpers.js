@@ -7,7 +7,8 @@ const makeUniqueId = (prefix) => {
   if (!rand) rand = Math.random().toString(36).substring(2, 12);
   return String(prefix || "id_") + Date.now().toString(36) + "_" + __uniqueIdCounter.toString(36) + rand;
 };
-const rawStockSymbol = (s) => String(s || "").trim().toUpperCase().replace(/\.(TWO|TW)$/i, "");
+const normalizeStockSymbol = (s) => String(s || "").trim().toUpperCase().replace(/\s+/g, "");
+const rawStockSymbol = (s) => normalizeStockSymbol(s).replace(/\.(TWO|TW)$/i, "");
 const getLocalISODate = (d = new Date()) => {
   const offset = d.getTimezoneOffset() * 60000;
   return new Date(d.getTime() - offset).toISOString().split("T")[0];
@@ -206,8 +207,10 @@ const StockApiUtils = (() => {
       const cooldowns = readJson(storage, cooldownKey, {});
       const cooldown = cooldowns[scope] && typeof cooldowns[scope] === "object" ? cooldowns[scope] : {};
       if ((Number(cooldown.until) || 0) > startNow) {
+        const actualRateLimit = cooldown.reason === "rate_limited";
         return {
-          ok: false, error: "rate_limited", status: 429,
+          ok: false, error: actualRateLimit ? "rate_limited" : "cooldown",
+          status: actualRateLimit ? 429 : 0,
           retryAfterMs: Number(cooldown.until) - startNow,
           data: cached ? cached.data : null, cached: !!cached, stale: !!cached,
         };
@@ -225,7 +228,7 @@ const StockApiUtils = (() => {
             const failures = (Number(cooldown.failures) || 0) + 1;
             const fallback = Math.min(60 * 60 * 1000, 5 * 60 * 1000 * Math.pow(3, failures - 1));
             const waitMs = Math.max(retryAfterMs(response, nowFn()), fallback);
-            cooldowns[scope] = { until: nowFn() + waitMs, failures: failures };
+            cooldowns[scope] = { until: nowFn() + waitMs, failures: failures, reason: "rate_limited" };
             writeJson(storage, cooldownKey, cooldowns);
             return {
               ok: false, error: "rate_limited", status: 429, retryAfterMs: waitMs,
@@ -251,7 +254,7 @@ const StockApiUtils = (() => {
         }
       }
       const failures = (Number(cooldown.failures) || 0) + 1;
-      cooldowns[scope] = { until: nowFn() + 60 * 1000, failures: failures };
+      cooldowns[scope] = { until: nowFn() + 60 * 1000, failures: failures, reason: sawNotFound ? "not_found" : "unavailable" };
       writeJson(storage, cooldownKey, cooldowns);
       return {
         ok: false, error: sawNotFound ? "not_found" : "unavailable",
