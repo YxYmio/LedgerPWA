@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.39"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.40"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -67,6 +67,7 @@ const app = createApp({
     const showRecoveryUnlock = ref(false);
     const recoveryCodeInput = ref("");
     const recoveryNewPin = ref("");
+    const cloudRecovery = reactive({ code: "", newPin: "", originalPin: "", prepared: false });
     const showPinRecoverySetup = ref(false);
     const pinRecoverySetup = reactive({
       mode: "",
@@ -958,6 +959,7 @@ const app = createApp({
       loanId: "",
       isReimbursement: false,
       investDividendSymbol: "",
+      investCurrency: "TWD",
       manualSymbol: "",
       manualName: "",
       investSelectedSymbol: "",
@@ -995,6 +997,7 @@ const app = createApp({
       price: null,
       cost: null,
       unitType: "share",
+      currency: "TWD",
     });
     const newAssetAcc = reactive({
       name: "",
@@ -2236,6 +2239,7 @@ const app = createApp({
         if (inv) {
           newTx.symbol = inv.symbol;
           newTx.stockName = (inv.name || "").replace(/^\[.*?\]\s*/, "");
+          newTx.investCurrency = inv.currency || "TWD";
         }
       }
     };
@@ -2702,6 +2706,33 @@ const app = createApp({
     };
     const baseAmountForAccount = (accountId, accountAmount) =>
       getBaseBalance(accountId, Number(accountAmount) || 0);
+    const accountCurrency = (accountId) => {
+      let acc = (data.accounts || []).find((a) => a && a.id === accountId);
+      return acc && acc.currency ? acc.currency : "TWD";
+    };
+    const inferInvestCurrency = (symbol, existingInv, paymentAcc) => {
+      if (existingInv && existingInv.currency) return existingInv.currency;
+      if (newTx.investCurrency && newTx.investCurrency !== "TWD") return newTx.investCurrency;
+      let payCur = accountCurrency(paymentAcc);
+      if (payCur !== "TWD") return payCur;
+      if (/^[A-Za-z]/.test(String(symbol || ""))) return "USD";
+      return newTx.investCurrency || "TWD";
+    };
+    const investRate = (currency) => Number(data.currencyRates[currency || "TWD"]) || 1;
+    const txEntryBaseAmount = (entry) => {
+      if (!entry) return 0;
+      let acc = (data.accounts || []).find((a) => a && a.id === entry.account_id);
+      let amt = Number(entry.amount) || 0;
+      if (acc && (acc.type === "Asset" || acc.type === "Liability"))
+        return amt * investRate(acc.currency || "TWD");
+      return amt;
+    };
+    const txBaseAmount = (tx) => {
+      if (!tx) return 0;
+      let debitBase = (tx.debits || []).reduce((sum, d) => sum + txEntryBaseAmount(d), 0);
+      let creditBase = (tx.credits || []).reduce((sum, c) => sum + txEntryBaseAmount(c), 0);
+      return Math.round(Math.max(debitBase, creditBase) * 100) / 100;
+    };
 
     const accountsWithBalance = (accList) => {
       return accList.map((a) => ({
@@ -3389,7 +3420,7 @@ const app = createApp({
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.39");
+      reportWorker = new Worker("./worker.js?v=1.1.40");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -3617,8 +3648,13 @@ const app = createApp({
               ? newTx.manualSymbol
               : newTx.investDividendSymbol;
 
-          let grossAmt = Number(newTx.amount) || 0;
-          let feeAmt = Number(newTx.fee) || 0;
+          let dividendInv = finalSym
+            ? (data.investments || []).find((i) => i && i.symbol === finalSym)
+            : null;
+          let dividendCurrency = inferInvestCurrency(finalSym, dividendInv, newTx.paymentAcc);
+          let dividendRate = investRate(dividendCurrency);
+          let grossAmt = Math.round((Number(newTx.amount) || 0) * dividendRate * 100) / 100;
+          let feeAmt = Math.round((Number(newTx.fee) || 0) * dividendRate * 100) / 100;
           let netAmt = grossAmt - feeAmt;
 
           if (netAmt <= 0 || !newTx.paymentAcc)
@@ -3668,7 +3704,7 @@ const app = createApp({
 
           if (inv) {
             inv.shares += newTx.shares;
-            if (inv.shares > 0) inv.last_price = inv.total_cost / inv.shares;
+            inv.updated_at = Date.now();
           } else {
             data.investments.push({
               id: "inv_" + Date.now(),
@@ -3677,7 +3713,8 @@ const app = createApp({
               shares: newTx.shares,
               total_cost: 0,
               last_price: 0,
-              currency: "TWD",
+              currency: inferInvestCurrency(newTx.symbol, null, newTx.paymentAcc),
+              updated_at: Date.now(),
             });
           }
         } else {
@@ -3689,10 +3726,14 @@ const app = createApp({
             !newTx.paymentAcc
           )
             return (txError.value = "欄位不完整");
-          let totalAmt = getInvestTotalAmount();
+          let nativeTotalAmt = getInvestTotalAmount();
           let inv = (data.investments || []).find(
             (i) => i && i.symbol === newTx.symbol,
           );
+          let investCurrency = inferInvestCurrency(newTx.symbol, inv, newTx.paymentAcc);
+          let totalAmt = Math.round(nativeTotalAmt * investRate(investCurrency) * 100) / 100;
+          txObj.invest_currency = investCurrency;
+          txObj.invest_native_amount = nativeTotalAmt;
           if (newTx.investAction === "buy") {
             txObj.debits.push({ account_id: "1103", amount: totalAmt });
             txObj.credits.push({
@@ -3707,6 +3748,9 @@ const app = createApp({
             if (inv) {
               inv.shares += newTx.shares;
               inv.total_cost += totalAmt;
+              inv.currency = investCurrency;
+              inv.last_price = Number(newTx.price) || inv.last_price || 0;
+              inv.updated_at = Date.now();
             } else {
               data.investments.push({
                 id: "inv_" + Date.now(),
@@ -3714,7 +3758,9 @@ const app = createApp({
                 name: newTx.stockName || newTx.symbol,
                 shares: newTx.shares,
                 total_cost: totalAmt,
-                currency: "TWD",
+                last_price: Number(newTx.price) || 0,
+                currency: investCurrency,
+                updated_at: Date.now(),
               });
             }
           } else {
@@ -3742,6 +3788,9 @@ const app = createApp({
             }
             inv.shares -= newTx.shares;
             inv.total_cost -= costProp;
+            inv.currency = investCurrency;
+            inv.last_price = Number(newTx.price) || inv.last_price || 0;
+            inv.updated_at = Date.now();
           }
         }
       } else if (entryMode.value === "loan_repay") {
@@ -3786,6 +3835,7 @@ const app = createApp({
       newTx.loanId = "";
       newTx.manualSymbol = "";
       newTx.manualName = "";
+      newTx.investCurrency = "TWD";
       autoBackup(true, true);
       updateCharts();
       alert("✅ 記帳成功！");
@@ -4064,8 +4114,19 @@ const app = createApp({
         if (equityBase > 0) credits.push({ account_id: "3101", amount: equityBase });
         if (equityBase < 0) debits.push({ account_id: "3101", amount: Math.abs(equityBase) });
         if (debits.length === 0 && credits.length === 0) return;
+        const sourceIds = oldTxs
+          .filter((tx) => tx && (tx.scope || "personal") === scope && tx.id)
+          .map((tx) => tx.id)
+          .sort();
+        let hash1 = 2166136261, hash2 = 42424242;
+        sourceIds.join("|").split("").forEach((ch) => {
+          let code = ch.charCodeAt(0);
+          hash1 = Math.imul(hash1 ^ code, 16777619);
+          hash2 = Math.imul(hash2 ^ code, 1597334677);
+        });
+        const sourceHash = (hash1 >>> 0).toString(16).padStart(8, "0") + (hash2 >>> 0).toString(16).padStart(8, "0");
         rolloverTxs.push({
-          id: "tx_rollover_" + Date.now() + "_" + scopeIdx + "_" + scope,
+          id: "tx_rollover_" + cutoffDate + "_" + scope + "_" + sourceHash,
           date: nextDayStr,
           scope: scope,
           desc: `[系統結轉] ${cutoffDate} 前歷史資料合併（${scope === "family" ? "家庭" : "個人"}）`,
@@ -4075,6 +4136,8 @@ const app = createApp({
           auto_generated: true,
           is_rollover_opening: true,
           rollover_cutoff: cutoffDate,
+          rollover_source_ids: sourceIds,
+          rollover_source_hash: sourceHash,
           rollover_credit_statements: creditStatements,
           updated_at: Date.now(),
         });
@@ -4188,7 +4251,7 @@ const app = createApp({
       }
       editingTx.desc = cleanDesc;
 
-      editingTx.amount = getDebitAmount(tx);
+      editingTx.amount = txBaseAmount(tx);
       editingTx.scope = tx.scope || "personal";
       editingTx.debitAcc =
         tx.debits && tx.debits[0] ? tx.debits[0].account_id : "";
@@ -4210,15 +4273,34 @@ const app = createApp({
       tx.desc = (editingTx.desc || "").trim();
       tx.tags = extractedTags;
 
+      let newBaseAmt = Number(editingTx.amount) || 0;
+      if (newBaseAmt <= 0) return alert("金額必須大於 0");
       tx.scope = editingTx.scope;
-      if (tx.debits && tx.debits.length === 1 && editingTx.debitAcc) {
-        tx.debits[0].amount = editingTx.amount;
+      if (tx.debits && tx.debits.length === 1 && editingTx.debitAcc)
         tx.debits[0].account_id = editingTx.debitAcc;
-      }
-      if (tx.credits && tx.credits.length === 1 && editingTx.creditAcc) {
-        tx.credits[0].amount = editingTx.amount;
+      if (tx.credits && tx.credits.length === 1 && editingTx.creditAcc)
         tx.credits[0].account_id = editingTx.creditAcc;
-      }
+      const scaleEntries = (entries) => {
+        if (!entries || entries.length === 0) return;
+        let oldBase = entries.reduce((sum, e) => sum + txEntryBaseAmount(e), 0);
+        if (oldBase <= 0) {
+          entries[0].amount = amountForAccount(entries[0].account_id, newBaseAmt);
+          return;
+        }
+        let factor = newBaseAmt / oldBase;
+        entries.forEach((e) => {
+          e.amount = Math.round((Number(e.amount) || 0) * factor * 100) / 100;
+        });
+        let residual = Math.round((newBaseAmt - entries.reduce((sum, e) => sum + txEntryBaseAmount(e), 0)) * 100) / 100;
+        if (Math.abs(residual) >= 0.01) {
+          let target = entries.reduce((best, e) => txEntryBaseAmount(e) > txEntryBaseAmount(best) ? e : best, entries[0]);
+          let acc = (data.accounts || []).find((a) => a && a.id === target.account_id);
+          let rate = acc && (acc.type === "Asset" || acc.type === "Liability") ? investRate(acc.currency || "TWD") : 1;
+          target.amount = Math.round(((Number(target.amount) || 0) + residual / rate) * 100) / 100;
+        }
+      };
+      scaleEntries(tx.debits);
+      scaleEntries(tx.credits);
       tx.updated_at = Date.now();
       editTxModal.value = false;
       autoBackup(true, true);
@@ -4377,7 +4459,13 @@ const app = createApp({
       // === 以下為原有還原與防呆邏輯 ===
       if (tx && tx.auto_generated && tx.asset_id) {
         let a = data.fixed_assets.find((fa) => fa && fa.id === tx.asset_id);
-        if (a) a.last_depreciation_date = null;
+        if (a) {
+          if (!Array.isArray(a.deleted_depreciation_months)) a.deleted_depreciation_months = [];
+          let month = String(tx.date || "").substring(0, 7);
+          if (month && !a.deleted_depreciation_months.includes(month))
+            a.deleted_depreciation_months.push(month);
+          a.updated_at = Date.now();
+        }
       }
       if (tx && tx.auto_generated && tx.inst_id) {
         let inst = data.installments.find((i) => i && i.id === tx.inst_id);
@@ -4435,8 +4523,8 @@ const app = createApp({
             inv.shares += s;
             inv.total_cost += c;
           }
-          if (inv.shares > 0) inv.last_price = inv.total_cost / inv.shares;
-          else inv.total_cost = 0;
+          if (inv.shares <= 0) inv.total_cost = 0;
+          inv.updated_at = Date.now();
         }
       }
       if (tx && tx.loan_init_id) {
@@ -5453,22 +5541,31 @@ const app = createApp({
       let existingInv = data.investments.find(
         (i) => i && i.symbol === initStock.symbol,
       );
+      let initCurrency = existingInv && existingInv.currency
+        ? existingInv.currency
+        : initStock.currency && initStock.currency !== "TWD"
+          ? initStock.currency
+          : /^[A-Za-z]/.test(String(initStock.symbol || "")) ? "USD" : "TWD";
+      let initBaseCost = Math.round(c * investRate(initCurrency) * 100) / 100;
       if (existingInv) {
         existingInv.shares += s;
-        existingInv.total_cost += c;
-        if (existingInv.shares > 0)
-          existingInv.last_price = existingInv.total_cost / existingInv.shares;
+        existingInv.total_cost += initBaseCost;
+        existingInv.currency = initCurrency;
+        if (p > 0) existingInv.last_price = p;
+        existingInv.updated_at = Date.now();
       } else {
         data.investments.push({
           id: "inv_" + Date.now(),
           symbol: initStock.symbol,
           name: initStock.name || initStock.symbol,
           shares: s,
-          total_cost: c,
+          total_cost: initBaseCost,
           last_price: p || c / s,
-          currency: "TWD",
+          currency: initCurrency,
+          updated_at: Date.now(),
         });
       }
+      c = initBaseCost;
       let finalDate =
         initStock.date ||
         (typeof getLocalISODate === "function"
@@ -5497,6 +5594,7 @@ const app = createApp({
       initStock.price = null;
       initStock.cost = null;
       initStock.unitType = "share";
+      initStock.currency = "TWD";
       autoBackup(true, true);
       updateCharts();
     };
@@ -5567,7 +5665,7 @@ const app = createApp({
       let txObj = {
         id: "tx_disp_" + Date.now(),
         date: getLocalISODate(),
-        scope: "family",
+        scope: fa.scope || "personal",
         desc: `處分資產: ${fa.name}`,
         debits: [{ account_id: "1201-DEP", amount: accDep }],
         credits: [{ account_id: "1201", amount: fa.original_cost }],
@@ -5583,7 +5681,7 @@ const app = createApp({
         if (disposalForm.subsidyAmount > 0) {
           txObj.debits.push({
             account_id: disposalForm.account,
-            amount: disposalForm.subsidyAmount,
+            amount: amountForAccount(disposalForm.account, disposalForm.subsidyAmount),
           });
         }
 
@@ -5599,7 +5697,7 @@ const app = createApp({
       } else {
         txObj.debits.push({
           account_id: disposalForm.account,
-          amount: disposalForm.price,
+          amount: amountForAccount(disposalForm.account, disposalForm.price),
         });
         let gain = disposalForm.price - bookValue;
         if (gain > 0) txObj.credits.push({ account_id: "4201", amount: gain });
@@ -5910,6 +6008,21 @@ const app = createApp({
 
             if (targetM > curM) break;
 
+            let depId = "tx_dep_" + fa.id + "_" + targetM;
+            let deletedMonths = Array.isArray(fa.deleted_depreciation_months)
+              ? fa.deleted_depreciation_months
+              : [];
+            let alreadyExists = (data.transactions || []).some(
+              (tx) => tx && tx.asset_id === fa.id && String(tx.date || "").substring(0, 7) === targetM,
+            );
+            if (
+              deletedMonths.includes(targetM) ||
+              (data.deleted_ids || []).includes(depId) ||
+              alreadyExists
+            ) {
+              fa.last_depreciation_date = targetM + "-01";
+              continue;
+            }
             let currentAccDep = getFAAccDep(fa);
             if (currentAccDep + fa.monthly_depreciation > fa.original_cost) {
               fa.last_depreciation_date = targetM + "-01";
@@ -5917,10 +6030,10 @@ const app = createApp({
             }
 
             data.transactions.unshift({
-              id: "tx_dep_" + Date.now() + Math.random(),
+              id: depId,
               date: `${targetM}-01`,
               desc: `${fa.name} 自動折舊`,
-              scope: "family",
+              scope: fa.scope || "personal",
               auto_generated: true,
               asset_id: fa.id,
               debits: [
@@ -6212,6 +6325,74 @@ const app = createApp({
       SyncService.logout({ settings, saveSettings });
     };
 
+    const prepareCloudRecovery = async () => {
+      if (!/^\d{4}$/.test(String(cloudRecovery.newPin || "").trim()))
+        return alert("請先設定新的 4 位數字 PIN。");
+      if (
+        CryptoUtils.normalizeRecoveryCode(cloudRecovery.code).length !== 26 &&
+        !/^\d{4}$/.test(String(cloudRecovery.originalPin || "").trim())
+      )
+        return alert("請輸入完整救援碼；舊版加密備份則需輸入原 PIN。");
+      cloudRecovery.prepared = true;
+      alert("已準備加密備份還原。請登入 Google 或按立即同步，系統會用救援碼解密並設定新 PIN。");
+      if (settings.googleToken) await syncWithGoogleDrive(true);
+    };
+
+    const recoverCloudEncryption = async (raw) => {
+      const newPin = String(cloudRecovery.newPin || "").trim();
+      const recoveryCode = String(cloudRecovery.code || "").trim();
+      const originalPin = String(cloudRecovery.originalPin || "").trim();
+      if (!/^\d{4}$/.test(newPin)) return null;
+      let parsed = null;
+      try { parsed = typeof raw === "string" ? JSON.parse(raw) : raw; } catch (e) { return null; }
+      let dataKeyBytes = null;
+      let nextKeyring = null;
+      let plaintext = null;
+      if (parsed && parsed.kadu_encrypted && parsed.version === 2 && parsed.keyring) {
+        if (CryptoUtils.normalizeRecoveryCode(recoveryCode).length === 26)
+          dataKeyBytes = await CryptoUtils.unwrapWithRecovery(parsed.keyring, recoveryCode);
+        if (!dataKeyBytes && /^\d{4}$/.test(originalPin))
+          dataKeyBytes = await CryptoUtils.unwrapWithPin(parsed.keyring, originalPin);
+        if (!dataKeyBytes) return null;
+        plaintext = await CryptoUtils.decryptEnvelope(raw, "", { dataKeyBytes: dataKeyBytes });
+        if (!plaintext) return null;
+        nextKeyring = await CryptoUtils.rewrapPin(parsed.keyring, dataKeyBytes, newPin);
+      } else {
+        if (!/^\d{4}$/.test(originalPin)) return null;
+        if (CryptoUtils.normalizeRecoveryCode(recoveryCode).length !== 26) return null;
+        plaintext = await CryptoUtils.decryptEnvelope(raw, originalPin, {});
+        if (!plaintext) return null;
+        dataKeyBytes = crypto.getRandomValues(new Uint8Array(32));
+        nextKeyring = {
+          version: 2,
+          createdAt: new Date().toISOString(),
+          pinWrap: await CryptoUtils.wrapDataKey(dataKeyBytes, newPin),
+          recoveryWrap: await CryptoUtils.wrapDataKey(
+            dataKeyBytes, CryptoUtils.normalizeRecoveryCode(recoveryCode),
+          ),
+        };
+      }
+      settings.pinEnabled = true;
+      settings.pinKeyring = nextKeyring;
+      settings.pinVerifier = await CryptoUtils.createPinVerifier(newPin);
+      sessionPin = newPin;
+      sessionDataKeyBytes = dataKeyBytes;
+      legacyPin = "";
+      isUnlocked.value = true;
+      cloudRecovery.code = "";
+      cloudRecovery.newPin = "";
+      cloudRecovery.originalPin = "";
+      cloudRecovery.prepared = false;
+      saveSettings(false);
+      alert("✅ 已用救援碼還原加密雲端備份，並設定新 PIN。建議之後重新產生救援碼。");
+      return {
+        plaintext: plaintext,
+        pin: newPin,
+        dataKeyBytes: dataKeyBytes,
+        keyring: nextKeyring,
+      };
+    };
+
     const syncWithGoogleDrive = async (isManual = false) => {
       // 封裝 Context 物件，傳遞給 Service 運作
       const context = {
@@ -6232,7 +6413,11 @@ const app = createApp({
           pin: sessionPin,
           dataKeyBytes: sessionDataKeyBytes,
           keyring: settings.pinKeyring,
+          recoveryCode: cloudRecovery.code,
+          newPin: cloudRecovery.newPin,
+          originalPin: cloudRecovery.originalPin,
         }),
+        recoverCloudEncryption: recoverCloudEncryption,
       };
       await SyncService.syncWithDrive(context, isManual);
     };
@@ -7896,6 +8081,8 @@ const app = createApp({
       showRecoveryUnlock,
       recoveryCodeInput,
       recoveryNewPin,
+      cloudRecovery,
+      prepareCloudRecovery,
       showPinRecoverySetup,
       pinRecoverySetup,
       resetPin,

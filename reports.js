@@ -1,7 +1,7 @@
 const calculateBalanceAsOf = (accounts, transactions, accId, dateStr) => {
     let b = 0;
     (transactions || []).forEach(tx => {
-        if (!tx || tx.date > dateStr || tx.is_refunded) return;
+        if (!tx || tx.date > dateStr) return;
         if (tx.debits) tx.debits.forEach(d => { if (d && d.account_id===accId) b += (Number(d.amount)||0); });
         if (tx.credits) tx.credits.forEach(c => { if (c && c.account_id===accId) b -= (Number(c.amount)||0); });
     });
@@ -114,7 +114,7 @@ const calculateCashFlow = (accounts, transactions, startDate, endDate, dateRates
     });
 
     (transactions || []).forEach(tx => {
-        if (!tx || tx.date < sd || tx.date > ed || tx.is_refunded) return;
+        if (!tx || tx.date < sd || tx.date > ed) return;
         
         let cashChange = 0;
         let nonCashTypes = new Set();
