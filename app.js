@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.44"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.45"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -95,7 +95,24 @@ const app = createApp({
     const isSyncing = ref(false);
     const isProcessingLocal = ref(false);
     const showAmounts = ref(false);
-    const maskData = ref(false);
+     const maskData = ref(false);
+const displayAmount = (value) =>
+maskData.value
+? "****"
+: typeof formatNumber === "function"
+? formatNumber(value)
+: String(value || 0);
+const getGoalStatus = (goal) => {
+const target = Number(goal && goal.target) || 0;
+const saved = Number(goal && goal.saved) || 0;
+const pct = target > 0? Math.round((saved / target) * 100): 0;
+const deadline = goal && goal.deadline? String(goal.deadline): "";
+const today = typeof getLocalISODate === "function"? getLocalISODate(): "";
+if (target > 0 && saved >= target) return { pct: pct, label: "已達成", overdue: false};
+if (deadline && today && deadline < today) return { pct: pct, label: "已逾期", overdue: true};
+if (deadline) return { pct: pct, label: "進行中", overdue: false};
+return { pct: pct, label: "未設期限", overdue: false};
+};
     const syncStatusText = computed(() => {
       if (isSyncing.value) return "同步中";
       if (syncStatus.value === "ok") return "已同步";
@@ -217,10 +234,14 @@ const app = createApp({
       )
         return;
 
-      // 1. 徹底刪除該資產產生的所有自動折舊明細
-      data.transactions = data.transactions.filter(
-        (t) => !(t && t.asset_id === editFAForm.id),
-      );
+       // 1. 徹底刪除該資產產生的所有自動折舊明細，並逐筆寫墓碑防同步復活。
+(data.transactions || []).forEach((t) => {
+if (t && t.asset_id === editFAForm.id && typeof trackDeletion === "function")
+trackDeletion(t.id);
+});
+data.transactions = data.transactions.filter(
+(t) =>!(t && t.asset_id === editFAForm.id),
+);
 
       // 2. 找出並刪除期初建檔明細 (這會連帶觸發 deleteTransaction 內部邏輯刪除 fixed_assets 陣列)
       let initTx = data.transactions.find(
@@ -229,8 +250,9 @@ const app = createApp({
       if (initTx) {
         deleteTransaction(initTx.id, true);
       } else {
-        // 防呆：若無期初明細，直接手動刪除資產
-        data.fixed_assets = data.fixed_assets.filter(
+         // 防呆：若無期初明細，直接手動刪除資產並寫墓碑防同步復活。
+if (typeof trackDeletion === "function") trackDeletion(editFAForm.id);
+data.fixed_assets = data.fixed_assets.filter(
           (f) => f && f.id !== editFAForm.id,
         );
         autoBackup(true, true);
@@ -867,6 +889,7 @@ const app = createApp({
     });
 
     let sessionPin = "";
+    let lastAppliedGoogleClientId = "";
     let sessionDataKeyBytes = null;
     let pendingPinRecovery = null;
     let legacyPin = "";
@@ -1359,7 +1382,10 @@ const app = createApp({
       if (!proj) return;
       groupSplitProjectForm.id = proj.id;
       groupSplitProjectForm.name = proj.name;
-      groupSplitProjectForm.members = JSON.parse(JSON.stringify(proj.members));
+       groupSplitProjectForm.members = (proj.members || []).map((m) => ({
+name: m && m.name? m.name: "",
+_origName: m && m.name? m.name: "",
+}));
       showGroupSplitProjectModal.value = true;
     };
 
@@ -1378,16 +1404,46 @@ const app = createApp({
       if (validMembers.length < 2)
         return alert("請至少加入一位分帳成員");
 
-      if (groupSplitProjectForm.id) {
-        // 編輯模式
-        let p = data.split_projects.find(
-          (x) => x && x.id === groupSplitProjectForm.id,
-        );
-        if (p) {
-          p.name = groupSplitProjectForm.name;
-          p.members = validMembers;
-        }
-      } else {
+       if (groupSplitProjectForm.id) {
+// 編輯模式：改名連動既有代墊明細；已有明細的成員不可直接移除，避免結算孤兒。
+let p = data.split_projects.find(
+(x) => x && x.id === groupSplitProjectForm.id,
+);
+if (p) {
+const renameMap = {};
+const keptOrigNames = [];
+(groupSplitProjectForm.members || []).forEach((m) => {
+const nextName = String((m && m.name) || "").trim();
+const origName = String((m && m._origName) || "").trim();
+if (origName && nextName) {
+keptOrigNames.push(origName);
+if (origName!== nextName) renameMap[origName] = nextName;
+}
+});
+const removedNames = (p.members || [])
+.map((m) => String((m && m.name) || "").trim())
+.filter((name) => name && name!== "我" &&!keptOrigNames.includes(name));
+const linkedRemoved = removedNames.filter((name) =>
+(data.split_records || []).some((rec) =>
+rec && rec.project_id === p.id &&
+(rec.payer === name || (rec.splits || []).some((split) => split && split.member === name)),
+),
+);
+if (linkedRemoved.length)
+return alert("成員「" + linkedRemoved.join("、") + "」已有代墊明細，不能直接移除。請先結清或刪除相關明細，或改名保留紀錄。");
+(data.split_records || []).forEach((rec) => {
+if (!rec || rec.project_id!== p.id) return;
+if (renameMap[rec.payer]) rec.payer = renameMap[rec.payer];
+(rec.splits || []).forEach((split) => {
+if (split && renameMap[split.member]) split.member = renameMap[split.member];
+});
+rec.updated_at = Date.now();
+});
+p.name = groupSplitProjectForm.name;
+p.members = validMembers;
+p.updated_at = Date.now();
+}
+} else {
         // 新增模式
         data.split_projects.push({
           id: makeUniqueId("gsp_"),
@@ -1406,14 +1462,17 @@ const app = createApp({
       autoBackup(true, true);
     };
 
-    const deleteGroupSplitProject = (id) => {
-      if (!confirm("確定刪除此分帳專案？(將一併刪除內部所有代墊明細)")) return;
-      data.split_projects = data.split_projects.filter((p) => p.id !== id);
-      data.split_records = data.split_records.filter(
-        (r) => r.project_id !== id,
-      );
-      if (activeSplitProjectId.value === id) activeSplitProjectId.value = "";
-      trackDeletion(id);
+     const deleteGroupSplitProject = (id) => {
+if (!confirm("確定刪除此分帳專案？(將一併刪除內部所有代墊明細)")) return;
+(data.split_records || []).forEach((r) => {
+if (r && r.project_id === id) trackDeletion(r.id);
+});
+data.split_projects = data.split_projects.filter((p) => p.id!== id);
+data.split_records = data.split_records.filter(
+(r) => r.project_id!== id,
+);
+if (activeSplitProjectId.value === id) activeSplitProjectId.value = "";
+trackDeletion(id);
       autoBackup(true, true);
     };
 
@@ -2756,9 +2815,9 @@ const app = createApp({
       });
       return {
         projects: activeProjectTags.value,
-        presets: (data.quick_tags || []).filter(
-          (t) => !activeProjectTags.value.includes(t) && !recentDescNames[t],
-        ),
+         presets: Array.from(new Set([].concat(data.quick_tags || [], data.custom_tags || []))).filter(
+(t) => t &&!activeProjectTags.value.includes(t) &&!recentDescNames[t],
+),
       };
     });
 
@@ -3326,19 +3385,22 @@ const app = createApp({
           accD = getDebitAccName(tx).toLowerCase(),
           accC = getCreditAccName(tx).toLowerCase();
 
-        // 修正：動態在比對時為 tx.tags 陣列元素補上 '#' 符號，確保專案跳轉過濾能 100% 命中
-        let matchTags = (tx.tags || [])
-          .map((t) => "#" + t)
-          .join(" ")
-          .toLowerCase()
-          .includes(kw);
+         // #標籤搜尋採精確 token 比對，避免 #旅遊 誤含 #旅遊2027。
+const exactTagKeyword = /^#[^\s#]+$/.test(kw)? kw.substring(1): "";
+const descTagTokens = (String(tx.desc || tx.description || "").match(/#[^\s#，。,.!?;；:：]+/g) || [])
+.map((t) => t.substring(1).toLowerCase());
+let matchTags = exactTagKeyword
+? (tx.tags || []).some((t) => String(t).replace(/#/g, "").trim().toLowerCase() === exactTagKeyword) ||
+descTagTokens.includes(exactTagKeyword)
+: (tx.tags || []).some((t) => ("#" + t).toLowerCase().includes(kw));
 
-        let matchKw =
-          !kw ||
-          desc.includes(kw) ||
-          accD.includes(kw) ||
-          accC.includes(kw) ||
-          matchTags;
+let matchKw = exactTagKeyword
+? matchTags
+:!kw ||
+desc.includes(kw) ||
+accD.includes(kw) ||
+accC.includes(kw) ||
+matchTags;
         let matchScope =
           historyFilter.scope === "all" || tx.scope === historyFilter.scope;
         let matchDate =
@@ -3352,9 +3414,22 @@ const app = createApp({
     const historyDisplayLimit = ref(50);
 
     // 將原本綁定畫面的 filteredTransactions 再包一層切片
-    const paginatedTransactions = computed(() => {
-      return filteredTransactions.value.slice(0, historyDisplayLimit.value);
-    });
+     const paginatedTransactions = computed(() => {
+return filteredTransactions.value.slice(0, historyDisplayLimit.value);
+});
+const groupedPaginatedTransactions = computed(() => {
+const groups = [];
+const byDate = {};
+paginatedTransactions.value.forEach((tx) => {
+const date = tx && tx.date? String(tx.date): "未標日期";
+if (!byDate[date]) {
+byDate[date] = { date: date, transactions: []};
+groups.push(byDate[date]);
+}
+byDate[date].transactions.push(tx);
+});
+return groups;
+});
 
     const loadMoreHistory = () => {
       historyDisplayLimit.value += 50;
@@ -3608,11 +3683,14 @@ const app = createApp({
       return "text-slate-700 dark:text-slate-300";
     };
 
-    const applyQuickTag = (tag) => {
-      if (newTx.desc && !newTx.desc.includes(`#${tag}`))
-        newTx.desc += ` #${tag}`;
-      else if (!newTx.desc) newTx.desc = `#${tag}`;
-    };
+     const applyQuickTag = (tag) => {
+const cleanTag = String(tag || "").replace(/#/g, "").trim();
+if (!cleanTag) return;
+const tokens = (String(newTx.desc || "").match(/#[^\s#，。,.!?;；:：]+/g) || [])
+.map((t) => t.substring(1));
+if (tokens.includes(cleanTag)) return;
+newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
+};
 
     watch(
       reportPeriod,
@@ -3657,7 +3735,7 @@ const app = createApp({
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.44");
+      reportWorker = new Worker("./worker.js?v=1.1.45");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -3789,8 +3867,18 @@ const app = createApp({
         finalDesc += ` (${newTx.currency} ${newTx.amount})`;
       }
 
-      let txObj = {
-        id: makeUniqueId("tx_"),
+       if (extractedTags.length) {
+if (!Array.isArray(data.custom_tags)) data.custom_tags = [];
+extractedTags.forEach((tag) => {
+const cleanTag = String(tag || "").replace(/#/g, "").trim();
+if (cleanTag &&!data.custom_tags.includes(cleanTag)) {
+clearDeletedKey("ctag:" + cleanTag);
+data.custom_tags.push(cleanTag);
+}
+});
+}
+let txObj = {
+id: makeUniqueId("tx_"),
         date: newTx.date,
         scope: newTx.scope,
         desc: finalDesc,
@@ -4231,15 +4319,11 @@ const app = createApp({
       }
       localStorage.removeItem("ledger_backup_" + targetId);
 
-      settings.booksIndex = settings.booksIndex.filter(
-        (b) => b && b.id !== targetId,
-      );
+      settings.booksIndex = settings.booksIndex.filter((b) => b && b.id !== targetId,); if (settings.fileIds && typeof settings.fileIds === 'object') delete settings.fileIds[targetId]; if (settings.fileIdBookId === targetId) { settings.fileId = ''; settings.fileIdBookId = ''; }
 
       if (targetId === currentBookId.value) {
         // 【修復核心】：若刪除的是「正在使用」的帳本，直接設定回預設帳本並「強制重新整理」，避免觸發 switchBook 錯把被刪除的記憶體資料寫回新帳本
-        settings.currentBookId = settings.booksIndex[0].id;
-        saveSettings(false);
-        window.location.reload(true);
+        const fallbackBookId = settings.booksIndex[0].id; currentBookId.value = fallbackBookId; settings.currentBookId = fallbackBookId; saveSettings(false); window.location.reload(true);
       } else {
         saveSettings(false);
         alert("✅ 帳本刪除成功");
@@ -4278,10 +4362,9 @@ const app = createApp({
       showRolloverModal.value = true;
     };
 
-    const downloadBackupForRollover = () => {
-      exportData();
-      hasDownloadedBackup.value = true;
-    };
+     const downloadBackupForRollover = () => {
+hasDownloadedBackup.value =!!exportData();
+};
 
     const executeRollover = () => {
       if (!hasDownloadedBackup.value) return alert("請先下載備份檔！");
@@ -4625,8 +4708,18 @@ const app = createApp({
       let tagMatches = (editingTx.desc || "").match(/#\S+/g);
       if (tagMatches) extractedTags = tagMatches.map((t) => t.substring(1));
       tx.desc = (editingTx.desc || "").trim();
-      tx.tags = extractedTags;
-      tx.scope = editingTx.scope;
+       tx.tags = extractedTags;
+if (extractedTags.length) {
+if (!Array.isArray(data.custom_tags)) data.custom_tags = [];
+extractedTags.forEach((tag) => {
+const cleanTag = String(tag || "").replace(/#/g, "").trim();
+if (cleanTag &&!data.custom_tags.includes(cleanTag)) {
+clearDeletedKey("ctag:" + cleanTag);
+data.custom_tags.push(cleanTag);
+}
+});
+}
+tx.scope = editingTx.scope;
       if (tx.debits && tx.debits.length === 1 && editingTx.debitAcc)
         tx.debits[0].account_id = editingTx.debitAcc;
       if (tx.credits && tx.credits.length === 1 && editingTx.creditAcc)
@@ -5154,6 +5247,11 @@ const app = createApp({
           ? getLocalISODate()
           : new Date().toISOString().split("T")[0];
       newTx.scope = tx.scope || "personal";
+      newTx.paymentAcc = "";
+      newTx.fromAcc = "";
+      newTx.toAcc = "";
+      newTx.subAccount = "";
+      newTx.mainCategory = "";
       newTx.desc = getTxDesc(tx).replace(/#\S+/g, "").trim();
       newTx.amount = getDebitAmount(tx);
       {
@@ -5176,9 +5274,11 @@ const app = createApp({
         let dAcc = data.accounts.find(
           (a) => a && a.id === tx.debits[0].account_id,
         );
-        if (dAcc && dAcc.type === "Expense") {
+                if (dAcc && dAcc.type === "Expense") {
           newTx.mainCategory = dAcc.category || "";
           newTx.subAccount = dAcc.id || "";
+        } else if (entryMode.value === "income" && dAcc && (dAcc.type === "Asset" || dAcc.type === "Liability")) {
+          newTx.paymentAcc = dAcc.id || "";
         } else if (entryMode.value === "transfer") {
           newTx.toAcc = dAcc ? dAcc.id : "";
         }
@@ -6515,18 +6615,25 @@ const app = createApp({
         refreshIcons();
       }
     };
-    const addPreset = () => {
-      let list = data.quick_tags || [];
-      if (newPreset.value && !list.includes(newPreset.value)) {
-        clearDeletedKey("qtag:" + newPreset.value);
-        data.quick_tags.push(newPreset.value);
-        newPreset.value = "";
-        autoBackup(true, true);
-      }
+        const addPreset = () => {
+      const tag = String(newPreset.value || "").replace(/#/g, "").trim();
+      if (!tag) return;
+      if (!Array.isArray(data.quick_tags)) data.quick_tags = [];
+      if (!Array.isArray(data.custom_tags)) data.custom_tags = [];
+      clearDeletedKey("qtag:" + tag);
+      clearDeletedKey("ctag:" + tag);
+      if (!data.quick_tags.includes(tag)) data.quick_tags.push(tag);
+      if (!data.custom_tags.includes(tag)) data.custom_tags.push(tag);
+      newPreset.value = "";
+      autoBackup(true, true);
     };
-    const removePreset = (idx) => {
+        const removePreset = (idx) => {
       let removed = data.quick_tags[idx];
-      if (removed) trackDeletedKey("qtag:" + removed);
+      if (removed) {
+        trackDeletedKey("qtag:" + removed);
+        trackDeletedKey("ctag:" + removed);
+        data.custom_tags = (data.custom_tags || []).filter((tag) => tag !== removed);
+      }
       data.quick_tags.splice(idx, 1);
       autoBackup(true, true);
     };
@@ -6871,7 +6978,7 @@ const app = createApp({
       } // <== 這就是上一版遺漏的關鍵大括號！
 
       // [Phase 4] 每日未記帳推播提醒
-      if (settings.notificationsEnabled && showDailyReminder.value) {
+            if (settings.notificationsEnabled && showDailyReminder.value && "Notification" in window) {
         let todayStr =
           typeof getLocalISODate === "function"
             ? getLocalISODate()
@@ -6969,8 +7076,9 @@ const app = createApp({
       }
     };
 
-    const initGoogleAuth = () => {
+        const initGoogleAuth = () => {
       if (!settings.googleClientId) settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
+      lastAppliedGoogleClientId = String(settings.googleClientId || "").trim();
       SyncService.init(settings.googleClientId, (res) => {
         if (!res || res.error) {
           const code = res && res.error ? String(res.error) : "";
@@ -6994,14 +7102,30 @@ const app = createApp({
       }
     };
 
-    const resetGoogleClientId = () => {
+        const resetGoogleClientId = () => {
       settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
+      lastAppliedGoogleClientId = DEFAULT_GOOGLE_CLIENT_ID;
       settings.googleToken = "";
       saveSettings(false);
       initGoogleAuth();
       alert("已還原內建 Google Client ID，請重新登入授權。");
     };
 
+    const onGoogleClientIdChange = () => {
+      const nextId = String(settings.googleClientId || "").trim() || DEFAULT_GOOGLE_CLIENT_ID;
+      settings.googleClientId = nextId;
+      if (lastAppliedGoogleClientId && nextId !== lastAppliedGoogleClientId) {
+        settings.googleToken = "";
+        SyncService.tokenClient = null;
+        saveSettings(false);
+        initGoogleAuth();
+        lastAppliedGoogleClientId = nextId;
+        alert("Google Client ID 已變更，舊授權已清除，請重新登入 Google。");
+        return;
+      }
+      lastAppliedGoogleClientId = nextId;
+      saveSettings(false);
+    };
     const handleGoogleSignout = () => {
       SyncService.logout({ settings, saveSettings });
     };
@@ -7103,6 +7227,7 @@ const app = createApp({
           pin: sessionPin,
           dataKeyBytes: sessionDataKeyBytes,
           keyring: settings.pinKeyring,
+                    prepared: !!cloudRecovery.prepared,
           recoveryCode: cloudRecovery.code,
           newPin: cloudRecovery.newPin,
           originalPin: cloudRecovery.originalPin,
@@ -7125,47 +7250,72 @@ const app = createApp({
     };
 
     const executeFactoryReset = async () => {
+      const bookIds = Array.from(new Set(
+        (settings.booksIndex || []).map((book) => book && book.id).filter(Boolean)
+          .concat([currentBookId.value, "default"]),
+      ));
+      const knownFileIds = Object.assign({}, settings.fileIds || {});
+      if (settings.fileId && settings.fileIdBookId)
+        knownFileIds[settings.fileIdBookId] = settings.fileId;
       resetData();
       if (typeof setupDefaultData === "function")
-        setupDefaultData(
-          data,
-          typeof DEFAULT_CATEGORIES !== "undefined" ? DEFAULT_CATEGORIES : {},
-        );
-      if (
-        settings.googleToken &&
-        settings.fileIds && settings.fileIds[currentBookId.value] &&
-        typeof gapi !== "undefined"
-      ) {
-        try {
-          if (!hasPinSession()) throw new Error("PIN locked");
-          const resetBody = isAdvancedEncryption()
-            ? await encryptDriveEnvelope(JSON.stringify(data))
-            : JSON.stringify(data);
-          const resetRes = await fetch(
-            `https://www.googleapis.com/upload/drive/v3/files/${settings.fileIds[currentBookId.value]}?uploadType=media`,
-            {
-              method: "PATCH",
-              headers: {
-                Authorization: `Bearer ${settings.googleToken}`,
-                "Content-Type": "application/json",
-              },
-              body: resetBody,
-            },
-          );
-          if (!resetRes.ok)
-            throw new Error("Drive reset sync failed: " + resetRes.status);
-        } catch (e) {
-          alert("⚠️ 本機將重置，但雲端同步失敗，雲端舊資料可能仍存在。");
+        setupDefaultData(data, typeof DEFAULT_CATEGORIES !== "undefined" ? DEFAULT_CATEGORIES : {});
+      const cloudFailures = [];
+      if (settings.googleToken && typeof gapi !== "undefined") {
+        for (const bookId of bookIds) {
+          const fileId = knownFileIds[bookId];
+          if (!fileId) continue;
+          try {
+            if (!hasPinSession()) throw new Error("PIN locked");
+            const resetBody = isAdvancedEncryption()
+              ? await encryptDriveEnvelope(JSON.stringify(data))
+              : JSON.stringify(data);
+            const resetRes = await fetch(
+              "https://www.googleapis.com/upload/drive/v3/files/" + fileId + "?uploadType=media",
+              { method: "PATCH", headers: { Authorization: "Bearer " + settings.googleToken, "Content-Type": "application/json" }, body: resetBody },
+            );
+            if (!resetRes.ok) throw new Error("Drive reset sync failed: " + resetRes.status);
+          } catch (e) {
+            cloudFailures.push(bookId);
+          }
         }
       }
-
-      // 【修復核心】：必須同步清除 IndexedDB 內的實體備份，否則重整後資料又會被撈回來
-      if (typeof StorageDB !== "undefined" && StorageDB.remove) {
-        StorageDB.remove("ledger_backup_" + currentBookId.value);
-      }
-      localStorage.removeItem("ledger_backup_" + currentBookId.value);
-
-      // 去除 true 參數，避免手機版瀏覽器報錯或忽略重整
+      if (cloudFailures.length)
+        alert("⚠️ 本機將重置，但 " + cloudFailures.length + " 本已知雲端備份清空失敗，雲端舊資料可能仍存在。");
+      try {
+        if (typeof StorageDB !== "undefined" && StorageDB.clearAll) await StorageDB.clearAll();
+        else if (typeof StorageDB !== "undefined" && StorageDB.remove) {
+          for (const bookId of bookIds) await StorageDB.remove("ledger_backup_" + bookId);
+        }
+      } catch (e) {}
+      bookIds.forEach((bookId) => localStorage.removeItem("ledger_backup_" + bookId));
+      ["ledger_settings", "ledger_stock_last_update", "ledger_stock_auto_update_stamp", "ledger_last_notified", "kadu_appearance_theme"].forEach((key) => localStorage.removeItem(key));
+      try { sessionStorage.clear(); } catch (e) {}
+      settings.appName = "Kadu｜卡度記帳";
+      settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
+      settings.googleToken = "";
+      settings.fileId = "";
+      settings.fileIds = {};
+      settings.fileIdBookId = "";
+      settings.securityMode = "simple";
+      settings.pendingDrivePlainMigrationBooks = {};
+      settings.pinEnabled = false;
+      settings.pinVerifier = null;
+      settings.pinKeyring = null;
+      settings.pinHint = "";
+      settings.notificationsEnabled = false;
+      settings.booksIndex = [{ id: "default", name: "日常帳本" }];
+      settings.billingStartDay = 1;
+      settings.lastJsonExportAt = null;
+      settings.theme = "system";
+      settings.appearanceTheme = "c";
+      settings.hasSeenOnboarding = false;
+      currentBookId.value = "default";
+      settings.currentBookId = "default";
+      sessionPin = "";
+      sessionDataKeyBytes = null;
+      legacyPin = "";
+      saveSettings(false);
       window.location.reload();
     };
     const updateStockPrices = async (isSilent = false) => {
@@ -7431,8 +7581,10 @@ const app = createApp({
       if (!settings.googleClientId || !String(settings.googleClientId).trim())
         settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
       if (!settings.appName) settings.appName = "Kadu｜卡度記帳";
-      if (!settings.booksIndex || settings.booksIndex.length === 0)
-        settings.booksIndex = [{ id: "default", name: "日常帳本" }];
+       if (!settings.booksIndex || settings.booksIndex.length === 0)
+settings.booksIndex = [{ id: "default", name: "日常帳本"}];
+if (!settings.booksIndex.some((b) => b && b.id === settings.currentBookId))
+settings.currentBookId = settings.booksIndex[0].id;
       if (settings.billingStartDay === undefined) settings.billingStartDay = 1;
       if (!settings.theme) settings.theme = "system";
       applyAppearanceTheme(settings.appearanceTheme || "c");
@@ -7951,7 +8103,9 @@ const app = createApp({
     };
 
     // --- CSV 匯出：前 7 欄維持舊格式，另加借貸明細 JSON 以完整 roundtrip 多分錄。 ---
-    const exportCSV = () => {
+        const exportCSV = () => {
+      if (isAdvancedEncryption() && !confirm("⚠️ CSV 匯出是未加密明文，拿到檔案的人可直接讀取帳本。請只保存在安全位置。確定匯出？"))
+        return false;
       const escape = typeof escapeCsvCell === "function"
         ? escapeCsvCell
         : (value) => '"' + String(value || "").replace(/"/g, '""') + '"';
@@ -8007,9 +8161,10 @@ const app = createApp({
       link.href = URL.createObjectURL(blob);
       link.download = `Ledger_Export_${currentBookId.value}_${getLocalISODate()}.csv`;
       link.style.visibility = "hidden";
-      document.body.appendChild(link);
+            document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      return true;
     };
 
     const importData = (e) => {
@@ -8752,7 +8907,7 @@ const app = createApp({
             if (inv)
               sTot +=
                 (Number(inv.shares) || 0) *
-                (Number(inv.last_price) || 0) *
+                invEffectivePrice(inv) *
                 (data.currencyRates[inv.currency || "TWD"] || 1);
           });
           // 股票市值依 1103 成本的 scope 比例分配，與總資產口徑一致。
@@ -8791,7 +8946,7 @@ const app = createApp({
           (data.investments || []).forEach((inv) => {
             totalInvMV +=
               (Number(inv.shares) || 0) *
-              (Number(inv.last_price) || 0) *
+              invEffectivePrice(inv) *
               (data.currencyRates[inv.currency || "TWD"] || 1);
             totalInvCost += Number(inv.total_cost) || 0;
           });
@@ -8805,8 +8960,8 @@ const app = createApp({
               tempDate.getFullYear() +
               "-" +
               String(tempDate.getMonth() + 1).padStart(2, "0");
-            histLabels.push(mStr);
-            let endOfMonth = mStr + "-31";
+                        histLabels.push(mStr);
+            let endOfMonth = i === 0 && getLocalISODate() < mStr + "-31" ? getLocalISODate() : mStr + "-31";
             let aSum = 0,
               lSum = 0;
             (data.accounts || []).forEach((a) => {
@@ -8903,7 +9058,7 @@ const app = createApp({
               isUnlocked.value = false;
               pinInput.value = "";
               pinError.value = "本機加密備份無法解密，原備份未覆寫。進階加密請確認 PIN 或使用救援碼；舊版加密備份仍需原 PIN。";
-              isAppReady.value = true;
+              isAppReady.value = true; window.__ledgerAppReady = true;
               let failLoading = document.getElementById("native-loading");
               if (failLoading) failLoading.style.display = "none";
               alert("⚠️ " + pinError.value);
@@ -8923,7 +9078,7 @@ const app = createApp({
         );
       setHistoryToCurrentMonth();
       await fetchExchangeRate();
-      isAppReady.value = true;
+      isAppReady.value = true; window.__ledgerAppReady = true;
       let loadingScreen = document.getElementById("native-loading");
       if (loadingScreen) loadingScreen.style.display = "none";
       if (window.google) initGoogleAuth();
@@ -9009,7 +9164,7 @@ const app = createApp({
 
       // 2. 依據 PIN 碼狀態決定啟動流程
       if (settings.pinEnabled) {
-        isAppReady.value = true;
+        isAppReady.value = true; window.__ledgerAppReady = true;
         let loadingScreen = document.getElementById("native-loading");
         if (loadingScreen) loadingScreen.style.display = "none";
       } else {
@@ -9042,7 +9197,9 @@ const app = createApp({
       isSyncing,
       isProcessingLocal,
       showAmounts,
-      maskData,
+       maskData,
+displayAmount,
+getGoalStatus,
       dashboardMonth,
       trendRange,
       fxRate,
@@ -9281,7 +9438,8 @@ const app = createApp({
       sortedTransactions,
       filteredTransactions,
       historyDisplayLimit,
-      paginatedTransactions,
+       paginatedTransactions,
+groupedPaginatedTransactions,
       loadMoreHistory,
       ytdDividend,
       dashboardBudgets,
@@ -9390,7 +9548,8 @@ const app = createApp({
       markObjectUpdated,
       initGoogleAuth,
       handleGoogleAuth,
-      resetGoogleClientId,
+            resetGoogleClientId,
+      onGoogleClientIdChange,
       handleGoogleSignout,
       syncWithGoogleDrive,
       executeFactoryReset,
@@ -9414,6 +9573,7 @@ const app = createApp({
 
 app.config.errorHandler = function (err, vm, info) {
   console.warn("Vue Global Error:", err, info);
+  if (window.__ledgerAppReady) return;
   var loading = document.getElementById("native-loading");
   var errorScreen = document.getElementById("fallback-error");
   var errorMsg = document.getElementById("fallback-error-msg");
