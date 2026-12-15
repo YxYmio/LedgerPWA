@@ -785,27 +785,221 @@ const CryptoUtils = {
     return diff === 0;
   },
 
+  // v2：隨機資料金鑰分別由 PIN 與救援碼衍生的 KEK 包裝。
+  // 設定／Drive envelope 只保存包裝後的金鑰，不保存 PIN、救援碼或資料金鑰明文。
+  normalizeRecoveryCode(code) {
+    return String(code || "")
+      .toUpperCase()
+      .replace(/O/g, "0")
+      .replace(/[IL]/g, "1")
+      .replace(/[^0-9A-HJKMNP-TV-Z]/g, "");
+  },
+
+  formatRecoveryCode(code) {
+    const normalized = this.normalizeRecoveryCode(code);
+    return normalized.replace(/(.{4})/g, "$1-").replace(/-$/, "");
+  },
+
+  generateRecoveryCode() {
+    // 128-bit 隨機值，Crockford Base32（排除 I/L/O/U），共 26 字元。
+    const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    let bits = 0;
+    let value = 0;
+    let output = "";
+    for (const byte of bytes) {
+      value = (value << 8) | byte;
+      bits += 8;
+      while (bits >= 5) {
+        output += alphabet[(value >>> (bits - 5)) & 31];
+        bits -= 5;
+      }
+    }
+    if (bits > 0) output += alphabet[(value << (5 - bits)) & 31];
+    return this.formatRecoveryCode(output.slice(0, 26));
+  },
+
+  async deriveWrappingKey(secret, salt) {
+    const enc = new TextEncoder();
+    const keyMaterial = await crypto.subtle.importKey(
+      "raw", enc.encode(String(secret)), { name: "PBKDF2" }, false, ["deriveKey"],
+    );
+    return crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt: salt, iterations: 210000, hash: "SHA-256" },
+      keyMaterial, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"],
+    );
+  },
+
+  async wrapDataKey(dataKeyBytes, secret) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await this.deriveWrappingKey(secret, salt);
+    const ciphertext = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv: iv }, key, dataKeyBytes,
+    );
+    return {
+      salt: Array.from(salt),
+      iv: Array.from(iv),
+      ciphertext: Array.from(new Uint8Array(ciphertext)),
+    };
+  },
+
+  async unwrapDataKey(wrapped, secret) {
+    try {
+      if (!wrapped || !wrapped.salt || !wrapped.iv || !wrapped.ciphertext || !secret)
+        return null;
+      const key = await this.deriveWrappingKey(
+        secret, new Uint8Array(wrapped.salt),
+      );
+      const plaintext = await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: new Uint8Array(wrapped.iv) },
+        key, new Uint8Array(wrapped.ciphertext),
+      );
+      const bytes = new Uint8Array(plaintext);
+      return bytes.length === 32 ? bytes : null;
+    } catch (e) {
+      return null;
+    }
+  },
+
+  async createKeyring(pin) {
+    const dataKeyBytes = crypto.getRandomValues(new Uint8Array(32));
+    const recoveryCode = this.generateRecoveryCode();
+    const metadata = {
+      version: 2,
+      createdAt: new Date().toISOString(),
+      pinWrap: await this.wrapDataKey(dataKeyBytes, String(pin)),
+      recoveryWrap: await this.wrapDataKey(
+        dataKeyBytes, this.normalizeRecoveryCode(recoveryCode),
+      ),
+    };
+    return { metadata: metadata, recoveryCode: recoveryCode, dataKeyBytes: dataKeyBytes };
+  },
+
+  async unwrapWithPin(metadata, pin) {
+    if (!metadata || metadata.version !== 2) return null;
+    return this.unwrapDataKey(metadata.pinWrap, String(pin || ""));
+  },
+
+  async unwrapWithRecovery(metadata, recoveryCode) {
+    if (!metadata || metadata.version !== 2) return null;
+    return this.unwrapDataKey(
+      metadata.recoveryWrap, this.normalizeRecoveryCode(recoveryCode),
+    );
+  },
+
+  async rewrapPin(metadata, dataKeyBytes, newPin) {
+    return Object.assign({}, metadata, {
+      pinWrap: await this.wrapDataKey(dataKeyBytes, String(newPin)),
+      updatedAt: new Date().toISOString(),
+    });
+  },
+
+  async rotateRecovery(metadata, dataKeyBytes) {
+    const recoveryCode = this.generateRecoveryCode();
+    const nextMetadata = Object.assign({}, metadata, {
+      recoveryWrap: await this.wrapDataKey(
+        dataKeyBytes, this.normalizeRecoveryCode(recoveryCode),
+      ),
+      updatedAt: new Date().toISOString(),
+    });
+    return { metadata: nextMetadata, recoveryCode: recoveryCode };
+  },
+
+  async importDataKey(dataKeyBytes) {
+    return crypto.subtle.importKey(
+      "raw", dataKeyBytes, { name: "AES-GCM" }, false, ["encrypt", "decrypt"],
+    );
+  },
+
+  async encryptWithDataKey(plaintext, dataKeyBytes) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await this.importDataKey(dataKeyBytes);
+    const ciphertext = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv: iv }, key, new TextEncoder().encode(plaintext),
+    );
+    return JSON.stringify({
+      v: 2,
+      i: Array.from(iv),
+      c: Array.from(new Uint8Array(ciphertext)),
+    });
+  },
+
+  async decryptWithDataKey(value, dataKeyBytes) {
+    try {
+      const parsed = typeof value === "string" ? JSON.parse(value) : value;
+      if (!parsed || parsed.v !== 2 || !parsed.i || !parsed.c || !dataKeyBytes)
+        return null;
+      const key = await this.importDataKey(dataKeyBytes);
+      const plaintext = await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: new Uint8Array(parsed.i) },
+        key, new Uint8Array(parsed.c),
+      );
+      return new TextDecoder().decode(plaintext);
+    } catch (e) {
+      return null;
+    }
+  },
+
   isEncryptedPayload(value) {
     try {
       const parsed = typeof value === "string" ? JSON.parse(value) : value;
       return !!(
         parsed &&
         ((parsed.kadu_encrypted && parsed.payload) ||
-          (parsed.s && parsed.i && parsed.c))
+          (parsed.s && parsed.i && parsed.c) ||
+          (parsed.v === 2 && parsed.i && parsed.c))
       );
     } catch (e) { return false; }
   },
 
-  async encryptEnvelope(plaintext, pin) {
+  async encryptEnvelope(plaintext, pin, options) {
+    const opts = options || {};
+    if (opts.dataKeyBytes && opts.keyring) {
+      const payload = JSON.parse(
+        await this.encryptWithDataKey(plaintext, opts.dataKeyBytes),
+      );
+      return JSON.stringify({
+        kadu_encrypted: 1,
+        version: 2,
+        keyring: opts.keyring,
+        payload: payload,
+      });
+    }
     const payload = JSON.parse(await this.encrypt(plaintext, pin));
     return JSON.stringify({ kadu_encrypted: 1, version: 1, payload: payload });
   },
 
-  async decryptEnvelope(value, pin) {
+  async decryptEnvelope(value, pin, options) {
+    const opts = options || {};
     const parsed = typeof value === "string" ? JSON.parse(value) : value;
     if (parsed && parsed.kadu_encrypted && parsed.payload) {
+      if (parsed.version === 2 || parsed.payload.v === 2) {
+        let dataKeyBytes = opts.dataKeyBytes || null;
+        if (!dataKeyBytes && opts.recoveryCode && parsed.keyring) {
+          dataKeyBytes = await this.unwrapWithRecovery(
+            parsed.keyring, opts.recoveryCode,
+          );
+        }
+        if (!dataKeyBytes && pin && parsed.keyring) {
+          dataKeyBytes = await this.unwrapWithPin(parsed.keyring, pin);
+        }
+        if (!dataKeyBytes) return null;
+        return this.decryptWithDataKey(parsed.payload, dataKeyBytes);
+      }
       if (!pin) return null;
       return this.decrypt(JSON.stringify(parsed.payload), pin);
+    }
+    if (parsed && parsed.v === 2 && parsed.i && parsed.c) {
+      let dataKeyBytes = opts.dataKeyBytes || null;
+      if (!dataKeyBytes && opts.recoveryCode && opts.keyring) {
+        dataKeyBytes = await this.unwrapWithRecovery(opts.keyring, opts.recoveryCode);
+      }
+      if (!dataKeyBytes && pin && opts.keyring) {
+        dataKeyBytes = await this.unwrapWithPin(opts.keyring, pin);
+      }
+      if (!dataKeyBytes) return null;
+      return this.decryptWithDataKey(parsed, dataKeyBytes);
     }
     if (parsed && parsed.s && parsed.i && parsed.c) {
       if (!pin) return null;

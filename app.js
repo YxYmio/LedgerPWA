@@ -17,7 +17,9 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.36"); // 新增：此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.37"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const DEFAULT_GOOGLE_CLIENT_ID =
+      "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
     const showInstallBanner = ref(false);
 
@@ -39,7 +41,7 @@ const app = createApp({
     const resetPin = () => {
       if (
         confirm(
-          "⚠️ 忘記密碼？\n為保護隱私，重置將會「清空本機所有資料與設定」！\n\n💡 救援方式：\n若您先前有開啟「Google Drive 雲端同步」，重置後只要重新輸入 Client ID 並授權登入，即可一鍵將資料下載還原。\n\n確定要強制重置並清空本機資料嗎？",
+          "⚠️ 忘記密碼？\n為保護隱私，重置將會「清空本機所有資料與設定」！\n\n💡 救援方式：\n若您先前有開啟「Google Drive 雲端同步」，重置後只要使用 Google 登入並輸入救援碼（舊版加密備份仍需原 PIN），即可一鍵將資料下載還原。\n\n確定要強制重置並清空本機資料嗎？",
         )
       ) {
         let check = prompt("請輸入大寫「RESET」以確認執行：");
@@ -62,6 +64,17 @@ const app = createApp({
     const isUnlocked = ref(false);
     const pinInput = ref("");
     const pinError = ref("");
+    const showRecoveryUnlock = ref(false);
+    const recoveryCodeInput = ref("");
+    const recoveryNewPin = ref("");
+    const showPinRecoverySetup = ref(false);
+    const pinRecoverySetup = reactive({
+      mode: "",
+      recoveryCode: "",
+      exported: false,
+      savedConfirmed: false,
+      busy: false,
+    });
     const syncStatus = ref("offline");
     const isSyncing = ref(false);
     const isProcessingLocal = ref(false);
@@ -688,7 +701,7 @@ const app = createApp({
     const qaList = ref([
       {
         q: "Q1：資料存在哪裡？安全嗎？",
-        a: "卡度記帳是純前端應用，資料預設存於您的設備本機 (IndexedDB)。未啟用 PIN 時本機與 Drive 備份為一般 JSON；啟用 PIN 後，本機帳本備份與 Google Drive 上傳內容會以 PIN 衍生金鑰加密。4 位數 PIN 主要防窺，強度有限，仍請保管好設備與 Google 帳號。",
+        a: "卡度記帳是純前端應用，資料預設存於您的設備本機 (IndexedDB)。未啟用 PIN 時本機與 Drive 備份為一般 JSON；啟用 PIN 後，系統會產生隨機資料金鑰，分別由 PIN 與救援碼包裝；本機與 Google Drive 備份都以資料金鑰加密。4 位數 PIN 主要防窺，強度有限，請另外安全保管救援碼與設備。",
       },
       {
         q: "Q2：什麼是「公款代墊」與「報銷入帳」？",
@@ -708,7 +721,7 @@ const app = createApp({
       },
       {
         q: "Q6：忘記 PIN 碼防窺鎖怎麼辦？",
-        a: "PIN 不以明文儲存，系統只保存加鹽驗證值，解鎖後 PIN 僅保留在目前工作階段記憶體。若忘記 PIN，加密備份無法還原，只能在解鎖畫面點擊「強制重置」清空本機資料；雲端若也是加密備份，仍需要原 PIN 才能讀取。",
+        a: "PIN 不以明文儲存，系統只保存加鹽驗證值，解鎖後 PIN 僅保留在目前工作階段記憶體。若已建立救援碼，可在解鎖畫面選「忘記 PIN？使用救援碼」，驗證後強制設定新 PIN。救援碼只顯示一次且不以明文保存；若 PIN 與救援碼都遺失，加密備份無法還原。舊版 PIN-only 備份仍只能用原 PIN，解鎖後請在設定建立救援碼升級。",
       },
       {
         q: "Q7：「個人」與「家庭」的帳務歸屬有何差異？",
@@ -774,11 +787,12 @@ const app = createApp({
     // ------------------------------------------------------------------------
     const settings = reactive({
       appName: "Kadu｜卡度記帳",
-      googleClientId: "",
+      googleClientId: DEFAULT_GOOGLE_CLIENT_ID,
       googleToken: "",
       fileId: "",
       pinEnabled: false,
       pinVerifier: null,
+      pinKeyring: null,
       pinHint: "",
       notificationsEnabled: false,
       currentBookId: "default",
@@ -790,6 +804,8 @@ const app = createApp({
     });
 
     let sessionPin = "";
+    let sessionDataKeyBytes = null;
+    let pendingPinRecovery = null;
     let legacyPin = "";
     const appearanceOptions = [
       { id: "a", name: "霧海藍灰" },
@@ -3349,7 +3365,7 @@ const app = createApp({
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.36");
+      reportWorker = new Worker("./worker.js?v=1.1.37");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -3750,7 +3766,7 @@ const app = createApp({
     };
 
     const switchBook = async (targetId) => {
-      if (settings.pinEnabled && sessionPin.length !== 4) {
+      if (!hasPinSession()) {
         return alert("⚠️ PIN 尚未解鎖，已取消切換帳本，避免覆寫加密備份。");
       }
       let newId = currentBookId.value;
@@ -3764,8 +3780,8 @@ const app = createApp({
 
       // [資安升級 Phase 3] 切換前將舊帳本加密存檔
       let oldDataStr = JSON.stringify(data);
-      if (settings.pinEnabled && sessionPin.length === 4) {
-        oldDataStr = await CryptoUtils.encrypt(oldDataStr, sessionPin);
+      if (settings.pinEnabled) {
+        oldDataStr = await encryptBookData(oldDataStr);
       }
       // 將當下記憶體中的資料寫入「舊 ID」的資料庫中
       await StorageDB.set("ledger_backup_" + oldId, oldDataStr);
@@ -3785,8 +3801,8 @@ const app = createApp({
       if (backup) {
         let decryptedStr = backup;
         // [資安升級 Phase 3] 載入新帳本時解密
-        if (settings.pinEnabled && sessionPin.length === 4) {
-          decryptedStr = await CryptoUtils.decrypt(backup, sessionPin);
+        if (settings.pinEnabled) {
+          decryptedStr = await decryptBookData(backup);
         }
         if (!decryptedStr) {
           alert("⚠️ 目標帳本備份無法解密，已保留目前畫面資料，請確認 PIN 或使用備份救援。");
@@ -6012,7 +6028,7 @@ const app = createApp({
 
     const autoBackup = (syncCloud = true, immediate = false) => {
       const coreTask = async () => {
-        if (settings.pinEnabled && sessionPin.length !== 4) {
+        if (!hasPinSession()) {
           syncStatus.value = "warning";
           console.warn("PIN 未解鎖，略過本機與雲端備份以避免明文覆寫");
           return;
@@ -6025,11 +6041,8 @@ const app = createApp({
           );
 
           // [資安升級 Phase 3] 寫入前使用 Web Crypto API 進行 AES 加密
-          if (settings.pinEnabled && sessionPin.length === 4) {
-            serializedData = await CryptoUtils.encrypt(
-              serializedData,
-              sessionPin,
-            );
+          if (settings.pinEnabled) {
+            serializedData = await encryptBookData(serializedData);
           }
 
           const SAFE_LIMIT = 50000000; // [修改] IndexedDB 容量大，警戒值提升至 50MB
@@ -6068,11 +6081,8 @@ const app = createApp({
 
             // 降載後再次加密寫入
             let trimmedData = JSON.stringify(data);
-            if (settings.pinEnabled && sessionPin.length === 4) {
-              trimmedData = await CryptoUtils.encrypt(
-                trimmedData,
-                sessionPin,
-              );
+            if (settings.pinEnabled) {
+              trimmedData = await encryptBookData(trimmedData);
             }
             await StorageDB.set(
               "ledger_backup_" + settings.currentBookId,
@@ -6096,8 +6106,16 @@ const app = createApp({
     };
 
     const initGoogleAuth = () => {
+      if (!settings.googleClientId) settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
       SyncService.init(settings.googleClientId, (res) => {
-        if (res.error) return alert("授權失敗");
+        if (!res || res.error) {
+          const code = res && res.error ? String(res.error) : "";
+          return alert(
+            code === "access_denied"
+              ? "⚠️ Google 授權未完成。若此 App 仍在測試模式，只有已加入測試使用者的 Google 帳號可以登入；請改用受邀帳號，或請管理者將你加入測試使用者／發布 App。"
+              : "⚠️ Google 授權失敗，請確認網路與 Google 帳號後再試。若 App 仍在測試模式，只有測試使用者可以登入。",
+          );
+        }
         settings.googleToken = res.access_token;
         saveSettings(false);
         syncWithGoogleDrive(false);
@@ -6105,11 +6123,19 @@ const app = createApp({
     };
 
     const handleGoogleAuth = () => {
-      if (!settings.googleClientId) {
-        showGoogleClientIdTutorialModal.value = true;
-        return;
+      if (!settings.googleClientId) settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
+      if (!SyncService.tokenClient) initGoogleAuth();
+      if (!SyncService.login()) {
+        alert("⚠️ Google 登入元件尚未載入，請稍候幾秒再試。");
       }
-      SyncService.login();
+    };
+
+    const resetGoogleClientId = () => {
+      settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
+      settings.googleToken = "";
+      saveSettings(false);
+      initGoogleAuth();
+      alert("已還原內建 Google Client ID，請重新登入授權。");
     };
 
     const handleGoogleSignout = () => {
@@ -6132,6 +6158,11 @@ const app = createApp({
         CryptoUtils,
         pin: sessionPin,
         getPin: () => sessionPin,
+        getEncryptionState: () => ({
+          pin: sessionPin,
+          dataKeyBytes: sessionDataKeyBytes,
+          keyring: settings.pinKeyring,
+        }),
       };
       await SyncService.syncWithDrive(context, isManual);
     };
@@ -6149,10 +6180,9 @@ const app = createApp({
         typeof gapi !== "undefined"
       ) {
         try {
-          if (settings.pinEnabled && sessionPin.length !== 4)
-            throw new Error("PIN locked");
+          if (!hasPinSession()) throw new Error("PIN locked");
           const resetBody = settings.pinEnabled
-            ? await CryptoUtils.encryptEnvelope(JSON.stringify(data), sessionPin)
+            ? await encryptDriveEnvelope(JSON.stringify(data))
             : JSON.stringify(data);
           const resetRes = await fetch(
             `https://www.googleapis.com/upload/drive/v3/files/${settings.fileId}?uploadType=media`,
@@ -6369,6 +6399,31 @@ const app = createApp({
       } catch (e) {}
     };
 
+
+    const hasPinSession = () =>
+      !settings.pinEnabled || !!sessionDataKeyBytes || sessionPin.length === 4;
+    const encryptBookData = async (plaintext, override) => {
+      const opts = override || {};
+      const dataKeyBytes = opts.dataKeyBytes || sessionDataKeyBytes;
+      const pin = opts.pin || sessionPin;
+      if (dataKeyBytes)
+        return CryptoUtils.encryptWithDataKey(plaintext, dataKeyBytes);
+      return CryptoUtils.encrypt(plaintext, pin);
+    };
+    const decryptBookData = async (value, override) => {
+      const opts = override || {};
+      return CryptoUtils.decryptEnvelope(value, opts.pin || sessionPin, {
+        dataKeyBytes: opts.dataKeyBytes || sessionDataKeyBytes,
+        keyring: opts.keyring || settings.pinKeyring,
+        recoveryCode: opts.recoveryCode || "",
+      });
+    };
+    const encryptDriveEnvelope = async (plaintext) =>
+      CryptoUtils.encryptEnvelope(plaintext, sessionPin, {
+        dataKeyBytes: sessionDataKeyBytes,
+        keyring: settings.pinKeyring,
+      });
+
     const loadSettings = () => {
       try {
         const s = JSON.parse(localStorage.getItem("ledger_settings") || "{}");
@@ -6380,6 +6435,8 @@ const app = createApp({
         }
       } catch (e) {}
       delete settings.pinCode;
+      if (!settings.googleClientId || !String(settings.googleClientId).trim())
+        settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
       if (!settings.appName) settings.appName = "Kadu｜卡度記帳";
       if (!settings.booksIndex || settings.booksIndex.length === 0)
         settings.booksIndex = [{ id: "default", name: "日常帳本" }];
@@ -6405,14 +6462,22 @@ const app = createApp({
     const unlockApp = async () => {
       const entered = String(pinInput.value || "");
       let ok = false;
+      let unlockedDataKey = null;
       try {
-        if (legacyPin) ok = entered === legacyPin;
+        if (settings.pinKeyring) {
+          unlockedDataKey = await CryptoUtils.unwrapWithPin(
+            settings.pinKeyring, entered,
+          );
+          ok = !!unlockedDataKey;
+        } else if (legacyPin) ok = entered === legacyPin;
         else ok = await CryptoUtils.verifyPin(entered, settings.pinVerifier);
       } catch (e) { ok = false; }
       if (ok) {
         sessionPin = entered;
+        sessionDataKeyBytes = unlockedDataKey;
         legacyPin = "";
         pinError.value = "";
+        pinInput.value = "";
         if (!settings.pinVerifier) {
           try {
             settings.pinVerifier = await CryptoUtils.createPinVerifier(entered);
@@ -6420,41 +6485,87 @@ const app = createApp({
         }
         saveSettings(false);
         isUnlocked.value = true;
-        initData();
+        await initData();
+        if (settings.pinEnabled && !settings.pinKeyring) {
+          setTimeout(() => {
+            alert("⚠️ 這是舊版 PIN-only 加密，忘記 PIN 將無法救援。請到設定 > App PIN 碼防窺鎖，建立救援碼並升級加密。");
+          }, 600);
+        }
       } else {
-        pinError.value = settings.pinVerifier || legacyPin ? "PIN錯誤" : "找不到 PIN 驗證資料，請使用備份救援或強制重置";
+        pinError.value = settings.pinKeyring || settings.pinVerifier || legacyPin
+          ? "PIN錯誤"
+          : "找不到 PIN 驗證資料，請使用備份救援或強制重置";
       }
     };
+
+    const unlockWithRecoveryCode = async () => {
+      const newPin = String(recoveryNewPin.value || "").trim();
+      if (!settings.pinKeyring) {
+        pinError.value = "此裝置尚未建立救援碼，舊版加密備份只能使用原 PIN。";
+        return;
+      }
+      if (!/^\d{4}$/.test(newPin)) {
+        pinError.value = "請設定新的 4 位數字 PIN。";
+        return;
+      }
+      if (CryptoUtils.normalizeRecoveryCode(recoveryCodeInput.value).length !== 26) {
+        pinError.value = "救援碼格式不正確，請確認完整輸入。";
+        return;
+      }
+      const dataKeyBytes = await CryptoUtils.unwrapWithRecovery(
+        settings.pinKeyring, recoveryCodeInput.value,
+      );
+      if (!dataKeyBytes) {
+        pinError.value = "救援碼錯誤，無法解鎖。";
+        return;
+      }
+      const oldKeyring = settings.pinKeyring;
+      const oldVerifier = settings.pinVerifier;
+      try {
+        settings.pinKeyring = await CryptoUtils.rewrapPin(
+          oldKeyring, dataKeyBytes, newPin,
+        );
+        settings.pinVerifier = await CryptoUtils.createPinVerifier(newPin);
+        saveSettings(false);
+      } catch (e) {
+        settings.pinKeyring = oldKeyring;
+        settings.pinVerifier = oldVerifier;
+        pinError.value = "PIN 重設失敗，原設定未變更。";
+        return;
+      }
+      sessionPin = newPin;
+      sessionDataKeyBytes = dataKeyBytes;
+      legacyPin = "";
+      pinError.value = "";
+      recoveryCodeInput.value = "";
+      recoveryNewPin.value = "";
+      showRecoveryUnlock.value = false;
+      isUnlocked.value = true;
+      await initData();
+      alert("✅ 已用救援碼解鎖並設定新 PIN。建議到設定重新產生救援碼，讓舊救援碼失效。");
+    };
+
     const saveSettings = (showAlert = true) => {
       settings.currentBookId = currentBookId.value;
+      if (!settings.googleClientId || !String(settings.googleClientId).trim())
+        settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
 
-      // 【資安防護】深拷貝設定，強制剔除敏感的 Token 後再存入本機實體空間
+      // 【資安防護】只保存包裝後金鑰；Token、PIN 與救援碼明文永遠不寫入本機設定。
       const safeSettings = JSON.parse(JSON.stringify(settings));
       delete safeSettings.googleToken;
       delete safeSettings.pinCode;
+      delete safeSettings.recoveryCode;
 
       localStorage.setItem("ledger_settings", JSON.stringify(safeSettings));
       if (showAlert) alert("設定已儲存");
-
-      // 移除對 googleToken 的檢查，只要有 Client ID 就初始化
       if (settings.googleClientId) initGoogleAuth();
     };
-    // PIN 改碼／停用：先準備所有帳本的新備份，全部成功才寫入，避免半套遷移。
+
+    // PIN 遷移：先準備所有帳本，寫入失敗或設定儲存失敗時回復原備份。
     let pinMigrationBusy = false;
-    const isEncryptedBackup = (value) => {
-      try {
-        const parsed = JSON.parse(value);
-        return !!(parsed && parsed.s && parsed.i && parsed.c);
-      } catch (e) {
-        return false;
-      }
-    };
-    const migratePinBackups = async (
-      oldEnabled,
-      oldPin,
-      newEnabled,
-      newPin,
-    ) => {
+    const isEncryptedBackup = (value) => CryptoUtils.isEncryptedPayload(value);
+    const migratePinBackups = async (options) => {
+      const opts = options || {};
       const bookIds = Array.from(
         new Set(
           [currentBookId.value]
@@ -6483,32 +6594,47 @@ const app = createApp({
               ? JSON.stringify(data)
               : source.value;
           if (isEncryptedBackup(plaintext)) {
-            if (!oldPin || String(oldPin).length !== 4) {
-              throw new Error("找不到舊 PIN，無法解密既有備份");
-            }
-            plaintext = await CryptoUtils.decrypt(plaintext, oldPin);
-            if (!plaintext) throw new Error("舊 PIN 無法解密既有備份");
+            plaintext = await CryptoUtils.decryptEnvelope(
+              plaintext, opts.oldPin || "", {
+                dataKeyBytes: opts.oldDataKeyBytes || null,
+                keyring: opts.oldKeyring || null,
+              },
+            );
+            if (!plaintext) throw new Error("既有備份無法解密");
           }
           const parsed = JSON.parse(plaintext);
           if (!parsed || typeof parsed !== "object") {
             throw new Error("帳本備份格式異常");
           }
           let nextValue = plaintext;
-          if (newEnabled) {
-            if (!newPin || String(newPin).length !== 4) {
+          if (opts.target === "v2") {
+            if (!opts.newDataKeyBytes) throw new Error("缺少新資料金鑰");
+            nextValue = await CryptoUtils.encryptWithDataKey(
+              plaintext, opts.newDataKeyBytes,
+            );
+          } else if (opts.target === "legacy") {
+            if (!/^\d{4}$/.test(String(opts.newPin || "")))
               throw new Error("新 PIN 必須為 4 位數字");
-            }
-            nextValue = await CryptoUtils.encrypt(plaintext, newPin);
+            nextValue = await CryptoUtils.encrypt(plaintext, opts.newPin);
           }
           prepared.push({
-            key,
+            key: key,
             storage: source.storage,
             original: source.value,
-            nextValue,
+            nextValue: nextValue,
           });
         }
       }
       const written = [];
+      const rollback = async () => {
+        for (const item of written.slice().reverse()) {
+          try {
+            if (item.storage === "idb")
+              await StorageDB.set(item.key, item.original);
+            else localStorage.setItem(item.key, item.original);
+          } catch (rollbackError) {}
+        }
+      };
       try {
         for (const item of prepared) {
           if (item.storage === "idb") await StorageDB.set(item.key, item.nextValue);
@@ -6516,17 +6642,150 @@ const app = createApp({
           written.push(item);
         }
       } catch (e) {
-        // 寫入中途失敗時盡力回復已寫入的備份，設定值不會更新。
-        for (const item of written.reverse()) {
-          try {
-            if (item.storage === "idb")
-              await StorageDB.set(item.key, item.original);
-            else localStorage.setItem(item.key, item.original);
-          } catch (rollbackError) {}
-        }
+        await rollback();
         throw e;
       }
+      return rollback;
     };
+
+    const startPinRecoverySetup = async (mode) => {
+      if (pinMigrationBusy || pendingPinRecovery) return;
+      if (sessionPin.length !== 4) {
+        isPinSettingOpen.value = true;
+        return alert("請先輸入 4 位數字 PIN，再建立救援碼。");
+      }
+      if (mode === "rotate" && (!settings.pinKeyring || !sessionDataKeyBytes)) {
+        return alert("請先解鎖 App，才能重新產生救援碼。");
+      }
+      pinMigrationBusy = true;
+      try {
+        let created;
+        if (mode === "rotate") {
+          created = await CryptoUtils.rotateRecovery(
+            settings.pinKeyring, sessionDataKeyBytes,
+          );
+          pendingPinRecovery = {
+            mode: mode,
+            metadata: created.metadata,
+            dataKeyBytes: sessionDataKeyBytes,
+            recoveryCode: created.recoveryCode,
+          };
+        } else {
+          created = await CryptoUtils.createKeyring(sessionPin);
+          pendingPinRecovery = {
+            mode: mode,
+            metadata: created.metadata,
+            dataKeyBytes: created.dataKeyBytes,
+            recoveryCode: created.recoveryCode,
+          };
+        }
+        pinRecoverySetup.mode = mode;
+        pinRecoverySetup.recoveryCode = pendingPinRecovery.recoveryCode;
+        pinRecoverySetup.exported = mode === "rotate";
+        pinRecoverySetup.savedConfirmed = false;
+        pinRecoverySetup.busy = false;
+        showPinRecoverySetup.value = true;
+      } catch (e) {
+        pendingPinRecovery = null;
+        alert("⚠️ 救援碼產生失敗，原設定未變更。");
+      } finally {
+        pinMigrationBusy = false;
+      }
+    };
+
+    const cancelPinRecoverySetup = () => {
+      if (pinRecoverySetup.busy) return;
+      pendingPinRecovery = null;
+      pinRecoverySetup.recoveryCode = "";
+      pinRecoverySetup.savedConfirmed = false;
+      showPinRecoverySetup.value = false;
+    };
+
+    const copyPinRecoveryCode = async () => {
+      if (!pinRecoverySetup.recoveryCode) return;
+      try {
+        await navigator.clipboard.writeText(pinRecoverySetup.recoveryCode);
+        alert("救援碼已複製，請存到安全的地方，不要只留在剪貼簿。");
+      } catch (e) {
+        alert("無法自動複製，請手動抄下救援碼。");
+      }
+    };
+
+    const downloadPinRecoveryCode = () => {
+      if (!pinRecoverySetup.recoveryCode) return;
+      const text =
+        "Kadu｜卡度記帳 PIN 救援碼\n" +
+        pinRecoverySetup.recoveryCode +
+        "\n\n忘記 PIN 時可用此救援碼解鎖並重設 PIN。請離線安全保管，不要分享。\n";
+      const url = URL.createObjectURL(
+        new Blob([text], { type: "text/plain;charset=utf-8" }),
+      );
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "Kadu_PIN_Recovery_Code.txt";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+
+    const exportForPinRecovery = () => {
+      exportData();
+      pinRecoverySetup.exported = true;
+    };
+
+    const confirmPinRecoverySetup = async () => {
+      if (!pendingPinRecovery || pinRecoverySetup.busy) return;
+      if (!pinRecoverySetup.exported) {
+        return alert("請先匯出 JSON 備份，再繼續。");
+      }
+      if (!pinRecoverySetup.savedConfirmed) {
+        return alert("請確認已安全保存救援碼。");
+      }
+      pinRecoverySetup.busy = true;
+      pinMigrationBusy = true;
+      const pending = pendingPinRecovery;
+      const oldSettings = {
+        pinEnabled: settings.pinEnabled,
+        pinKeyring: settings.pinKeyring,
+        pinVerifier: settings.pinVerifier,
+      };
+      let rollback = null;
+      try {
+        if (pending.mode !== "rotate") {
+          rollback = await migratePinBackups({
+            oldPin: sessionPin,
+            oldDataKeyBytes: sessionDataKeyBytes,
+            oldKeyring: settings.pinKeyring,
+            target: "v2",
+            newDataKeyBytes: pending.dataKeyBytes,
+          });
+        }
+        settings.pinEnabled = true;
+        settings.pinKeyring = pending.metadata;
+        if (!settings.pinVerifier)
+          settings.pinVerifier = await CryptoUtils.createPinVerifier(sessionPin);
+        saveSettings(false);
+        sessionDataKeyBytes = pending.dataKeyBytes;
+        pendingPinRecovery = null;
+        pinRecoverySetup.recoveryCode = "";
+        showPinRecoverySetup.value = false;
+        alert(
+          pending.mode === "rotate"
+            ? "✅ 新救援碼已啟用，舊救援碼已失效。"
+            : "✅ PIN 鎖與救援碼已啟用，所有帳本已升級加密；Drive 之後上傳也會使用新格式。",
+        );
+      } catch (e) {
+        console.warn("PIN 救援設定失敗", e);
+        settings.pinEnabled = oldSettings.pinEnabled;
+        settings.pinKeyring = oldSettings.pinKeyring;
+        settings.pinVerifier = oldSettings.pinVerifier;
+        if (rollback) await rollback();
+        alert("⚠️ 設定失敗，原設定與備份未變更。");
+      } finally {
+        pinRecoverySetup.busy = false;
+        pinMigrationBusy = false;
+      }
+    };
+
     const handlePinEnabledChange = async (event) => {
       const desired = !!(event && event.target && event.target.checked);
       const oldEnabled = settings.pinEnabled;
@@ -6537,23 +6796,37 @@ const app = createApp({
         isPinSettingOpen.value = true;
         return alert("請先在下方輸入 4 位數字 PIN 碼，再啟用或停用 PIN 鎖。");
       }
+      if (desired) {
+        if (event && event.target) event.target.checked = false;
+        return startPinRecoverySetup("enable");
+      }
       pinMigrationBusy = true;
+      const oldKeyring = settings.pinKeyring;
+      let rollback = null;
       try {
-        await migratePinBackups(oldEnabled, sessionPin, desired, sessionPin);
-        settings.pinEnabled = desired;
-        if (!settings.pinVerifier)
-          settings.pinVerifier = await CryptoUtils.createPinVerifier(sessionPin);
+        rollback = await migratePinBackups({
+          oldPin: sessionPin,
+          oldDataKeyBytes: sessionDataKeyBytes,
+          oldKeyring: settings.pinKeyring,
+          target: "plain",
+        });
+        settings.pinEnabled = false;
+        settings.pinKeyring = null;
         saveSettings(false);
-        alert(desired ? "✅ PIN 碼鎖已啟用，本機備份已加密；之後 Drive 上傳也會加密。" : "✅ PIN 碼鎖已停用，備份已解密。");
+        sessionDataKeyBytes = null;
+        alert("✅ PIN 碼鎖已停用，備份已解密，舊救援碼已失效。");
       } catch (e) {
         console.warn("PIN 設定變更失敗", e);
         settings.pinEnabled = oldEnabled;
+        settings.pinKeyring = oldKeyring;
+        if (rollback) await rollback();
         if (event && event.target) event.target.checked = oldEnabled;
         alert("⚠️ PIN 設定變更失敗，原設定與備份未變更。");
       } finally {
         pinMigrationBusy = false;
       }
     };
+
     const handlePinCodeChange = async (event) => {
       const oldPin = sessionPin;
       const newPin = String(event && event.target ? event.target.value : "").trim();
@@ -6567,18 +6840,37 @@ const app = createApp({
         return alert("請先解鎖 App，才能變更 PIN。");
       }
       pinMigrationBusy = true;
+      const oldKeyring = settings.pinKeyring;
+      const oldVerifier = settings.pinVerifier;
+      let rollback = null;
       try {
-        if (settings.pinEnabled && newPin !== oldPin) {
-          await migratePinBackups(true, oldPin, true, newPin);
+        if (
+          settings.pinEnabled && newPin !== oldPin &&
+          settings.pinKeyring && sessionDataKeyBytes
+        ) {
+          settings.pinKeyring = await CryptoUtils.rewrapPin(
+            settings.pinKeyring, sessionDataKeyBytes, newPin,
+          );
+        } else if (settings.pinEnabled && newPin !== oldPin) {
+          rollback = await migratePinBackups({
+            oldPin: oldPin,
+            oldDataKeyBytes: sessionDataKeyBytes,
+            oldKeyring: settings.pinKeyring,
+            target: "legacy",
+            newPin: newPin,
+          });
         }
         settings.pinVerifier = await CryptoUtils.createPinVerifier(newPin);
+        saveSettings(false);
         sessionPin = newPin;
         legacyPin = "";
-        saveSettings(false);
         if (event && event.target) event.target.value = "";
-        alert(settings.pinEnabled ? "✅ PIN 碼已更新，所有帳本備份已重新加密。" : "✅ PIN 碼已設定，可再開啟 PIN 鎖。");
+        alert(settings.pinEnabled ? "✅ PIN 碼已更新，救援碼仍可使用。" : "✅ PIN 碼已設定，可再開啟 PIN 鎖。");
       } catch (e) {
         console.warn("PIN 碼更新失敗", e);
+        settings.pinKeyring = oldKeyring;
+        settings.pinVerifier = oldVerifier;
+        if (rollback) await rollback();
         if (event && event.target) event.target.value = "";
         alert("⚠️ PIN 碼更新失敗，原 PIN 與備份未變更。");
       } finally {
@@ -6596,6 +6888,7 @@ const app = createApp({
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       settings.lastJsonExportAt = new Date().toISOString();
+      if (showPinRecoverySetup.value) pinRecoverySetup.exported = true;
       saveSettings(false);
     };
 
@@ -7475,15 +7768,15 @@ const app = createApp({
         if (backup) {
           let decryptedData = backup;
           // [資安升級 Phase 3] 讀取時進行 AES 解密
-          if (settings.pinEnabled && sessionPin.length === 4) {
-            decryptedData = await CryptoUtils.decrypt(backup, sessionPin);
+          if (settings.pinEnabled) {
+            decryptedData = await decryptBookData(backup);
             if (!decryptedData) {
               resetData();
               if (typeof setupDefaultData === "function")
                 setupDefaultData(data, typeof DEFAULT_CATEGORIES !== "undefined" ? DEFAULT_CATEGORIES : {});
               isUnlocked.value = false;
               pinInput.value = "";
-              pinError.value = "本機備份無法解密，原備份未覆寫。請確認 PIN，或以 JSON／Google Drive 備份救援；忘記 PIN 時可強制重置。";
+              pinError.value = "本機備份無法解密，原備份未覆寫。請確認 PIN；若已建立救援碼，可使用救援碼重設 PIN。舊版加密備份仍需原 PIN。";
               isAppReady.value = true;
               let failLoading = document.getElementById("native-loading");
               if (failLoading) failLoading.style.display = "none";
@@ -7610,6 +7903,11 @@ const app = createApp({
       isUnlocked,
       pinInput,
       pinError,
+      showRecoveryUnlock,
+      recoveryCodeInput,
+      recoveryNewPin,
+      showPinRecoverySetup,
+      pinRecoverySetup,
       resetPin,
       syncStatus,
       syncStatusText,
@@ -7784,6 +8082,13 @@ const app = createApp({
       viewProjectDetails,
       changeTab,
       unlockApp,
+      unlockWithRecoveryCode,
+      startPinRecoverySetup,
+      cancelPinRecoverySetup,
+      copyPinRecoveryCode,
+      downloadPinRecoveryCode,
+      exportForPinRecovery,
+      confirmPinRecoverySetup,
       saveSettings,
       handlePinEnabledChange,
       handlePinCodeChange,
@@ -7948,6 +8253,7 @@ const app = createApp({
       autoBackup,
       initGoogleAuth,
       handleGoogleAuth,
+      resetGoogleClientId,
       handleGoogleSignout,
       syncWithGoogleDrive,
       executeFactoryReset,
