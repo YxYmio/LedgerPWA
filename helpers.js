@@ -1293,6 +1293,21 @@ const StorageDB = {
   dbName: "LedgerPWADB",
   storeName: "keyval",
   imgStoreName: "images", // 新增圖片專用 Store
+  _connections: new Set(),
+  closeAll() {
+    this._connections.forEach((db) => { try { db.close(); } catch (e) {} });
+    this._connections.clear();
+  },
+  async clearAll() {
+    const db = await this.init();
+    return new Promise((resolve, reject) => {
+      let tx = db.transaction([this.storeName, this.imgStoreName], "readwrite");
+      tx.objectStore(this.storeName).clear();
+      tx.objectStore(this.imgStoreName).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  },
   async init() {
     return new Promise((resolve, reject) => {
       let req = indexedDB.open(this.dbName, 2); // 升級資料庫版本至 2
@@ -1305,8 +1320,15 @@ const StorageDB = {
           db.createObjectStore(this.imgStoreName);
         }
       };
-      req.onsuccess = (e) => resolve(e.target.result);
+      req.onsuccess = (e) => {
+        const db = e.target.result;
+        this._connections.add(db);
+        db.onversionchange = () => { try { db.close(); } catch (err) {} this._connections.delete(db); };
+        db.onclose = () => this._connections.delete(db);
+        resolve(db);
+      };
       req.onerror = () => reject("IndexedDB 初始化失敗");
+      req.onblocked = () => reject("IndexedDB 被其他連線阻擋");
     });
   },
   async get(key) {

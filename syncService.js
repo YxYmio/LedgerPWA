@@ -1,6 +1,7 @@
 // syncService.js - Google Drive 雲端同步模組
 const SyncService = {
   tokenClient: null,
+  _syncPromise: null,
 
   init(clientId, onSuccessCallback) {
     if (!clientId || typeof google === "undefined") return;
@@ -297,7 +298,21 @@ const SyncService = {
     return { conflicts: conflicts, deletedCount: deleted.size, warnings: syncWarnings };
   },
 
-  async syncWithDrive(context, isManual = false) {
+  syncWithDrive(context, isManual = false) {
+    // Single-flight：並發呼叫共用同一次同步，避免重複下載／合併／PATCH。
+    // 404 內部重試帶 _drive404Retried，必須繞過 guard 才能真正重跑。
+    if (this._syncPromise && !(context && context._drive404Retried))
+      return this._syncPromise;
+    const run = this._syncWithDriveOnce(context, isManual);
+    if (!(context && context._drive404Retried)) {
+      this._syncPromise = run;
+      const clear = () => { if (this._syncPromise === run) this._syncPromise = null; };
+      run.then(clear, clear);
+    }
+    return run;
+  },
+
+  async _syncWithDriveOnce(context, isManual = false) {
     const {
       settings,
       data,
@@ -359,7 +374,27 @@ const SyncService = {
       let value = raw;
       if (CryptoUtils.isEncryptedPayload(value)) {
         cloudEncrypted = true;
-        value = hasEncryptionSession()
+        // 使用者已明確準備救援（救援碼／原 PIN + 新 PIN）時，必須優先走救援重建，
+        // 不能被既有 PIN session（含一般模式防窺 PIN）先解密而繞過切換進階／設定新 PIN。
+        const recoveryPrepared = !!encryptionState.prepared ||
+          (/^\d{4}$/.test(String(encryptionState.newPin || "")) &&
+            (String(encryptionState.recoveryCode || "").trim() ||
+              /^\d{4}$/.test(String(encryptionState.originalPin || ""))));
+        if (recoveryPrepared && typeof recoverCloudEncryption === "function") {
+          let recovered = await recoverCloudEncryption(raw, encryptionState);
+          if (recovered && recovered.plaintext) {
+            encryptionState = Object.assign({}, encryptionState, recovered, { prepared: false });
+            settings.securityMode = "advanced";
+            settings.pendingDrivePlainMigrationBooks = {};
+            settings.pinEnabled = true;
+            value = recovered.plaintext;
+          } else {
+            const locked = new Error("雲端備份救援失敗，請確認救援碼／原 PIN 與新 PIN");
+            locked.isPinLocked = true;
+            locked.isCloudRecoveryNeeded = true;
+            throw locked;
+          }
+        } else value = hasEncryptionSession()
           ? await CryptoUtils.decryptEnvelope(value, activePin(), {
               dataKeyBytes: encryptionState.dataKeyBytes || null,
               keyring: encryptionState.keyring || settings.pinKeyring || null,
@@ -389,8 +424,13 @@ const SyncService = {
       return value;
     };
 
-    if (!settings.googleToken || typeof gapi === "undefined" || !gapi.client)
+    if (!settings.googleToken || typeof gapi === "undefined" || !gapi.client) {
+      if (isManual)
+        alert(!settings.googleToken
+          ? "⚠️ 尚未登入 Google，請先登入後再同步。"
+          : "⚠️ Google 同步元件尚未載入，請稍候幾秒再試。");
       return;
+    }
     isSyncing.value = true;
     const assertFetchOk = async (res, action) => {
       if (!res || !res.ok) {

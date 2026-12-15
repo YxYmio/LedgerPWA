@@ -1,18 +1,18 @@
-const CACHE_NAME = "ledger-pwa-v1.1.44"; // 升級版本號以強制更新
+const CACHE_NAME = "ledger-pwa-v1.1.45"; // 升級版本號以強制更新
 
 // 核心檔案使用版本參數，避免瀏覽器 HTTP cache 或舊 Service Worker 長期供應舊程式。
 const urlsToCache = [
   "./",
   "./index.html",
-  "./manifest.json?v=1.1.44",
-  "./styles.css?v=1.1.44",
-  "./constants.js?v=1.1.44",
-  "./helpers.js?v=1.1.44",
-  "./reports.js?v=1.1.44",
-  "./charts.js?v=1.1.44",
-  "./app.js?v=1.1.44",
-  "./syncService.js?v=1.1.44",
-  "./worker.js?v=1.1.44",
+  "./manifest.json?v=1.1.45",
+  "./styles.css?v=1.1.45",
+  "./constants.js?v=1.1.45",
+  "./helpers.js?v=1.1.45",
+  "./reports.js?v=1.1.45",
+  "./charts.js?v=1.1.45",
+  "./app.js?v=1.1.45",
+  "./syncService.js?v=1.1.45",
+  "./worker.js?v=1.1.45",
   "./logo.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
