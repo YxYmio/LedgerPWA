@@ -30,6 +30,66 @@ const SyncService = {
     context.saveSettings(false);
   },
 
+  // 安全合併：墓碑雙向套用；同 ID 衝突以 updated_at 較新者為準，
+  // 無時間戳的舊資料衝突保留雲端版並計入 conflicts，絕不靜默以舊本機覆蓋雲端。
+  mergeData(data, cloudData) {
+    const mergeStrArray = (a, b) => Array.from(new Set([...(a || []), ...(b || [])]));
+    const deleted = new Set(mergeStrArray(data.deleted_ids, cloudData.deleted_ids));
+    data.deleted_ids = Array.from(deleted);
+    let conflicts = 0;
+    const stamp = (item) => {
+      if (!item) return 0;
+      let v = item.updated_at || item.updatedAt || item.last_modified || item.lastModified || 0;
+      let n = typeof v === "number" ? v : Date.parse(v);
+      return Number.isFinite(n) ? n : 0;
+    };
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const mergeArrayById = (localArr, cloudArr) => {
+      let map = new Map();
+      (cloudArr || []).forEach((item) => {
+        if (item && item.id && !deleted.has(item.id)) map.set(item.id, item);
+      });
+      (localArr || []).forEach((item) => {
+        if (!item || !item.id || deleted.has(item.id)) return;
+        if (!map.has(item.id)) { map.set(item.id, item); return; }
+        let cloudItem = map.get(item.id);
+        if (same(item, cloudItem)) return;
+        let ls = stamp(item), cs = stamp(cloudItem);
+        if (ls > cs) map.set(item.id, item);
+        else {
+          conflicts++;
+          // 保留雲端版（cs>=ls 或皆無時間戳），避免舊裝置靜默覆蓋。
+        }
+      });
+      return Array.from(map.values());
+    };
+    const arrays = ["transactions","accounts","fixed_assets","investments","installments","loans","savings_goals","recurring","project_budgets","split_projects","split_records","quick_entries"];
+    arrays.forEach((key) => {
+      if (cloudData[key] || data[key]) data[key] = mergeArrayById(data[key], cloudData[key]);
+    });
+    data.quick_tags = mergeStrArray(data.quick_tags, cloudData.quick_tags);
+    if (!data.main_categories) data.main_categories = { Expense: [], Income: [] };
+    if (cloudData.main_categories) {
+      data.main_categories.Expense = mergeStrArray(data.main_categories.Expense, cloudData.main_categories.Expense);
+      data.main_categories.Income = mergeStrArray(data.main_categories.Income, cloudData.main_categories.Income);
+    }
+    // 物件型設定以整體更新時間決定優先序；無時間戳舊資料雲端優先。
+    ["budgets","smart_tags","currencyRates"].forEach((key) => {
+      let localStamp = Number(data[key + "_updated_at"]) || 0;
+      let cloudStamp = Number(cloudData[key + "_updated_at"]) || 0;
+      data[key] = localStamp > cloudStamp
+        ? Object.assign({}, cloudData[key] || {}, data[key] || {})
+        : Object.assign({}, data[key] || {}, cloudData[key] || {});
+      data[key + "_updated_at"] = Math.max(localStamp, cloudStamp);
+    });
+    data.transactions = (data.transactions || []).sort((a, b) => {
+      let d1 = a && a.date ? a.date : "", d2 = b && b.date ? b.date : "";
+      if (d1 !== d2) return d1 < d2 ? 1 : -1;
+      return String(b && b.id ? b.id : "").localeCompare(String(a && a.id ? a.id : ""));
+    });
+    return { conflicts: conflicts, deletedCount: deleted.size };
+  },
+
   async syncWithDrive(context, isManual = false) {
     const {
       settings,
@@ -134,196 +194,49 @@ const SyncService = {
       if (fileId) {
         settings.fileId = fileId;
         saveSettings(false);
-        if (isManual) {
+        {
+          // 不論手動、登入或自動備份：永遠先下載合併再上傳，
+          // 新裝置本機空白也不會覆寫雲端獨有資料。
           let fileRes = await gapi.client.request({
             path: `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`,
             method: "GET",
           });
           let cloudRaw = assertGapiResult(fileRes, "下載雲端備份");
           let cloudData = await decodeCloudData(cloudRaw);
-
           if (
             cloudData &&
             typeof cloudData === "object" &&
             (cloudData.accounts || cloudData.transactions)
           ) {
-            // [無縫智慧合併 (Smart Merge) 機制]
-            const mergeArrayById = (localArr, cloudArr) => {
-              let map = new Map();
-              (cloudArr || []).forEach((item) => {
-                if (
-                  item &&
-                  item.id &&
-                  !(data.deleted_ids || []).includes(item.id)
-                ) {
-                  map.set(item.id, item);
-                }
-              });
-              (localArr || []).forEach((item) => {
-                if (item && item.id) {
-                  if (map.has(item.id)) {
-                    map.set(item.id, Object.assign({}, map.get(item.id), item));
-                  } else {
-                    map.set(item.id, item);
-                  }
-                }
-              });
-              return Array.from(map.values());
-            };
-
-            const mergeStrArray = (localArr, cloudArr) =>
-              Array.from(new Set([...(localArr || []), ...(cloudArr || [])]));
-
-            data.deleted_ids = mergeStrArray(
-              data.deleted_ids,
-              cloudData.deleted_ids,
-            );
-            data.transactions = mergeArrayById(
-              data.transactions,
-              cloudData.transactions,
-            );
-            data.accounts = mergeArrayById(data.accounts, cloudData.accounts);
-            data.fixed_assets = mergeArrayById(
-              data.fixed_assets,
-              cloudData.fixed_assets,
-            );
-            data.investments = mergeArrayById(
-              data.investments,
-              cloudData.investments,
-            );
-            data.installments = mergeArrayById(
-              data.installments,
-              cloudData.installments,
-            );
-            data.loans = mergeArrayById(data.loans, cloudData.loans);
-            data.savings_goals = mergeArrayById(
-              data.savings_goals,
-              cloudData.savings_goals,
-            );
-            data.recurring = mergeArrayById(
-              data.recurring,
-              cloudData.recurring,
-            );
-            data.project_budgets = mergeArrayById(
-              data.project_budgets,
-              cloudData.project_budgets,
-            );
-            data.split_projects = mergeArrayById(
-              data.split_projects,
-              cloudData.split_projects,
-            );
-            data.split_records = mergeArrayById(
-              data.split_records,
-              cloudData.split_records,
-            );
-            if (cloudData.quick_entries)
-              data.quick_entries = mergeArrayById(
-                data.quick_entries,
-                cloudData.quick_entries,
-              );
-
-            data.quick_tags = mergeStrArray(
-              data.quick_tags,
-              cloudData.quick_tags,
-            );
-            if (!data.main_categories)
-              data.main_categories = { Expense: [], Income: [] };
-            if (cloudData.main_categories) {
-              data.main_categories.Expense = mergeStrArray(
-                data.main_categories.Expense,
-                cloudData.main_categories.Expense,
-              );
-              data.main_categories.Income = mergeStrArray(
-                data.main_categories.Income,
-                cloudData.main_categories.Income,
-              );
-            }
-
-            data.budgets = Object.assign(
-              {},
-              cloudData.budgets || {},
-              data.budgets || {},
-            );
-            data.smart_tags = Object.assign(
-              {},
-              cloudData.smart_tags || {},
-              data.smart_tags || {},
-            );
-            data.currencyRates = Object.assign(
-              {},
-              cloudData.currencyRates || {},
-              data.currencyRates || {},
-            );
-
-            data.transactions.sort((a, b) => {
-              let d1 = a && a.date ? a.date : "";
-              let d2 = b && b.date ? b.date : "";
-              if (d1 !== d2) return d1 < d2 ? 1 : -1;
-              let id1 = a && a.id ? a.id : "";
-              let id2 = b && b.id ? b.id : "";
-              return id2.localeCompare(id1);
-            });
-
+            let mergeResult = this.mergeData(data, cloudData);
             if (typeof setupDefaultData === "function")
-              setupDefaultData(
-                data,
-                typeof DEFAULT_CATEGORIES !== "undefined"
-                  ? DEFAULT_CATEGORIES
-                  : {},
-              );
+              setupDefaultData(data, typeof DEFAULT_CATEGORIES !== "undefined" ? DEFAULT_CATEGORIES : {});
             runAutoTasks();
-
             let mergedDataStr = JSON.stringify(data);
             if (settings.pinEnabled) {
               mergedDataStr = encryptionState.dataKeyBytes
-                ? await CryptoUtils.encryptWithDataKey(
-                    mergedDataStr, encryptionState.dataKeyBytes,
-                  )
+                ? await CryptoUtils.encryptWithDataKey(mergedDataStr, encryptionState.dataKeyBytes)
                 : await CryptoUtils.encrypt(mergedDataStr, activePin);
             }
-            await StorageDB.set(
-              "ledger_backup_" + currentBookId.value,
-              mergedDataStr,
-            );
-
+            await StorageDB.set("ledger_backup_" + currentBookId.value, mergedDataStr);
             await assertFetchOk(
-              await fetch(
-                `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media`,
-              {
+              await fetch(`https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media`, {
                 method: "PATCH",
-                headers: {
-                  Authorization: `Bearer ${settings.googleToken}`,
-                  "Content-Type": "application/json",
-                },
-                  body: await buildUploadBody(),
-                },
-              ),
+                headers: { Authorization: `Bearer ${settings.googleToken}`, "Content-Type": "application/json" },
+                body: await buildUploadBody(),
+              }),
               "上傳合併資料",
             );
-
             updateCharts();
-            if (isManual)
+            if (mergeResult.conflicts > 0)
+              alert("⚠️ 同步發現 " + mergeResult.conflicts + " 筆同 ID 衝突，已保留較新／雲端版本，避免舊資料覆蓋。請檢查最近編輯內容。");
+            else if (isManual)
               alert("✅ 多裝置資料已自動智慧合併，並同步至最新狀態！");
           } else {
             const invalidError = new Error("雲端資料無效，已保留本機資料防止覆蓋");
             invalidError.isInvalidCloudData = true;
             throw invalidError;
           }
-        } else {
-          await assertFetchOk(
-            await fetch(
-              `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media`,
-              {
-                method: "PATCH",
-                headers: {
-                  Authorization: `Bearer ${settings.googleToken}`,
-                  "Content-Type": "application/json",
-                },
-                body: await buildUploadBody(),
-              },
-            ),
-            "上傳雲端備份",
-          );
         }
         syncStatus.value = "ok";
       } else {

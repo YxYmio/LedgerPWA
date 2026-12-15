@@ -27,6 +27,7 @@ self.onmessage = function (e) {
         payload.transactions,
         payload.startDate,
         payload.endDate,
+        payload.currencyRates,
       );
     } else {
       self.postMessage({ type: "ERROR", reqId, reqType: type, error: "Unknown worker type: " + type });
