@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.49"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.50"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -114,6 +114,16 @@ const app = createApp({
       busy: false,
     });
     const syncStatus = ref("offline");
+    const stockQuoteFailures = ref((() => {
+      try {
+        const parsed = JSON.parse(localStorage.getItem("ledger_stock_quote_failures") || "[]");
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (e) { return []; }
+    })());
+    const saveStockQuoteFailures = (items) => {
+      stockQuoteFailures.value = Array.isArray(items) ? items : [];
+      try { localStorage.setItem("ledger_stock_quote_failures", JSON.stringify(stockQuoteFailures.value)); } catch (e) {}
+    };
     const isSyncing = ref(false);
     const isProcessingLocal = ref(false);
      const maskData = ref(false);
@@ -166,7 +176,6 @@ return { pct: pct, label: "未設期限", overdue: false};
     // 3. 彈窗控制狀態 (Modals)
     // ------------------------------------------------------------------------
     const isPinSettingOpen = ref(false); // [新增] 控制 PIN 碼設定區塊是否展開
-    const showGoogleClientIdTutorialModal = ref(false);
     const showAddAccountModal = ref(false);
     const showInitialStockModal = ref(false);
     const showAddFixedAssetModal = ref(false);
@@ -379,12 +388,16 @@ data.fixed_assets = data.fixed_assets.filter(
     const divSyncLoading = ref(false);
     const divSyncResult = ref(null);
     const divSyncLogs = ref([]);
+    const divSyncError = ref("");
+    const divSyncSource = ref("");
 
     const openDividendSyncModal = (inv) => {
       if (!inv) return;
       divSyncTarget.value = inv;
       divSyncResult.value = null;
       divSyncLogs.value = [];
+      divSyncError.value = "";
+      divSyncSource.value = "";
       showDividendSyncModal.value = true;
     };
 
@@ -392,13 +405,74 @@ data.fixed_assets = data.fixed_assets.filter(
       const minutes = Math.max(1, Math.ceil((Number(result && result.retryAfterMs) || 0) / 60000));
       return "約 " + minutes + " 分鐘後再試";
     };
-    const fetchDividendEvents = async (symbol, inv) => {
-      const normalized = normalizeStockSymbol(symbol);
-      const rawSym = rawStockSymbol(normalized);
-      const suffixMatch = normalized.match(/\.(TWO|TW)$/i);
-      const currency = inv && inv.currency ? String(inv.currency).toUpperCase() : "";
-      const isUsSymbol = !suffixMatch && (currency === "USD" || /^[A-Z][A-Z0-9.-]*$/.test(rawSym));
-      const suffixes = suffixMatch ? [suffixMatch[1].toUpperCase()] : isUsSymbol ? [""] : ["TW", "TWO"];
+    const normalizeDividendEvents = (events, source) => {
+      const seen = new Set();
+      return (events || []).filter((event) => {
+        if (!event || !isValidDateString(event.date) || !(Number(event.amount) > 0)) return false;
+        const key = event.date + "|" + Number(event.amount).toFixed(6);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      }).map((event) => ({
+        date: event.date,
+        amount: Number(event.amount),
+        paymentDate: isValidDateString(event.paymentDate) ? event.paymentDate : "",
+        source: source || event.source || "",
+      })).sort((a, b) => a.date.localeCompare(b.date));
+    };
+    const saveDividendSchedule = (inv, events, source) => {
+      if (!inv || !Array.isArray(events)) return;
+      const today = getLocalISODate();
+      const schedule = normalizeDividendEvents(events, source)
+        .filter((event) => event.date >= today || (event.paymentDate && event.paymentDate >= today))
+        .slice(0, 8);
+      const realInv = (data.investments || []).find((item) => item && item.symbol === inv.symbol) || inv;
+      realInv.dividend_schedule = schedule;
+      realInv.dividend_schedule_source = source || "";
+      realInv.dividend_schedule_updated_at = Date.now();
+    };
+    const fetchFinMindDividendEvents = async (rawSym) => {
+      const url = "https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockDividend" +
+        "&data_id=" + encodeURIComponent(rawSym) + "&start_date=2005-01-01";
+      const result = await StockApiUtils.fetchJson(url, {
+        scope: "finmind-dividend",
+        ttlMs: 24 * 60 * 60 * 1000,
+        timeout: 12000,
+        routes: [url],
+        rateLimitStatuses: [402, 429],
+        cooldownOnUnavailable: false,
+        transform: (payload) => {
+          if (!payload || Number(payload.status) !== 200 || !Array.isArray(payload.data)) return null;
+          const events = payload.data.map((row) => {
+            if (!row || String(row.stock_id || "").trim().toUpperCase() !== rawSym) return null;
+            const amount = (Number(row.CashEarningsDistribution) || 0) + (Number(row.CashStatutorySurplus) || 0);
+            const exDate = String(row.CashExDividendTradingDate || row.date || "").substring(0, 10);
+            return {
+              date: exDate,
+              amount: amount,
+              paymentDate: String(row.CashDividendPaymentDate || "").substring(0, 10),
+              source: "FinMind",
+            };
+          }).filter(Boolean);
+          return { found: payload.data.length > 0, events: normalizeDividendEvents(events, "FinMind") };
+        },
+        validate: (data) => data && typeof data.found === "boolean" && Array.isArray(data.events),
+      });
+      if (result.ok && result.data && result.data.found) {
+        return { ok: true, events: result.data.events || [], source: "FinMind", symbol: rawSym, cached: result.cached, stale: false };
+      }
+      if (result.error === "rate_limited") {
+        if (result.data && result.data.found) {
+          return { ok: true, events: result.data.events || [], source: "FinMind", symbol: rawSym, cached: true, stale: true, rateLimited: true, status: result.status, retryAfterMs: result.retryAfterMs };
+        }
+        return { ok: false, error: "rate_limited", status: result.status || 429, retryAfterMs: result.retryAfterMs, source: "FinMind", symbol: rawSym };
+      }
+      if (result.data && result.data.found) {
+        return { ok: true, events: result.data.events || [], source: "FinMind", symbol: rawSym, cached: true, stale: true };
+      }
+      return { ok: false, error: result.error || "unavailable", status: result.status || 0, retryAfterMs: result.retryAfterMs, source: "FinMind", symbol: rawSym };
+    };
+    const fetchYahooDividendEvents = async (rawSym, suffixes) => {
       let lastResult = null;
       for (const suffix of suffixes) {
         const yahooSymbol = suffix ? rawSym + "." + suffix : rawSym;
@@ -410,32 +484,62 @@ data.fixed_assets = data.fixed_assets.filter(
           transform: (parsed) => {
             const chart = parsed && parsed.chart ? parsed.chart : null;
             const first = chart && Array.isArray(chart.result) ? chart.result[0] : null;
-            if (!first) return { found: false, dividends: {} };
-            const events = first.events && first.events.dividends ? first.events.dividends : {};
-            return { found: true, dividends: events };
+            if (!first) return { found: false, events: [] };
+            const rawEvents = first.events && first.events.dividends ? first.events.dividends : {};
+            const events = Object.keys(rawEvents).map((key) => {
+              const item = rawEvents[key] || {};
+              const d = new Date((Number(item.date) || Number(key)) * 1000);
+              const date = isNaN(d.getTime()) ? "" : d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0") + "-" + String(d.getUTCDate()).padStart(2, "0");
+              return { date: date, amount: Number(item.amount) || 0, paymentDate: "", source: "Yahoo Finance" };
+            });
+            return { found: true, events: normalizeDividendEvents(events, "Yahoo Finance") };
           },
-          validate: (data) => data && typeof data.found === "boolean",
+          validate: (data) => data && typeof data.found === "boolean" && Array.isArray(data.events),
         });
         lastResult = result;
         if (result.ok && result.data && result.data.found) {
-          return { ok: true, dividends: result.data.dividends || {}, cached: result.cached, stale: false, symbol: yahooSymbol };
+          return { ok: true, events: result.data.events || [], source: "Yahoo Finance", symbol: yahooSymbol, cached: result.cached, stale: false };
         }
         if (!result.ok && result.error === "rate_limited") {
           if (result.data && result.data.found) {
-            return { ok: true, dividends: result.data.dividends || {}, cached: true, stale: true, rateLimited: true, retryAfterMs: result.retryAfterMs, symbol: yahooSymbol };
+            return { ok: true, events: result.data.events || [], source: "Yahoo Finance", symbol: yahooSymbol, cached: true, stale: true, rateLimited: true, status: result.status || 429, retryAfterMs: result.retryAfterMs };
           }
-          return { ok: false, error: "rate_limited", retryAfterMs: result.retryAfterMs, symbol: yahooSymbol };
+          return { ok: false, error: "rate_limited", status: result.status || 429, retryAfterMs: result.retryAfterMs, source: "Yahoo Finance", symbol: yahooSymbol };
         }
         if (result.data && result.data.found) {
-          return { ok: true, dividends: result.data.dividends || {}, cached: true, stale: true, symbol: yahooSymbol };
+          return { ok: true, events: result.data.events || [], source: "Yahoo Finance", symbol: yahooSymbol, cached: true, stale: true };
         }
-        // TW 查不到、逾時或一般冷卻都不是 429，繼續嘗試 TWO；只有真 429 才停止。
         if (suffix !== suffixes[suffixes.length - 1]) continue;
         if (!result.ok && result.error && result.error !== "not_found") {
-          return { ok: false, error: result.error || "unavailable", retryAfterMs: result.retryAfterMs, symbol: yahooSymbol };
+          return { ok: false, error: result.error || "unavailable", status: result.status || 0, retryAfterMs: result.retryAfterMs, source: "Yahoo Finance", symbol: yahooSymbol };
         }
       }
-      return { ok: false, error: "not_found", retryAfterMs: lastResult ? lastResult.retryAfterMs : 0 };
+      return { ok: false, error: "not_found", status: 0, retryAfterMs: lastResult ? lastResult.retryAfterMs : 0, source: "Yahoo Finance", symbol: rawSym };
+    };
+    const fetchDividendEvents = async (symbol, inv) => {
+      const normalized = normalizeStockSymbol(symbol);
+      const rawSym = rawStockSymbol(normalized);
+      const suffixMatch = normalized.match(/\.(TWO|TW)$/i);
+      const currency = inv && inv.currency ? String(inv.currency).toUpperCase() : "";
+      const isUsSymbol = !suffixMatch && (currency === "USD" || /^[A-Z][A-Z0-9.-]*$/.test(rawSym));
+      const suffixes = suffixMatch ? [suffixMatch[1].toUpperCase()] : isUsSymbol ? [""] : ["TW", "TWO"];
+      if (isUsSymbol) return fetchYahooDividendEvents(rawSym, suffixes);
+      const finmind = await fetchFinMindDividendEvents(rawSym);
+      if (finmind.ok || finmind.error === "rate_limited") return finmind;
+      const yahoo = await fetchYahooDividendEvents(rawSym, suffixes);
+      if (yahoo.ok) {
+        yahoo.fallbackFrom = "FinMind";
+        return yahoo;
+      }
+      return {
+        ok: false,
+        error: yahoo.error || finmind.error || "unavailable",
+        status: yahoo.status || finmind.status || 0,
+        retryAfterMs: yahoo.retryAfterMs || finmind.retryAfterMs || 0,
+        source: "FinMind／Yahoo Finance",
+        symbol: rawSym,
+        detail: rawSym + "：FinMind " + (finmind.error || "unavailable") + "；Yahoo " + (yahoo.error || "unavailable"),
+      };
     };
 
     const fetchAndCalculateDividends = async () => {
@@ -443,32 +547,28 @@ data.fixed_assets = data.fixed_assets.filter(
       divSyncLoading.value = true;
       divSyncLogs.value = [];
       divSyncResult.value = null;
+      divSyncError.value = "";
+      divSyncSource.value = "";
 
       try {
         const dividendResult = await fetchDividendEvents(divSyncTarget.value.symbol, divSyncTarget.value);
         if (!dividendResult.ok) {
           const err = new Error(dividendResult.error === "rate_limited" ? "API_RATE_LIMITED" : "API_BLOCKED");
           err.retryAfterMs = dividendResult.retryAfterMs;
+          err.status = dividendResult.status;
+          err.detail = dividendResult.detail || ((dividendResult.symbol || divSyncTarget.value.symbol) + "：" + (dividendResult.source || "配息來源") + " " + (dividendResult.error || "unavailable"));
           throw err;
         }
-        let dividends = dividendResult.dividends || {};
-        if (!dividends) dividends = {};
+        divSyncSource.value = dividendResult.source || "";
+        saveDividendSchedule(divSyncTarget.value, dividendResult.events || [], dividendResult.source || "");
+        let dividendEvents = dividendResult.events || [];
 
         let expectedTotal = 0;
         const dividendFxRate = investRate(divSyncTarget.value.currency || "TWD");
         let logs = [];
-        let divKeys = Object.keys(dividends).sort((a, b) => a - b);
-
         const divCutoff = divSyncTarget.value.div_history_cutoff || "";
-        divKeys.forEach((timestamp) => {
-          let divObj = dividends[timestamp];
-          let d = new Date(divObj.date * 1000);
-          let divDateStr =
-            d.getUTCFullYear() +
-            "-" +
-            String(d.getUTCMonth() + 1).padStart(2, "0") +
-            "-" +
-            String(d.getUTCDate()).padStart(2, "0");
+        dividendEvents.forEach((divObj) => {
+          let divDateStr = divObj.date;
 
           if (divCutoff && divDateStr <= divCutoff) return;
           let sharesAtDate = divCutoff ? Number(divSyncTarget.value.div_base_shares) || 0 : 0;
@@ -531,12 +631,13 @@ data.fixed_assets = data.fixed_assets.filter(
           suggested: suggestedAdd > 0 ? suggestedAdd : 0,
         };
       } catch (err) {
+        divSyncError.value = err.detail || err.message || "查詢失敗";
         if (err.message === "API_RATE_LIMITED") {
-          alert("⚠️ 配息資料來源已限流（HTTP 429），系統已停止重試並進入冷卻，請" + stockCooldownText(err) + "。已記錄的配息不受影響，也可先手動補登。");
+          alert("⚠️ 配息資料來源已限流（HTTP " + (err.status || 429) + "），系統已停止後續查詢並進入冷卻，請" + stockCooldownText(err) + "。\n" + divSyncError.value);
         } else if (err.message === "API_BLOCKED") {
-          alert("⚠️ 目前無法連線配息資料來源，系統已暫停自動重試，請稍後再試或手動補登。");
+          alert("⚠️ 配息查詢失敗：" + divSyncError.value + "。請稍後再試或手動補登。");
         } else {
-          alert("⚠️ 無法獲取歷史除息資料。可能是剛上市無配息，或代號有誤。");
+          alert("⚠️ 無法獲取歷史除息資料：" + divSyncError.value);
         }
       } finally {
         divSyncLoading.value = false;
@@ -621,6 +722,7 @@ data.fixed_assets = data.fixed_assets.filter(
         return true;
       });
       let failedCount = 0;
+      let failureDetails = [];
       let rateLimited = false;
       let rateLimitRetryAfterMs = 0;
 
@@ -633,25 +735,18 @@ data.fixed_assets = data.fixed_assets.filter(
           if (!dividendResult.ok) {
             const err = new Error(dividendResult.error === "rate_limited" ? "API_RATE_LIMITED" : "API_BLOCKED");
             err.retryAfterMs = dividendResult.retryAfterMs;
+            err.status = dividendResult.status;
+            err.detail = dividendResult.detail || ((dividendResult.symbol || inv.symbol) + "：" + (dividendResult.source || "配息來源") + " " + (dividendResult.error || "unavailable"));
             throw err;
           }
-          let dividends = dividendResult.dividends || {};
-          if (!dividends) dividends = {};
+          saveDividendSchedule(inv, dividendResult.events || [], dividendResult.source || "");
+          let dividendEvents = dividendResult.events || [];
 
           let expectedTotal = 0;
           const dividendFxRate = investRate(inv.currency || "TWD");
-          let divKeys = Object.keys(dividends).sort((a, b) => a - b);
-
           const divCutoff = inv.div_history_cutoff || "";
-          divKeys.forEach((timestamp) => {
-            let divObj = dividends[timestamp];
-            let d = new Date(divObj.date * 1000);
-            let divDateStr =
-              d.getUTCFullYear() +
-              "-" +
-              String(d.getUTCMonth() + 1).padStart(2, "0") +
-              "-" +
-              String(d.getUTCDate()).padStart(2, "0");
+          dividendEvents.forEach((divObj) => {
+            let divDateStr = divObj.date;
 
             if (divCutoff && divDateStr <= divCutoff) return;
             let sharesAtDate = divCutoff ? Number(inv.div_base_shares) || 0 : 0;
@@ -706,6 +801,7 @@ data.fixed_assets = data.fixed_assets.filter(
           }
         } catch (e) {
           failedCount++;
+          failureDetails.push(e.detail || (inv.symbol + "：" + (e.message || "查詢失敗")));
           console.warn(`追溯 ${inv.symbol} 失敗:`, e);
           if (e.message === "API_RATE_LIMITED") {
             rateLimited = true;
@@ -730,14 +826,14 @@ data.fixed_assets = data.fixed_assets.filter(
       }
       if (rateLimited) {
         alert(
-          `⚠️ 配息來源已限流（HTTP 429），已停止後續查詢。已完成校正 ${updatedCount} 檔、補登 $${typeof formatNumber === "function" ? formatNumber(totalSuggested) : totalSuggested}；其餘標的未查詢，請${stockCooldownText({ retryAfterMs: rateLimitRetryAfterMs })}。`,
+          `⚠️ 配息來源已限流，已停止後續查詢。已完成校正 ${updatedCount} 檔、補登 $${typeof formatNumber === "function" ? formatNumber(totalSuggested) : totalSuggested}；其餘標的未查詢，請${stockCooldownText({ retryAfterMs: rateLimitRetryAfterMs })}。失敗明細：${failureDetails.join("；")}`,
         );
       } else if (updatedCount > 0) {
         alert(
-          `✅ 全盤追溯完成！共校正 ${updatedCount} 檔標的，總計自動補登 $${typeof formatNumber === "function" ? formatNumber(totalSuggested) : totalSuggested} 歷史配息。${failedCount ? "另有 " + failedCount + " 檔查詢失敗已略過。" : ""}`,
+          `✅ 全盤追溯完成！共校正 ${updatedCount} 檔標的，總計自動補登 $${typeof formatNumber === "function" ? formatNumber(totalSuggested) : totalSuggested} 歷史配息。${failedCount ? "另有 " + failedCount + " 檔查詢失敗：" + failureDetails.join("；") : ""}`,
         );
       } else if (failedCount > 0) {
-        alert(`⚠️ 全盤掃描完成，但有 ${failedCount} 檔查詢失敗已略過；沒有新增可補登紀錄。請稍後再試或手動補登。`);
+        alert(`⚠️ 全盤掃描完成，但有 ${failedCount} 檔查詢失敗：${failureDetails.join("；")}；沒有新增可補登紀錄。請稍後再試或手動補登。`);
       } else {
         alert("✅ 全盤掃描完成！沒有新增可補登的紀錄。");
       }
@@ -848,11 +944,11 @@ data.fixed_assets = data.fixed_assets.filter(
       },
       {
         q: "Q4：股票投資的「智能追溯」功能是什麼？",
-        a: "這是一項獨家功能，系統會自動對接公開資訊，比對您過去的持股變動與歷史配息紀錄，自動精算出您「應得卻漏記」的股利，並一鍵補登，讓真實含息總報酬率（ROI）更精準。",
+        a: "台股配息資料來源為 FinMind，查不到時使用 Yahoo Finance 備援；美股使用 Yahoo Finance。系統會比對持股變動與歷史配息，試算應得卻漏記的股利。遇到 HTTP 402／429 會停止後續查詢並冷卻，失敗會列出標的與原因。",
       },
       {
-        q: "Q5：什麼時候該使用「會計結轉與瘦身精靈」？",
-        a: "當您的記帳明細累積超過數千筆，導致容量過大或操作變慢時，此精靈能將指定日期前的所有損益與資產負債結算為一筆「期初結轉」，並安全刪除舊明細，達到釋放空間且總資產完全不變的完美狀態。",
+        q: "Q5：什麼時候該使用「封存舊資料」？",
+        a: "當您的記帳明細累積超過數千筆，導致容量過大或操作變慢時，它能將指定日期前的損益與資產負債結算為一筆「期初結轉」，並刪除舊明細以釋放空間；總資產與帳戶餘額會保留。執行前請先匯出 JSON 備份。",
       },
       {
         q: "Q6：忘記 PIN 碼防窺鎖怎麼辦？",
@@ -893,6 +989,14 @@ data.fixed_assets = data.fixed_assets.filter(
       {
         q: "Q15：「專案與分帳中心」怎麼用？",
         a: "當您與朋友出遊或合資時，可以建立一個「群組結算專案」。在裡面您可以隨意記錄「誰先代墊了什麼」，系統會自動利用演算法算出「最佳轉帳指示」（誰該給誰多少錢）。結算完畢後，還能一鍵將您應負擔的費用精準寫入您自己的帳本中！",
+      },
+      {
+        q: "Q16：台股股價來源與更新方式？",
+        a: "台股股價資料來源為 FinMind。系統會逐檔查詢上市／上櫃持股最近交易日的收盤價，不需要輸入 token；查詢會去重、快取並依序進行。遇到免費額度限流（HTTP 402／429）會停止後續查詢並冷卻，查不到的標的才使用 TWSE／TPEx 備援；仍失敗時保留原股價，並可手動更新或貼上匯入。美股維持原有手動更新與配息查詢方式。",
+      },
+      {
+        q: "Q17：Google Drive 備份檔名是什麼？需要設定 Client ID 嗎？",
+        a: "不需要設定 Client ID，App 已內建登入設定。每本帳本會同步到您自己的 Google Drive，檔名格式為 ledger_data_帳本ID.json；例如預設帳本是 ledger_data_default.json。同步權限只限 App 建立的備份檔。",
       },
     ]);
 
@@ -942,7 +1046,6 @@ data.fixed_assets = data.fixed_assets.filter(
     });
 
     let sessionPin = "";
-    let lastAppliedGoogleClientId = "";
     let sessionDataKeyBytes = null;
     let pendingPinRecovery = null;
     const hasValidPinKeyring = (keyring) =>
@@ -3451,6 +3554,64 @@ trackDeletion(id);
       return { totalCost, totalMV, totalDiv, unrealized, realizedGain: totalRealized, totalReturn, roi };
     });
 
+    const investmentInsights = computed(() => {
+      const holdings = enrichedInvestments.value || [];
+      const totalMV = portfolioStats.value ? Number(portfolioStats.value.totalMV) || 0 : 0;
+      const allocation = holdings.map((inv) => ({
+        symbol: inv.symbol,
+        name: inv.name || inv.symbol,
+        marketValue: Number(inv.marketValue) || 0,
+        pct: totalMV > 0 ? Math.round(((Number(inv.marketValue) || 0) / totalMV) * 1000) / 10 : 0,
+      })).sort((a, b) => b.marketValue - a.marketValue);
+      const currencyMap = {};
+      let foreignMV = 0;
+      holdings.forEach((inv) => {
+        const currency = String(inv.currency || "TWD").toUpperCase();
+        currencyMap[currency] = (currencyMap[currency] || 0) + (Number(inv.marketValue) || 0);
+        if (currency !== "TWD") foreignMV += Number(inv.marketValue) || 0;
+      });
+      const currencyAllocation = Object.keys(currencyMap).map((currency) => ({
+        currency: currency,
+        marketValue: currencyMap[currency],
+        pct: totalMV > 0 ? Math.round((currencyMap[currency] / totalMV) * 1000) / 10 : 0,
+        rate: investRate(currency),
+      })).sort((a, b) => b.marketValue - a.marketValue);
+      const today = getLocalISODate();
+      const upcomingDividends = [];
+      (data.investments || []).forEach((inv) => {
+        if (!inv || !(Number(inv.shares) > 0) || !Array.isArray(inv.dividend_schedule)) return;
+        inv.dividend_schedule.forEach((event) => {
+          if (!event || !(Number(event.amount) > 0)) return;
+          const exDate = String(event.date || "");
+          const paymentDate = String(event.paymentDate || "");
+          if (exDate < today && (!paymentDate || paymentDate < today)) return;
+          upcomingDividends.push({
+            symbol: inv.symbol,
+            name: inv.name || inv.symbol,
+            exDate: exDate,
+            paymentDate: paymentDate,
+            perShare: Number(event.amount) || 0,
+            estimated: Math.round((Number(inv.shares) || 0) * (Number(event.amount) || 0) * investRate(inv.currency || "TWD")),
+            source: event.source || inv.dividend_schedule_source || "",
+          });
+        });
+      });
+      upcomingDividends.sort((a, b) => String(a.paymentDate || a.exDate).localeCompare(String(b.paymentDate || b.exDate)));
+      const quoteDates = holdings.map((inv) => inv.last_price_date || "").filter(Boolean).sort();
+      const staleQuotes = holdings.filter((inv) => !inv.last_price_date).map((inv) => inv.symbol);
+      return {
+        allocation: allocation,
+        currencyAllocation: currencyAllocation,
+        foreignMV: foreignMV,
+        fxSensitivity1Pct: Math.round(foreignMV * 0.01),
+        upcomingDividends: upcomingDividends.slice(0, 6),
+        latestQuoteDate: quoteDates.length ? quoteDates[quoteDates.length - 1] : "",
+        oldestQuoteDate: quoteDates.length ? quoteDates[0] : "",
+        staleQuotes: staleQuotes,
+        quoteFailures: stockQuoteFailures.value || [],
+      };
+    });
+
     const totalLiabilities = computed(() => {
       let scope = dashboardScope.value;
       let sum = 0;
@@ -3594,6 +3755,71 @@ trackDeletion(id);
         totalRemaining: remaining,
         dailyRemaining: remaining > 0 ? Math.floor(remaining / daysLeft) : 0,
         daysLeft,
+      };
+    });
+
+    const dashboardInsights = computed(() => {
+      const periodCategoryTotals = (period) => {
+        const totals = {};
+        const txById = {};
+        (data.transactions || []).forEach((tx) => { if (tx && tx.id) txById[tx.id] = tx; });
+        (data.transactions || []).forEach((tx) => {
+          if (!tx || tx.date < period.startDate || tx.date > period.endDate) return;
+          if (dashboardScope.value !== "all" && tx.scope !== dashboardScope.value) return;
+          if (tx.is_refund) {
+            const original = tx.ref_tx_id ? txById[tx.ref_tx_id] : null;
+            if ((tx.ref_tx_id && !original) || (original && original.is_refunded)) return;
+            (tx.credits || []).forEach((c) => {
+              const acc = (data.accounts || []).find((a) => a && a.id === c.account_id);
+              if (acc && acc.type === "Expense") {
+                const cat = acc.category || "未分類";
+                totals[cat] = (totals[cat] || 0) - (Number(c.amount) || 0);
+              }
+            });
+            return;
+          }
+          if (tx.is_refunded) return;
+          (tx.debits || []).forEach((d) => {
+            const acc = (data.accounts || []).find((a) => a && a.id === d.account_id);
+            if (acc && acc.type === "Expense") {
+              const cat = acc.category || "未分類";
+              totals[cat] = (totals[cat] || 0) + (Number(d.amount) || 0);
+            }
+          });
+        });
+        Object.keys(totals).forEach((cat) => { if (totals[cat] <= 0) delete totals[cat]; });
+        return totals;
+      };
+      const currentCats = periodCategoryTotals(activeBillingPeriod.value);
+      const monthParts = String(dashboardMonth.value || getLocalISODate().substring(0, 7)).split("-");
+      const prevDate = new Date(Number(monthParts[0]), Number(monthParts[1]) - 2, 1);
+      const prevMonth = prevDate.getFullYear() + "-" + String(prevDate.getMonth() + 1).padStart(2, "0");
+      const prevPeriod = typeof getCurrentBillingPeriod === "function"
+        ? getCurrentBillingPeriod(prevMonth + "-01", settings.billingStartDay || 1)
+        : { startDate: prevMonth + "-01", endDate: prevMonth + "-31" };
+      const prevCats = periodCategoryTotals(prevPeriod);
+      const previousExpense = Object.values(prevCats).reduce((sum, value) => sum + value, 0);
+      const sortedCats = Object.keys(currentCats).map((cat) => ({ category: cat, amount: currentCats[cat] }))
+        .sort((a, b) => b.amount - a.amount);
+      let anomaly = null;
+      sortedCats.forEach((item) => {
+        const prev = Number(prevCats[item.category]) || 0;
+        if (prev <= 0) return;
+        const diff = item.amount - prev;
+        const pct = Math.round((diff / prev) * 100);
+        if (diff >= 500 && pct >= 30 && (!anomaly || pct > anomaly.pct)) {
+          anomaly = { category: item.category, amount: item.amount, previous: prev, diff: diff, pct: pct };
+        }
+      });
+      const budget = budgetStats.value || {};
+      return {
+        monthlyBalance: currentMonthIncome.value - currentMonthExpense.value,
+        previousExpense: previousExpense,
+        expenseChange: currentMonthExpense.value - previousExpense,
+        maxExpense: sortedCats.length ? sortedCats[0] : null,
+        anomaly: anomaly,
+        budgetUsedPct: budget.totalLimit > 0 ? Math.min(100, Math.max(0, Math.round((budget.totalSpent / budget.totalLimit) * 100))) : 0,
+        hasBudget: budget.totalLimit > 0,
       };
     });
 
@@ -3971,7 +4197,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.49");
+      reportWorker = new Worker("./worker.js?v=1.1.50");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -5323,7 +5549,7 @@ tx.scope = editingTx.scope;
       if (idx === -1) return false;
       let tx = data.transactions[idx];
       if (tx && (tx.is_rollover_opening || String(tx.id || "").startsWith("tx_rollover_"))) {
-        if (!confirm("⚠️ 這是瘦身精靈的期初結轉分錄，刪除後帳戶餘額與淨值將失衡，且舊明細不會自動回來。仍要永久刪除？"))
+        if (!confirm("⚠️ 這是封存舊資料建立的期初結轉分錄，刪除後帳戶餘額與淨值將失衡，且舊明細不會自動回來。仍要永久刪除？"))
           return false;
       }
 
@@ -7515,7 +7741,7 @@ tx.scope = editingTx.scope;
             setTimeout(() => {
               if (
                 confirm(
-                  "⚠️ 系統偵測到您的帳本資料量已達龐大級別！\n建議您執行「會計結轉與瘦身精靈」，是否立即前往清理？",
+                  "⚠️ 系統偵測到您的帳本資料量已達龐大級別！\n建議您使用「封存舊資料」，是否立即前往？",
                 )
               ) {
                 activeTab.value = "settings";
@@ -7570,8 +7796,7 @@ tx.scope = editingTx.scope;
     };
 
         const initGoogleAuth = () => {
-      if (!settings.googleClientId) settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
-      lastAppliedGoogleClientId = String(settings.googleClientId || "").trim();
+      settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
       SyncService.init(settings.googleClientId, (res) => {
         if (!res || res.error) {
           const code = res && res.error ? String(res.error) : "";
@@ -7588,37 +7813,13 @@ tx.scope = editingTx.scope;
     };
 
     const handleGoogleAuth = () => {
-      if (!settings.googleClientId) settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
+      settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
       if (!SyncService.tokenClient) initGoogleAuth();
       if (!SyncService.login()) {
         alert("⚠️ Google 登入元件尚未載入，請稍候幾秒再試。");
       }
     };
 
-        const resetGoogleClientId = () => {
-      settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
-      lastAppliedGoogleClientId = DEFAULT_GOOGLE_CLIENT_ID;
-      settings.googleToken = "";
-      saveSettings(false);
-      initGoogleAuth();
-      alert("已還原內建 Google Client ID，請重新登入授權。");
-    };
-
-    const onGoogleClientIdChange = () => {
-      const nextId = String(settings.googleClientId || "").trim() || DEFAULT_GOOGLE_CLIENT_ID;
-      settings.googleClientId = nextId;
-      if (lastAppliedGoogleClientId && nextId !== lastAppliedGoogleClientId) {
-        settings.googleToken = "";
-        SyncService.tokenClient = null;
-        saveSettings(false);
-        initGoogleAuth();
-        lastAppliedGoogleClientId = nextId;
-        alert("Google Client ID 已變更，舊授權已清除，請重新登入 Google。");
-        return;
-      }
-      lastAppliedGoogleClientId = nextId;
-      saveSettings(false);
-    };
     const handleGoogleSignout = () => {
       SyncService.logout({ settings, saveSettings });
     };
@@ -7717,7 +7918,7 @@ tx.scope = editingTx.scope;
 
     const executeFactoryReset = async () => {
       if (encryptedBackupLocked.value || !dataLoaded.value)
-        return alert("⚠️ 本機加密備份尚未解鎖，不能執行工廠重置。現行加密請先用 PIN 或救援碼解鎖；舊版格式請在鎖定畫面匯入 JSON 或重置測試資料。");
+        return alert("⚠️ 本機加密備份尚未解鎖，不能執行系統重置。現行加密請先用 PIN 或救援碼解鎖；舊版格式請在鎖定畫面匯入 JSON 或重置測試資料。");
       const bookIds = Array.from(new Set(
         (settings.booksIndex || []).map((book) => book && book.id).filter(Boolean)
           .concat([currentBookId.value, "default"]),
@@ -7970,7 +8171,13 @@ tx.scope = editingTx.scope;
         const quoteDateText = quoteDates.size ? "報價日期：" + Array.from(quoteDates).sort().join("、") + "。" : "來源未提供報價日期，已以今日標示。";
         const usedFinMind = twdInvestments.some((inv) => inv && inv.last_price_source === "FinMind" && seenSymbols.has(rawStockSymbol(inv.symbol)));
         const attributionText = usedFinMind ? "資料來源：FinMind。" : "";
-        const missingText = holdingSymbols.filter((symbol) => !seenSymbols.has(symbol)).join("、");
+        const missingSymbolsAfterUpdate = holdingSymbols.filter((symbol) => !seenSymbols.has(symbol));
+        saveStockQuoteFailures(missingSymbolsAfterUpdate.map((symbol) => ({
+          symbol: symbol,
+          reason: rateLimitedResult ? "資料來源限流 HTTP " + (rateLimitedResult.status || 429) : "FinMind／官方備援暫無可用報價",
+          at: Date.now(),
+        })));
+        const missingText = missingSymbolsAfterUpdate.join("、");
 
         if (updatedCount > 0) {
           if (updatedCount === uniqueHoldingCount && !rateLimitedResult) {
@@ -8034,6 +8241,9 @@ tx.scope = editingTx.scope;
         }
       });
       if (!updatedCount) return alert("請至少輸入一檔股價");
+      saveStockQuoteFailures((stockQuoteFailures.value || []).filter((item) =>
+        !manualStockDrafts.value.some((draft) => draft.price !== null && draft.price !== "" && rawStockSymbol(draft.symbol) === rawStockSymbol(item && item.symbol))
+      ));
       showManualStockModal.value = false;
       autoBackup(true, true);
       updateCharts();
@@ -8181,6 +8391,8 @@ tx.scope = editingTx.scope;
       try {
         const s = JSON.parse(localStorage.getItem("ledger_settings") || "{}");
         if (s && typeof s === "object") {
+          if (s.googleClientId && s.googleClientId !== DEFAULT_GOOGLE_CLIENT_ID) delete s.googleToken;
+          s.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
           delete s.googleToken;
           delete s.pinCode;
           delete s.legacyPinKeyrings;
@@ -8201,8 +8413,7 @@ tx.scope = editingTx.scope;
         typeof settings.pendingDrivePlainMigrationBooks !== "object"
       )
         settings.pendingDrivePlainMigrationBooks = {};
-      if (!settings.googleClientId || !String(settings.googleClientId).trim())
-        settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
+      settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
       if (!settings.appName) settings.appName = "Kadu｜卡度記帳";
       if (!settings.currentBookId) settings.currentBookId = "default";
       if (!Array.isArray(settings.booksIndex) || settings.booksIndex.length === 0)
@@ -8368,8 +8579,7 @@ tx.scope = editingTx.scope;
 
     const saveSettings = (showAlert = true) => {
       settings.currentBookId = currentBookId.value;
-      if (!settings.googleClientId || !String(settings.googleClientId).trim())
-        settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
+      settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
 
       // 只保存包裝後金鑰；Token、PIN 與救援碼明文永遠不寫入本機設定。
       const safeSettings = JSON.parse(JSON.stringify(settings));
@@ -9957,7 +10167,6 @@ getGoalStatus,
       reportStartDate,
       reportEndDate,
       showAddAccountModal,
-      showGoogleClientIdTutorialModal,
       showInitialStockModal,
       showAddFixedAssetModal,
       showDisposalModal,
@@ -9990,6 +10199,8 @@ getGoalStatus,
       divSyncLoading,
       divSyncResult,
       divSyncLogs,
+      divSyncError,
+      divSyncSource,
       openDividendSyncModal,
       fetchAndCalculateDividends,
       confirmDividendSync,
@@ -10196,6 +10407,9 @@ groupedPaginatedTransactions,
       ytdDividend,
       dashboardBudgets,
       budgetStats,
+      dashboardInsights,
+      investmentInsights,
+      stockQuoteFailures,
       touchBudget,
       getAccName,
       getSplitRecordCategory,
@@ -10302,8 +10516,6 @@ groupedPaginatedTransactions,
       markObjectUpdated,
       initGoogleAuth,
       handleGoogleAuth,
-            resetGoogleClientId,
-      onGoogleClientIdChange,
       handleGoogleSignout,
       syncWithGoogleDrive,
       executeFactoryReset,
