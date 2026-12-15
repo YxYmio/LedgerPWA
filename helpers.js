@@ -224,6 +224,23 @@ const getCreditCardCycle = (account, transactions, accounts, todayStr) => {
       if (paidFromAsset) paidAmount += debitToCard;
     }
   });
+  // 瘦身切點若落在結帳日之後，期初分錄日期會晚於結帳日，單看保留明細會把本期應繳算成 0。
+  // 期初分錄保存結轉當下的帳單快照；只在本期結帳日時套用，下一期期初餘額已自然納入累計。
+  let rolloverStatement = null;
+  let rolloverPaid = 0;
+  (transactions || []).forEach((tx) => {
+    if (!tx || !tx.is_rollover_opening || !Array.isArray(tx.rollover_credit_statements)) return;
+    if (!tx.date || tx.date <= closeStr) return;
+    tx.rollover_credit_statements.forEach((item) => {
+      if (!item || item.account_id !== account.id || item.close_date !== closeStr) return;
+      rolloverStatement = (rolloverStatement || 0) + (Number(item.statement_amount) || 0);
+      rolloverPaid += Number(item.paid_amount) || 0;
+    });
+  });
+  if (rolloverStatement !== null) {
+    statementAmount = rolloverStatement;
+    paidAmount += rolloverPaid;
+  }
   statementAmount = Math.max(0, statementAmount);
   const remainingAmount = Math.max(0, statementAmount - paidAmount);
   let dueDate = null;
@@ -357,6 +374,67 @@ const evaluateCalc = (expression) => {
   }
 };
 
+
+// CSV 共用工具：RFC 4180 引號／換行、公式注入中和、金額與日期驗證。
+const escapeCsvCell = (value) => {
+  let text = value === null || value === undefined ? "" : String(value);
+  // Excel/Sheets 會把 =、+、-、@ 開頭儲存格當公式；加單引號中和，匯入時再還原。
+  if (/^[ \t]*[=+\-@]/.test(text) || /^[\t\r]/.test(text)) text = "'" + text;
+  return '"' + text.replace(/"/g, '""') + '"';
+};
+const unescapeCsvCell = (value) => {
+  let text = value === null || value === undefined ? "" : String(value);
+  if (/^'[ \t]*[=+\-@]/.test(text) || /^'[\t\r]/.test(text)) return text.substring(1);
+  return text;
+};
+const parseCsvText = (text) => {
+  const input = String(text || "").replace(/^\uFEFF/, "");
+  const rows = [];
+  let row = [];
+  let cell = "";
+  let inQuotes = false;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (input[i + 1] === '"') { cell += '"'; i++; }
+        else inQuotes = false;
+      } else cell += ch;
+    } else if (ch === '"' && cell === "") {
+      inQuotes = true;
+    } else if (ch === ",") {
+      row.push(cell); cell = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && input[i + 1] === "\n") i++;
+      row.push(cell); cell = "";
+      if (row.some((value) => String(value).trim() !== "")) rows.push(row);
+      row = [];
+    } else cell += ch;
+  }
+  if (cell !== "" || row.length > 0) {
+    row.push(cell);
+    if (row.some((value) => String(value).trim() !== "")) rows.push(row);
+  }
+  return rows;
+};
+const parseCsvAmount = (value) => {
+  let text = String(value === null || value === undefined ? "" : value).trim();
+  let negative = false;
+  if (/^\(.*\)$/.test(text)) { negative = true; text = text.slice(1, -1); }
+  text = text.replace(/NT\$|TWD|\$|,/gi, "").trim();
+  if (!/^-?\d+(?:\.\d+)?$/.test(text)) return NaN;
+  const amount = Number(text);
+  return negative ? -Math.abs(amount) : amount;
+};
+const isValidDateString = (value) => {
+  const match = String(value || "").trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return false;
+  const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+};
+
 // 語音正則解析器 (NLP Parser)
 const parseVoiceCommand = (text, accounts = []) => {
   let result = {
@@ -369,18 +447,19 @@ const parseVoiceCommand = (text, accounts = []) => {
     categoryName: "",
   };
   if (!text) return result;
-  let working = String(text).trim();
+  let working = String(text)
+    .replace(/[０-９]/g, (ch) => String(ch.charCodeAt(0) - 0xff10))
+    .replace(/，/g, ",")
+    .trim();
 
-  // 1. 提取 #標籤
   let tagMatches = working.match(/#\S+/g);
   if (tagMatches) {
     result.tags = tagMatches.map((t) => t.substring(1));
     working = working.replace(/#\S+/g, " ").trim();
   }
 
-  // 2. 先辨識餐別，避免後續清理摘要時遺失分類資訊。
   const mealRules = [
-    { keywords: ["早餐", "早午餐"], subName: "早餐", tag: "早餐" },
+    { keywords: ["早午餐", "早餐"], subName: "早餐", tag: "早餐" },
     { keywords: ["午餐", "中餐"], subName: "午餐", tag: "午餐" },
     { keywords: ["晚餐", "晚飯"], subName: "晚餐", tag: "晚餐" },
     {
@@ -409,14 +488,126 @@ const parseVoiceCommand = (text, accounts = []) => {
     });
   }
 
-  // 3. 提取金額；中文語音常把數字與「元」連在一起，不能只靠 word boundary。
-  let amountMatch = working.match(/(\d+(?:\.\d+)?)\s*(?:元|塊|圓)?/);
-  if (amountMatch) {
-    result.amount = Number(amountMatch[1]);
-    working = working.replace(amountMatch[0], " ").trim();
+  // 店名中的數字不是金額，先標記保護區間，避免 7-11、85度C、50嵐被誤抓。
+  const protectedSpans = [];
+  const protectedPattern = /7\s*[-－]\s*11|7\s*eleven|85\s*度\s*c|50\s*嵐|101\s*大樓/gi;
+  let protectedMatch;
+  while ((protectedMatch = protectedPattern.exec(working)) !== null) {
+    protectedSpans.push([protectedMatch.index, protectedMatch.index + protectedMatch[0].length]);
+  }
+  const overlapsProtected = (start, end) =>
+    protectedSpans.some((span) => start < span[1] && end > span[0]);
+
+  const chineseDigits = { "零":0, "〇":0, "一":1, "二":2, "兩":2, "三":3, "四":4, "五":5, "六":6, "七":7, "八":8, "九":9 };
+  const smallUnits = { "十":10, "百":100, "千":1000 };
+  const bigUnits = { "萬":10000, "億":100000000, "兆":1000000000000 };
+  const parseAmountToken = (token) => {
+    let textValue = String(token || "").replace(/元|塊|圓|\$|,/g, "").trim();
+    if (!textValue) return null;
+    if (/^\d+(?:\.\d+)?$/.test(textValue)) return Number(textValue);
+    let integerPart = textValue;
+    let decimalPart = "";
+    if (textValue.includes("點")) {
+      const parts = textValue.split("點");
+      integerPart = parts[0];
+      decimalPart = parts.slice(1).join("");
+    }
+    let total = 0;
+    let section = 0;
+    let pending = null;
+    let lastUnit = 1;
+    let index = 0;
+    while (index < integerPart.length) {
+      const rest = integerPart.substring(index);
+      const arabic = rest.match(/^\d+(?:\.\d+)?/);
+      if (arabic) {
+        const value = Number(arabic[0]);
+        if (pending !== null) section += pending;
+        pending = value;
+        index += arabic[0].length;
+        continue;
+      }
+      const ch = integerPart[index];
+      if (Object.prototype.hasOwnProperty.call(chineseDigits, ch)) {
+        const value = chineseDigits[ch];
+        if (pending === null) pending = value;
+        else if (pending === 0) pending = value;
+        else {
+          // 一二三這類連續讀法視為 123；一般單位寫法不會連續出現兩個數字。
+          section = (section + pending) * 10;
+          pending = value;
+        }
+        index++;
+      } else if (smallUnits[ch]) {
+        const unit = smallUnits[ch];
+        section += (pending === null ? 1 : pending) * unit;
+        pending = null;
+        lastUnit = unit;
+        index++;
+      } else if (bigUnits[ch]) {
+        const unit = bigUnits[ch];
+        section += pending === null ? 0 : pending;
+        if (section === 0) section = 1;
+        total += section * unit;
+        section = 0;
+        pending = null;
+        lastUnit = unit;
+        index++;
+      } else {
+        return null;
+      }
+    }
+    if (pending !== null) {
+      // 口語省略尾單位：一百五=150、兩千五=2500、一萬二=12000。
+      if (lastUnit >= 10 && (section > 0 || total > 0)) section += pending * (lastUnit / 10);
+      else section += pending;
+    }
+    let value = total + section;
+    if (decimalPart) {
+      let digits = "";
+      for (const ch of decimalPart) {
+        if (/\d/.test(ch)) digits += ch;
+        else if (Object.prototype.hasOwnProperty.call(chineseDigits, ch)) digits += String(chineseDigits[ch]);
+        else return null;
+      }
+      if (digits) value += Number("0." + digits);
+    }
+    return value > 0 ? Math.round(value * 100) / 100 : null;
+  };
+
+  const candidates = [];
+  const addCandidate = (match) => {
+    const raw = match[0];
+    const start = match.index;
+    const end = start + raw.length;
+    if (overlapsProtected(start, end)) return;
+    const before = working.substring(Math.max(0, start - 6), start);
+    const after = working.substring(end, end + 4);
+    if (/第\s*$/.test(before)) return;
+    if (/^(號|月|日|年|樓|歲|人|杯|個|件|張|台|次)/.test(after)) return;
+    if (/^點/.test(after) && !/(元|塊|圓)$/.test(raw)) return;
+    const value = parseAmountToken(raw);
+    if (!value || !isFinite(value)) return;
+    let score = 0;
+    if (/(元|塊|圓)$/.test(raw)) score += 100;
+    if (/[十百千萬億]/.test(raw)) score += 45;
+    if (raw.includes(",")) score += 25;
+    if (/(花了|花|付了|付|刷了|刷|買了|買|共|總共|金額|\$)\s*$/.test(before)) score += 35;
+    if (value >= 10) score += 5;
+    candidates.push({ raw: raw, start: start, end: end, value: value, score: score });
+  };
+  const arabicPattern = /\$?\d[\d,]*(?:\.\d+)?(?:\s*[十百千萬億](?:\s*(?:\d[\d,]*(?:\.\d+)?|[零〇一二兩三四五六七八九])\s*[十百千萬億]?)*)?\s*(?:元|塊|圓)?/g;
+  let amountMatch;
+  while ((amountMatch = arabicPattern.exec(working)) !== null) addCandidate(amountMatch);
+  const chinesePattern = /[零〇一二兩三四五六七八九十百千萬億]+(?:點[零〇一二兩三四五六七八九\d]+)?\s*(?:元|塊|圓)?/g;
+  while ((amountMatch = chinesePattern.exec(working)) !== null) addCandidate(amountMatch);
+  candidates.sort((a, b) => b.score - a.score || b.end - a.end || b.raw.length - a.raw.length);
+  const chosen = candidates[0];
+  if (chosen) {
+    result.amount = chosen.value;
+    working = (working.substring(0, chosen.start) + " " + working.substring(chosen.end)).trim();
   }
 
-  // 4. 優先匹配最長的扣款帳戶名稱，避免短名稱先命中。
   let paymentAccounts = (accounts || [])
     .filter(
       (a) =>
@@ -439,19 +630,30 @@ const parseVoiceCommand = (text, accounts = []) => {
     working = working.replace(/信用卡|刷卡/g, " ");
   }
 
-  // 5. 清理口語贅字，保留真正消費內容。
+  // 非餐別時，若摘要直接包含支出子分類名稱，自動帶入分類。
+  if (!mealRule) {
+    const expenseAcc = (accounts || [])
+      .filter((a) => a && a.type === "Expense" && a.name && a.name.length >= 2 && working.includes(a.name))
+      .sort((a, b) => b.name.length - a.name.length)[0];
+    if (expenseAcc) {
+      result.subAccount = expenseAcc.id;
+      result.mainCategory = expenseAcc.category || "";
+      result.categoryName = expenseAcc.name;
+    }
+  }
+
   working = working.replace(/[，。！？、,.!?]/g, " ");
   let previous = "";
   while (previous !== working) {
     previous = working;
     working = working
-      .replace(/^\s*(我|我們|今天|剛剛|剛才|剛|用|以|花了|花|付了|付|刷了|刷|買了|買)\s*/g, "")
-      .replace(/\s+(是|為|的|了|元|塊|圓)\s*$/g, "")
+      .replace(/^\s*(我|我們|今天|剛剛|剛才|剛|在|到|去|用|以|花了|花|付了|付|刷了|刷|買了|買)\s*/g, "")
+      .replace(/\s+(是|為|的|了|元|塊|圓|買|吃|喝)\s*$/g, "")
       .replace(/(是|為|的|了|元|塊|圓)$/g, "")
       .replace(/\s+/g, " ")
       .trim();
   }
-  if (mealRule && /^(吃|喝|吃了|喝了)$/.test(working)) working = "";
+  if (mealRule && /^(吃|喝|吃了|喝了|買|買了)$/.test(working)) working = "";
   result.desc = working || (mealRule ? mealRule.subName : "");
   return result;
 };
@@ -486,6 +688,7 @@ const setupDefaultData = (data, defaultCategories) => {
   if (!data.installments) data.installments = [];
   if (!data.loans) data.loans = [];
   if (!data.smart_tags) data.smart_tags = {};
+  if (!data.archived_dividends_by_symbol) data.archived_dividends_by_symbol = {};
   if (!data.budgets) data.budgets = {};
   if (!data.recurring) data.recurring = [];
   if (!data.savings_goals) data.savings_goals = [];

@@ -69,8 +69,12 @@ const calculateIncomeStatement = (accounts, transactions, startDate, endDate) =>
     let ed = endDate || '9999-12-31';
     let rev = {}, exp = {};
     
+    const txById = {};
+    (transactions || []).forEach(tx => { if (tx && tx.id) txById[tx.id] = tx; });
     (transactions || []).forEach(tx => {
         if (!tx || tx.date < sd || tx.date > ed || tx.is_refunded) return;
+        // 全額退款原明細已排除，退款沖銷同步排除；部分退款保留沖銷，與 dashboard／預算口徑一致。
+        if (tx.is_refund && tx.ref_tx_id && txById[tx.ref_tx_id] && txById[tx.ref_tx_id].is_refunded) return;
         (tx.credits||[]).forEach(c => {
             let a = accounts.find(ac=>ac && ac.id===c.account_id);
             if (a && a.type === 'Income') rev[a.name] = (rev[a.name]||0) + Number(c.amount);
