@@ -62,14 +62,100 @@ const SyncService = {
           winner.base_dividend = Math.max(Number(item.base_dividend) || 0, Number(cloudItem.base_dividend) || 0);
         if (item.base_accumulated_depreciation !== undefined || cloudItem.base_accumulated_depreciation !== undefined)
           winner.base_accumulated_depreciation = Math.max(Number(item.base_accumulated_depreciation) || 0, Number(cloudItem.base_accumulated_depreciation) || 0);
+        if (item.deleted_depreciation_months || cloudItem.deleted_depreciation_months)
+          winner.deleted_depreciation_months = mergeStrArray(item.deleted_depreciation_months, cloudItem.deleted_depreciation_months);
         map.set(item.id, winner);
       });
       return Array.from(map.values());
     };
-    const arrays = ["transactions","accounts","fixed_assets","investments","installments","loans","savings_goals","recurring","project_budgets","split_projects","split_records","quick_entries"];
+    data._localTransactionsForInvestMerge = (data.transactions || []).slice();
+    const arrays = ["transactions","accounts","fixed_assets","installments","loans","savings_goals","recurring","project_budgets","split_projects","split_records","quick_entries"];
     arrays.forEach((key) => {
       if (cloudData[key] || data[key]) data[key] = mergeArrayById(data[key], cloudData[key]);
     });
+    // 兩台裝置各自瘦身：同一 scope 且來源明細為子集／同 cutoff 的期初結轉只保留一筆，
+    // 其餘寫入墓碑，避免同步後餘額翻倍。來源不重疊的結轉則保留，代表各自獨有歷史。
+    {
+      const isRollover = (tx) => !!(tx && (tx.is_rollover_opening || String(tx.id || "").startsWith("tx_rollover_")));
+      const rollovers = (data.transactions || []).filter(isRollover).sort((a, b) => {
+        let ca = a.rollover_cutoff || a.date || "", cb = b.rollover_cutoff || b.date || "";
+        if (ca !== cb) return ca < cb ? 1 : -1;
+        return stamp(b) - stamp(a);
+      });
+      const keptRollovers = [];
+      rollovers.forEach((tx) => {
+        let scope = tx.scope || "personal";
+        let source = Array.isArray(tx.rollover_source_ids) ? tx.rollover_source_ids : null;
+        let duplicate = keptRollovers.some((kept) => {
+          if ((kept.scope || "personal") !== scope) return false;
+          let keptSource = Array.isArray(kept.rollover_source_ids) ? kept.rollover_source_ids : null;
+          if (source && keptSource) {
+            let keptSet = new Set(keptSource);
+            return source.every((id) => keptSet.has(id));
+          }
+          return (tx.rollover_cutoff || tx.date || "") === (kept.rollover_cutoff || kept.date || "");
+        });
+        if (duplicate) deleted.add(tx.id);
+        else keptRollovers.push(tx);
+      });
+      if (rollovers.length) {
+        data.transactions = (data.transactions || []).filter((tx) => tx && !deleted.has(tx.id));
+        data.deleted_ids = Array.from(deleted);
+      }
+    }
+    // 投資併發合併：物件本身可能被一邊覆寫，改以明細聯集重算股數／成本；
+    // 勝出物件扣除其原明細推導值作為基期，保留瘦身後已結轉的持股基期。
+    {
+      const derived = (txs) => {
+        let map = {};
+        (txs || []).forEach((tx) => {
+          if (!tx || !tx.invest_symbol || deleted.has(tx.id)) return;
+          let key = tx.invest_symbol;
+          if (!map[key]) map[key] = { shares: 0, cost: 0 };
+          let shares = Number(tx.invest_shares) || 0;
+          let cost = Number(tx.invest_cost_value) || 0;
+          if (tx.invest_action === "buy" || tx.invest_action === "init") {
+            map[key].shares += shares; map[key].cost += cost;
+          } else if (tx.invest_action === "stock_dividend") {
+            map[key].shares += shares;
+          } else if (tx.invest_action === "sell") {
+            map[key].shares -= shares; map[key].cost -= cost;
+          }
+        });
+        return map;
+      };
+      const localDerived = derived(data._localTransactionsForInvestMerge || []);
+      const cloudDerived = derived(cloudData.transactions || []);
+      const unionDerived = derived(data.transactions || []);
+      const groups = {};
+      const addGroup = (item, side) => {
+        if (!item || (item.id && deleted.has(item.id))) return;
+        let key = item.symbol || item.id;
+        if (!key) return;
+        if (!groups[key]) groups[key] = {};
+        groups[key][side] = item;
+      };
+      (cloudData.investments || []).forEach((item) => addGroup(item, "cloud"));
+      (data.investments || []).forEach((item) => addGroup(item, "local"));
+      data.investments = Object.keys(groups).map((key) => {
+        let local = groups[key].local || null;
+        let cloud = groups[key].cloud || null;
+        let winnerSide = local && cloud ? (stamp(local) > stamp(cloud) ? "local" : "cloud") : (local ? "local" : "cloud");
+        let winner = Object.assign({}, winnerSide === "local" ? local : cloud);
+        let other = winnerSide === "local" ? cloud : local;
+        let sideDerived = (winnerSide === "local" ? localDerived : cloudDerived)[key] || { shares: 0, cost: 0 };
+        let union = unionDerived[key] || { shares: 0, cost: 0 };
+        winner.shares = Math.max(0, (Number(winner.shares) || 0) - sideDerived.shares + union.shares);
+        winner.total_cost = Math.max(0, (Number(winner.total_cost) || 0) - sideDerived.cost + union.cost);
+        if (winner.shares === 0) winner.total_cost = 0;
+        winner.base_dividend = Math.max(Number(local && local.base_dividend) || 0, Number(cloud && cloud.base_dividend) || 0);
+        if (!winner.last_price && other && other.last_price) winner.last_price = other.last_price;
+        if (!winner.currency && other && other.currency) winner.currency = other.currency;
+        winner.updated_at = Math.max(stamp(local), stamp(cloud)) || winner.updated_at;
+        return winner;
+      });
+      delete data._localTransactionsForInvestMerge;
+    }
     data.quick_tags = mergeStrArray(data.quick_tags, cloudData.quick_tags);
     if (!data.archived_dividends_by_symbol) data.archived_dividends_by_symbol = {};
     Object.keys(cloudData.archived_dividends_by_symbol || {}).forEach((key) => {
@@ -116,22 +202,24 @@ const SyncService = {
       pin,
       getPin,
       getEncryptionState,
+      recoverCloudEncryption,
     } = context;
-    const encryptionState =
+    let encryptionState =
       typeof getEncryptionState === "function"
         ? getEncryptionState()
         : { pin: typeof getPin === "function" ? getPin() : pin || "" };
-    const activePin = encryptionState.pin || "";
-    const hasEncryptionSession =
-      !!encryptionState.dataKeyBytes || String(activePin).length === 4;
+    let cloudEncrypted = false;
+    const activePin = () => encryptionState.pin || "";
+    const hasEncryptionSession = () =>
+      !!encryptionState.dataKeyBytes || String(activePin()).length === 4;
     const buildUploadBody = async () => {
-      if (!settings.pinEnabled) return JSON.stringify(data);
-      if (!hasEncryptionSession) {
+      if (!settings.pinEnabled && !cloudEncrypted) return JSON.stringify(data);
+      if (!hasEncryptionSession()) {
         const locked = new Error("PIN 尚未解鎖，已停止上傳以避免明文外洩");
         locked.isPinLocked = true;
         throw locked;
       }
-      return CryptoUtils.encryptEnvelope(JSON.stringify(data), activePin, {
+      return CryptoUtils.encryptEnvelope(JSON.stringify(data), activePin(), {
         dataKeyBytes: encryptionState.dataKeyBytes || null,
         keyring: encryptionState.keyring || settings.pinKeyring || null,
       });
@@ -139,16 +227,28 @@ const SyncService = {
     const decodeCloudData = async (raw) => {
       let value = raw;
       if (CryptoUtils.isEncryptedPayload(value)) {
-        if (!hasEncryptionSession) {
-          const locked = new Error("雲端備份已加密，請先解鎖 PIN");
+        cloudEncrypted = true;
+        value = hasEncryptionSession()
+          ? await CryptoUtils.decryptEnvelope(value, activePin(), {
+              dataKeyBytes: encryptionState.dataKeyBytes || null,
+              keyring: encryptionState.keyring || settings.pinKeyring || null,
+              recoveryCode: encryptionState.recoveryCode || "",
+            })
+          : null;
+        if (!value && typeof recoverCloudEncryption === "function") {
+          let recovered = await recoverCloudEncryption(raw, encryptionState);
+          if (recovered && recovered.plaintext) {
+            encryptionState = Object.assign({}, encryptionState, recovered);
+            settings.pinEnabled = true;
+            value = recovered.plaintext;
+          }
+        }
+        if (!value) {
+          const locked = new Error("雲端備份已加密，請輸入救援碼並設定新 PIN 後再同步");
           locked.isPinLocked = true;
+          locked.isCloudRecoveryNeeded = true;
           throw locked;
         }
-        value = await CryptoUtils.decryptEnvelope(value, activePin, {
-          dataKeyBytes: encryptionState.dataKeyBytes || null,
-          keyring: encryptionState.keyring || settings.pinKeyring || null,
-        });
-        if (!value) return null;
       }
       if (typeof value === "string") {
         try { return JSON.parse(value); } catch (e) { return null; }
@@ -223,10 +323,15 @@ const SyncService = {
               setupDefaultData(data, typeof DEFAULT_CATEGORIES !== "undefined" ? DEFAULT_CATEGORIES : {});
             runAutoTasks();
             let mergedDataStr = JSON.stringify(data);
-            if (settings.pinEnabled) {
+            if (settings.pinEnabled || cloudEncrypted) {
+              if (!hasEncryptionSession()) {
+                const locked = new Error("PIN 尚未解鎖，已停止保存／上傳以避免明文外洩");
+                locked.isPinLocked = true;
+                throw locked;
+              }
               mergedDataStr = encryptionState.dataKeyBytes
                 ? await CryptoUtils.encryptWithDataKey(mergedDataStr, encryptionState.dataKeyBytes)
-                : await CryptoUtils.encrypt(mergedDataStr, activePin);
+                : await CryptoUtils.encrypt(mergedDataStr, activePin());
             }
             await StorageDB.set("ledger_backup_" + currentBookId.value, mergedDataStr);
             await assertFetchOk(
@@ -296,9 +401,11 @@ const SyncService = {
         alert(
           e && e.isInvalidCloudData
             ? "⚠️ 雲端資料無效，已保留本機資料防止覆蓋！"
-            : e && e.isPinLocked
-              ? "⚠️ PIN 尚未解鎖，已停止同步，未上傳明文資料。"
-              : "⚠️ Google Drive 同步失敗，本機資料已保留，請稍後再試。",
+            : e && e.isCloudRecoveryNeeded
+              ? "⚠️ 雲端備份已加密。請在設定 > Google Drive 同步的「加密備份還原」輸入救援碼並設定新 PIN，再按同步；未上傳明文資料。"
+              : e && e.isPinLocked
+                ? "⚠️ PIN 尚未解鎖，已停止同步，未上傳明文資料。"
+                : "⚠️ Google Drive 同步失敗，本機資料已保留，請稍後再試。",
         );
       }
     } finally {

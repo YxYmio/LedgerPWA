@@ -30,7 +30,7 @@
     <link rel="apple-touch-icon" href="./logo.png" />
 
     <!-- PWA Manifest 實體綁定 -->
-    <link rel="manifest" href="./manifest.json?v=1.1.39" />
+    <link rel="manifest" href="./manifest.json?v=1.1.40" />
 
     <script>
       (function () {
@@ -45,7 +45,7 @@
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.39" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.40" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -70,7 +70,7 @@
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.39"></script>
+    <script src="./syncService.js?v=1.1.40"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -1853,6 +1853,13 @@ localStorage.clear();
                       placeholder="成交單價"
                       class="border p-2.5 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
                     />
+                  </div>
+                  <div v-if="newTx.investAction !== 'stock_dividend'" class="flex items-center gap-2">
+                    <span class="text-xs text-slate-500 font-bold">成交幣別</span>
+                    <select v-model="newTx.investCurrency" class="border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white">
+                      <option v-for="(rate, cur) in data.currencyRates" :key="cur" :value="cur">{{ cur }}</option>
+                    </select>
+                    <span class="text-xs text-slate-500">單價、手續費與稅金以此幣別輸入</span>
                   </div>
                   <!-- 配股時不顯示手續費與稅金 -->
                   <div
@@ -5567,6 +5574,16 @@ localStorage.clear();
                     登出
                   </button>
                 </div>
+                <details class="text-xs text-slate-500 border border-dashed border-slate-300 dark:border-slate-600 rounded-lg p-3">
+                  <summary class="cursor-pointer font-bold text-slate-700 dark:text-slate-200">加密備份還原（新裝置／強制重置後）</summary>
+                  <div class="mt-2 leading-relaxed">若 Drive 備份已加密，請輸入救援碼並設定新 PIN，再登入或同步。舊版 PIN-only 備份另需原 PIN。救援碼不會保存。</div>
+                  <input type="text" v-model="cloudRecovery.code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="救援碼 XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XX" class="w-full border p-2.5 rounded-lg dark:bg-slate-900 dark:border-slate-600 outline-none text-[11px] font-mono bg-slate-50 mt-2" />
+                  <div class="flex gap-2 mt-2">
+                    <input type="password" v-model="cloudRecovery.newPin" maxlength="4" pattern="[0-9]*" inputmode="numeric" placeholder="新的 4 位 PIN" class="flex-1 border p-2.5 rounded-lg dark:bg-slate-900 dark:border-slate-600 outline-none text-sm bg-slate-50" />
+                    <input type="password" v-model="cloudRecovery.originalPin" maxlength="4" pattern="[0-9]*" inputmode="numeric" placeholder="原 PIN（舊版才填）" class="flex-1 border p-2.5 rounded-lg dark:bg-slate-900 dark:border-slate-600 outline-none text-sm bg-slate-50" />
+                  </div>
+                  <button @click="prepareCloudRecovery" class="w-full bg-blue-600 hover:bg-blue-700 text-white p-2.5 rounded-lg font-bold text-sm mt-2">準備救援碼還原並同步</button>
+                </details>
                 <button
                   v-if="settings.googleToken"
                   @click="syncWithGoogleDrive(true)"
@@ -9465,10 +9482,10 @@ localStorage.clear();
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.39"></script>
-    <script src="./helpers.js?v=1.1.39"></script>
-    <script src="./reports.js?v=1.1.39"></script>
-    <script src="./charts.js?v=1.1.39"></script>
-    <script src="./app.js?v=1.1.39"></script>
+    <script src="./constants.js?v=1.1.40"></script>
+    <script src="./helpers.js?v=1.1.40"></script>
+    <script src="./reports.js?v=1.1.40"></script>
+    <script src="./charts.js?v=1.1.40"></script>
+    <script src="./app.js?v=1.1.40"></script>
   </body>
 </html>
