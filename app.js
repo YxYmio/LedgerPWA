@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.45"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.46"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -39,6 +39,10 @@ const app = createApp({
     const activeTab = ref("dashboard");
     const isDrawerOpen = ref(false);
     const resetPin = async () => {
+      if (encryptedBackupLocked.value) {
+        pinError.value = "本機加密備份尚未解鎖，不能重設 PIN 或強制重置。請輸入原 PIN 或使用救援碼，原備份不會被覆寫。";
+        return;
+      }
       if (settings.securityMode !== "advanced") {
         if (!confirm("忘記 PIN？\n\n一般模式的 PIN 只是 App 防窺鎖，不加密資料。重設只會移除 PIN 鎖，不會刪除帳本資料。\n\n提醒：拿到已解鎖裝置或你的 Google 帳號的人，仍可能看到資料。確定重設 PIN 鎖嗎？")) return;
         settings.pinEnabled = false;
@@ -77,6 +81,8 @@ const app = createApp({
     const entryMode = ref("expense");
     const dashboardScope = ref("all");
     const isUnlocked = ref(false);
+    const encryptedBackupLocked = ref(false);
+    const dataLoaded = ref(false);
     const pinInput = ref("");
     const pinError = ref("");
     const showRecoveryUnlock = ref(false);
@@ -878,6 +884,7 @@ data.fixed_assets = data.fixed_assets.filter(
       pinEnabled: false,
       pinVerifier: null,
       pinKeyring: null,
+      legacyPinKeyrings: [],
       pinHint: "",
       notificationsEnabled: false,
       currentBookId: "default",
@@ -3735,7 +3742,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.45");
+      reportWorker = new Worker("./worker.js?v=1.1.46");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -4206,8 +4213,8 @@ id: makeUniqueId("tx_"),
     };
 
     const switchBook = async (targetId) => {
-      if (!hasPinSession()) {
-        return alert("⚠️ PIN 尚未解鎖，已取消切換帳本，避免覆寫加密備份。");
+      if (encryptedBackupLocked.value || !dataLoaded.value || !hasPinSession()) {
+        return alert("⚠️ 本機加密備份尚未解鎖，已取消切換帳本，避免覆寫原備份。");
       }
       let newId = currentBookId.value;
       if (targetId && targetId.target && targetId.target.value) {
@@ -4215,85 +4222,64 @@ id: makeUniqueId("tx_"),
       } else if (typeof targetId === "string") {
         newId = targetId;
       }
+      let oldId = settings.currentBookId || currentBookId.value || "default";
+      if (!newId || newId === oldId) return;
 
-      let oldId = settings.currentBookId || "default";
-
-      // [資安升級 Phase 3] 切換前將舊帳本加密存檔
-      let oldDataStr = JSON.stringify(data);
-      if (isAdvancedEncryption()) {
-        oldDataStr = await encryptBookData(oldDataStr);
+      // 先讀取並解密目標帳本；失敗時保留目前帳本與設定，絕不先清空或寫入空白資料。
+      let backup = await StorageDB.get("ledger_backup_" + newId);
+      if (!backup) backup = localStorage.getItem("ledger_backup_" + newId);
+      let targetData = null;
+      if (backup) {
+        let decryptedStr = backup;
+        if (isAdvancedEncryption() || isEncryptedBackup(backup)) {
+          decryptedStr = await decryptBookData(backup);
+        }
+        if (!decryptedStr) {
+          return alert("⚠️ 目標帳本備份無法解密，已保留目前帳本與原備份。請確認 PIN 或使用備份救援。");
+        }
+        try {
+          targetData = JSON.parse(decryptedStr);
+        } catch (e) {
+          return alert("⚠️ 目標帳本備份格式異常，已保留目前帳本與原備份。");
+        }
       }
-      // 將當下記憶體中的資料寫入「舊 ID」的資料庫中
+
+      let oldDataStr = JSON.stringify(data);
+      if (isAdvancedEncryption()) oldDataStr = await encryptBookData(oldDataStr);
       await StorageDB.set("ledger_backup_" + oldId, oldDataStr);
 
       currentBookId.value = newId;
       settings.currentBookId = newId;
       saveSettings(false);
-
       resetData();
-
-      // 【修復核心】：切換帳本時，必須優先從 IndexedDB 載入，否則切回舊帳本會被錯誤清空
-      let backup = await StorageDB.get("ledger_backup_" + newId);
-      if (!backup) {
-        backup = localStorage.getItem("ledger_backup_" + newId);
-      }
-
-      if (backup) {
-        let decryptedStr = backup;
-        // 進階加密或既有加密備份才解密；一般模式不因 PIN 鎖加密資料。
-        if (isAdvancedEncryption() || isEncryptedBackup(backup)) {
-          decryptedStr = await decryptBookData(backup);
-        }
-        if (!decryptedStr) {
-          alert("⚠️ 目標帳本備份無法解密，已保留目前畫面資料，請確認 PIN 或使用備份救援。");
-          resetData();
-          if (typeof setupDefaultData === "function")
-            setupDefaultData(data, typeof DEFAULT_CATEGORIES !== "undefined" ? DEFAULT_CATEGORIES : {});
-        } else {
-          Object.assign(data, JSON.parse(decryptedStr));
-        }
-      } else {
-        data.version = "6.4.0";
-      }
+      if (targetData) Object.assign(data, targetData);
+      else data.version = "6.4.0";
+      dataLoaded.value = true;
+      encryptedBackupLocked.value = false;
 
       if (typeof setupDefaultData === "function")
-        setupDefaultData(
-          data,
-          typeof DEFAULT_CATEGORIES !== "undefined" ? DEFAULT_CATEGORIES : {},
-        );
+        setupDefaultData(data, typeof DEFAULT_CATEGORIES !== "undefined" ? DEFAULT_CATEGORIES : {});
       migrateLegacyData();
       runAutoTasks();
       setHistoryToCurrentMonth();
-
       isDrawerOpen.value = false;
-      if (expenseChartInstance.value) {
-        expenseChartInstance.value.destroy();
-        expenseChartInstance.value = null;
-      }
-      if (assetChartInstance.value) {
-        assetChartInstance.value.destroy();
-        assetChartInstance.value = null;
-      }
-      if (netWorthChartInstance.value) {
-        netWorthChartInstance.value.destroy();
-        netWorthChartInstance.value = null;
-      }
-      if (
-        ["dashboard", "reports", "budget", "group_split"].includes(
-          activeTab.value,
-        )
-      )
-        updateCharts();
-
+      if (expenseChartInstance.value) { expenseChartInstance.value.destroy(); expenseChartInstance.value = null; }
+      if (assetChartInstance.value) { assetChartInstance.value.destroy(); assetChartInstance.value = null; }
+      if (netWorthChartInstance.value) { netWorthChartInstance.value.destroy(); netWorthChartInstance.value = null; }
+      if (["dashboard", "reports", "budget", "group_split"].includes(activeTab.value)) updateCharts();
       autoBackup(false);
       alert(`已成功切換至: ${activeBookName.value}`);
     };
 
     const createNewBook = () => {
+      if (encryptedBackupLocked.value || !dataLoaded.value)
+        return alert("⚠️ 本機加密備份尚未解鎖，不能建立或切換帳本。");
       showNewBookModal.value = true;
     };
 
     const submitNewBook = () => {
+      if (encryptedBackupLocked.value || !dataLoaded.value)
+        return alert("⚠️ 本機加密備份尚未解鎖，不能建立或切換帳本。");
       if (!newBookName.value) return;
       let newId = makeUniqueId("book_");
       settings.booksIndex.push({ id: newId, name: newBookName.value });
@@ -4305,6 +4291,8 @@ id: makeUniqueId("tx_"),
     };
 
     const deleteBook = (targetId) => {
+      if (encryptedBackupLocked.value || !dataLoaded.value)
+        return alert("⚠️ 本機加密備份尚未解鎖，不能刪除帳本。");
       if (settings.booksIndex.length <= 1) {
         return alert("系統至少須保留一個帳本，無法刪除！");
       }
@@ -4367,6 +4355,7 @@ hasDownloadedBackup.value =!!exportData();
 };
 
     const executeRollover = () => {
+      if (encryptedBackupLocked.value || !dataLoaded.value) return alert("⚠️ 本機加密備份尚未解鎖，不能執行瘦身。");
       if (!hasDownloadedBackup.value) return alert("請先下載備份檔！");
       if (!rolloverDate.value) return alert("請選擇切帳基準日！");
       const cutoffDate = rolloverDate.value;
@@ -6998,7 +6987,14 @@ tx.scope = editingTx.scope;
     let backupTimeout = null; // 防抖計時器
 
     const autoBackup = (syncCloud = true, immediate = false) => {
+      const scheduledBookId = settings.currentBookId;
       const coreTask = async () => {
+        if (encryptedBackupLocked.value || !dataLoaded.value || settings.currentBookId !== scheduledBookId) {
+          clearTimeout(backupTimeout);
+          syncStatus.value = "warning";
+          console.warn("本機加密備份未解鎖或帳本已切換，略過備份以避免覆寫");
+          return;
+        }
         if (!hasPinSession()) {
           syncStatus.value = "warning";
           console.warn("PIN 未解鎖，略過本機與雲端備份以避免明文覆寫");
@@ -7031,7 +7027,7 @@ tx.scope = editingTx.scope;
             }, 150);
           }
           await StorageDB.set(
-            "ledger_backup_" + settings.currentBookId,
+            "ledger_backup_" + scheduledBookId,
             serializedData,
           );
         } catch (e) {
@@ -7056,7 +7052,7 @@ tx.scope = editingTx.scope;
               trimmedData = await encryptBookData(trimmedData);
             }
             await StorageDB.set(
-              "ledger_backup_" + settings.currentBookId,
+              "ledger_backup_" + scheduledBookId,
               trimmedData,
             );
             hasShownStorageWarning = false;
@@ -7131,6 +7127,7 @@ tx.scope = editingTx.scope;
     };
 
     const prepareCloudRecovery = async () => {
+      if (encryptedBackupLocked.value || !dataLoaded.value) return alert("⚠️ 本機加密備份尚未解鎖，已取消雲端救援同步，避免覆寫原備份。請先用原 PIN 或救援碼解鎖本機帳本。");
       if (!/^\d{4}$/.test(String(cloudRecovery.newPin || "").trim()))
         return alert("請先設定新的 4 位數字 PIN。");
       if (
@@ -7182,6 +7179,11 @@ tx.scope = editingTx.scope;
           ),
         };
       }
+      if (settings.pinKeyring && JSON.stringify(settings.pinKeyring) !== JSON.stringify(nextKeyring)) {
+        if (!Array.isArray(settings.legacyPinKeyrings)) settings.legacyPinKeyrings = [];
+        if (!settings.legacyPinKeyrings.some((item) => JSON.stringify(item) === JSON.stringify(settings.pinKeyring)))
+          settings.legacyPinKeyrings.push(settings.pinKeyring);
+      }
       settings.securityMode = "advanced";
       settings.pendingDrivePlainMigrationBooks = {};
       settings.pinEnabled = true;
@@ -7208,6 +7210,11 @@ tx.scope = editingTx.scope;
     };
 
     const syncWithGoogleDrive = async (isManual = false) => {
+      if (encryptedBackupLocked.value || !dataLoaded.value) {
+        syncStatus.value = "warning";
+        if (isManual) alert("⚠️ 本機加密備份尚未解鎖，已取消同步，避免空白資料覆寫雲端或本機備份。");
+        return;
+      }
       // 封裝 Context 物件，傳遞給 Service 運作
       const context = {
         settings,
@@ -7250,6 +7257,8 @@ tx.scope = editingTx.scope;
     };
 
     const executeFactoryReset = async () => {
+      if (encryptedBackupLocked.value || !dataLoaded.value)
+        return alert("⚠️ 本機加密備份尚未解鎖，不能執行工廠重置。請先用原 PIN 或救援碼解鎖。");
       const bookIds = Array.from(new Set(
         (settings.booksIndex || []).map((book) => book && book.id).filter(Boolean)
           .concat([currentBookId.value, "default"]),
@@ -7530,7 +7539,8 @@ tx.scope = editingTx.scope;
 
 
     const hasPinSession = () =>
-      !isAdvancedEncryption() || !!sessionDataKeyBytes || sessionPin.length === 4;
+      !encryptedBackupLocked.value && dataLoaded.value &&
+      (!isAdvancedEncryption() || !!sessionDataKeyBytes || sessionPin.length === 4);
     const encryptBookData = async (plaintext, override) => {
       const opts = override || {};
       const dataKeyBytes = opts.dataKeyBytes || sessionDataKeyBytes;
@@ -7541,17 +7551,110 @@ tx.scope = editingTx.scope;
     };
     const decryptBookData = async (value, override) => {
       const opts = override || {};
-      return CryptoUtils.decryptEnvelope(value, opts.pin || sessionPin, {
-        dataKeyBytes: opts.dataKeyBytes || sessionDataKeyBytes,
-        keyring: opts.keyring || settings.pinKeyring,
-        recoveryCode: opts.recoveryCode || "",
-      });
+      const envelope = parseBackupEnvelope(value);
+      const keyrings = opts.keyring ? [opts.keyring] : knownPinKeyrings(envelope);
+      const attempts = keyrings.length ? keyrings : [null];
+      for (const keyring of attempts) {
+        const plaintext = await CryptoUtils.decryptEnvelope(value, opts.pin || sessionPin, {
+          dataKeyBytes: opts.dataKeyBytes || sessionDataKeyBytes,
+          keyring: keyring,
+          recoveryCode: opts.recoveryCode || "",
+        });
+        if (plaintext) return plaintext;
+      }
+      return null;
     };
     const encryptDriveEnvelope = async (plaintext) =>
       CryptoUtils.encryptEnvelope(plaintext, sessionPin, {
         dataKeyBytes: sessionDataKeyBytes,
         keyring: settings.pinKeyring,
       });
+
+    const readLocalBookBackups = async (bookId) => {
+      const key = "ledger_backup_" + (bookId || currentBookId.value || "default");
+      const candidates = [];
+      const idbValue = await StorageDB.get(key);
+      if (idbValue) candidates.push({ storage: "idb", value: idbValue });
+      const localValue = localStorage.getItem(key);
+      if (localValue && localValue !== idbValue)
+        candidates.push({ storage: "local", value: localValue });
+      return candidates;
+    };
+    const readLocalBookBackup = async (bookId) => {
+      const candidates = await readLocalBookBackups(bookId);
+      return candidates.length ? candidates[0].value : null;
+    };
+    const parseBackupEnvelope = (backup) => {
+      try {
+        const parsed = typeof backup === "string" ? JSON.parse(backup) : backup;
+        return parsed && typeof parsed === "object" ? parsed : null;
+      } catch (e) { return null; }
+    };
+    const parseDecryptedBook = (plaintext) => {
+      try {
+        const parsed = JSON.parse(plaintext);
+        return parsed && typeof parsed === "object" &&
+          (Array.isArray(parsed.transactions) || Array.isArray(parsed.accounts))
+          ? parsed : null;
+      } catch (e) { return null; }
+    };
+    const knownPinKeyrings = (envelope) => {
+      const list = [];
+      const add = (keyring) => {
+        if (keyring && !list.some((item) => JSON.stringify(item) === JSON.stringify(keyring)))
+          list.push(keyring);
+      };
+      if (envelope && envelope.keyring) add(envelope.keyring);
+      add(settings.pinKeyring);
+      (settings.legacyPinKeyrings || []).forEach(add);
+      return list;
+    };
+    const tryDecryptLocalBackupWithPin = async (entered) => {
+      const candidates = await readLocalBookBackups(currentBookId.value);
+      for (const candidate of candidates) {
+        const backup = candidate.value;
+        if (!isEncryptedBackup(backup)) continue;
+        const envelope = parseBackupEnvelope(backup);
+        const keyrings = knownPinKeyrings(envelope);
+        const attempts = keyrings.length ? keyrings : [null];
+        for (const keyring of attempts) {
+          const plaintext = await CryptoUtils.decryptEnvelope(backup, entered, {
+            dataKeyBytes: sessionDataKeyBytes || null,
+            keyring: keyring,
+          });
+          const parsed = plaintext ? parseDecryptedBook(plaintext) : null;
+          if (!parsed) continue;
+          let dataKeyBytes = sessionDataKeyBytes || null;
+          if (!dataKeyBytes && keyring)
+            dataKeyBytes = await CryptoUtils.unwrapWithPin(keyring, entered);
+          return { backup: backup, storage: candidate.storage, envelope: envelope, keyring: keyring, dataKeyBytes: dataKeyBytes, parsed: parsed };
+        }
+      }
+      return null;
+    };
+    const preserveLegacyKeyring = (keyring) => {
+      if (!keyring) return;
+      if (!Array.isArray(settings.legacyPinKeyrings)) settings.legacyPinKeyrings = [];
+      if (!settings.legacyPinKeyrings.some((item) => JSON.stringify(item) === JSON.stringify(keyring)))
+        settings.legacyPinKeyrings.push(keyring);
+    };
+    const establishEncryptedBackupSession = async (entered, recovered) => {
+      sessionPin = entered;
+      sessionDataKeyBytes = recovered && recovered.dataKeyBytes ? recovered.dataKeyBytes : null;
+      legacyPin = "";
+      if (settings.pinKeyring && recovered && recovered.keyring &&
+          JSON.stringify(settings.pinKeyring) !== JSON.stringify(recovered.keyring))
+        preserveLegacyKeyring(settings.pinKeyring);
+      settings.securityMode = "advanced";
+      settings.pinEnabled = true;
+      if (recovered && recovered.keyring) settings.pinKeyring = recovered.keyring;
+      settings.pinVerifier = await CryptoUtils.createPinVerifier(entered);
+      encryptedBackupLocked.value = false;
+      pinError.value = "";
+      pinInput.value = "";
+      saveSettings(false);
+      isUnlocked.value = true;
+    };
 
     const loadSettings = () => {
       try {
@@ -7581,10 +7684,12 @@ tx.scope = editingTx.scope;
       if (!settings.googleClientId || !String(settings.googleClientId).trim())
         settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
       if (!settings.appName) settings.appName = "Kadu｜卡度記帳";
-       if (!settings.booksIndex || settings.booksIndex.length === 0)
-settings.booksIndex = [{ id: "default", name: "日常帳本"}];
-if (!settings.booksIndex.some((b) => b && b.id === settings.currentBookId))
-settings.currentBookId = settings.booksIndex[0].id;
+      if (!settings.currentBookId) settings.currentBookId = "default";
+      if (!Array.isArray(settings.booksIndex) || settings.booksIndex.length === 0)
+        settings.booksIndex = [{ id: settings.currentBookId, name: "日常帳本" }];
+      // currentBookId 不在索引時保留原 ID 並補回索引，避免誤載另一本加密帳本。
+      if (!settings.booksIndex.some((b) => b && b.id === settings.currentBookId))
+        settings.booksIndex.push({ id: settings.currentBookId, name: "日常帳本" });
       if (settings.billingStartDay === undefined) settings.billingStartDay = 1;
       if (!settings.theme) settings.theme = "system";
       applyAppearanceTheme(settings.appearanceTheme || "c");
@@ -7605,56 +7710,71 @@ settings.currentBookId = settings.booksIndex[0].id;
       }
     };
     const unlockApp = async () => {
-      const entered = String(pinInput.value || "");
+      const entered = String(pinInput.value || "").trim();
+      if (!/^\d{4}$/.test(entered)) {
+        pinError.value = "請輸入 4 位數字 PIN。";
+        return;
+      }
+      // 加密備份救援優先：即使目前設定是一般模式、PIN 未啟用或 verifier 已遺失，
+      // 也直接用原 PIN 解密本機備份，成功才建立進階加密 session。
+      if (encryptedBackupLocked.value) {
+        const recovered = await tryDecryptLocalBackupWithPin(entered);
+        if (!recovered) {
+          pinError.value = "PIN 無法解密本機加密備份，原備份未覆寫。請確認原 PIN，或使用救援碼。";
+          pinInput.value = "";
+          return;
+        }
+        await establishEncryptedBackupSession(entered, recovered);
+        await initData();
+        return;
+      }
       let ok = false;
       let unlockedDataKey = null;
       try {
         if (isAdvancedEncryption() && settings.pinKeyring) {
-          unlockedDataKey = await CryptoUtils.unwrapWithPin(
-            settings.pinKeyring, entered,
-          );
+          unlockedDataKey = await CryptoUtils.unwrapWithPin(settings.pinKeyring, entered);
           ok = !!unlockedDataKey;
         } else if (legacyPin && isAdvancedEncryption()) ok = entered === legacyPin;
         else ok = await CryptoUtils.verifyPin(entered, settings.pinVerifier);
-        if (ok && !isAdvancedEncryption() && settings.pinKeyring && hasPendingDrivePlainMigration()) {
-          // 明確遷移至一般模式後，保留一次解開舊加密 Drive 並改寫為一般備份所需金鑰。
+        if (ok && settings.pinKeyring &&
+            (!isAdvancedEncryption() || hasPendingDrivePlainMigration()))
           unlockedDataKey = await CryptoUtils.unwrapWithPin(settings.pinKeyring, entered);
-        }
       } catch (e) { ok = false; }
-      if (ok) {
-        sessionPin = entered;
-        sessionDataKeyBytes = unlockedDataKey;
-        legacyPin = "";
-        pinError.value = "";
-        pinInput.value = "";
-        if (!settings.pinVerifier) {
-          try {
-            settings.pinVerifier = await CryptoUtils.createPinVerifier(entered);
-          } catch (e) {}
+      if (!ok) {
+        // verifier/keyring 與本機備份不一致時，再以原 PIN 直接嘗試解密備份。
+        const recovered = await tryDecryptLocalBackupWithPin(entered);
+        if (recovered) {
+          await establishEncryptedBackupSession(entered, recovered);
+          await initData();
+          return;
         }
-        saveSettings(false);
-        isUnlocked.value = true;
-        await initData();
-        if (isAdvancedEncryption() && !settings.pinKeyring) {
-          setTimeout(() => {
-            alert("⚠️ 這是舊版進階加密，忘記 PIN 將無法救援。請到設定 > 安全模式，建立救援碼，或明確改用一般模式。");
-          }, 600);
-        }
-      } else {
         pinError.value = settings.pinKeyring || settings.pinVerifier || legacyPin
           ? "PIN錯誤"
           : settings.securityMode === "advanced"
-            ? "找不到 PIN 驗證資料，請使用救援碼或強制重置"
+            ? "找不到 PIN 驗證資料，請使用救援碼"
             : "找不到 PIN 驗證資料，可重設 PIN 鎖，帳本不會刪除";
+        return;
+      }
+      sessionPin = entered;
+      sessionDataKeyBytes = unlockedDataKey;
+      legacyPin = "";
+      pinError.value = "";
+      pinInput.value = "";
+      if (!settings.pinVerifier) {
+        try { settings.pinVerifier = await CryptoUtils.createPinVerifier(entered); } catch (e) {}
+      }
+      saveSettings(false);
+      isUnlocked.value = true;
+      await initData();
+      if (!encryptedBackupLocked.value && isAdvancedEncryption() && !settings.pinKeyring) {
+        setTimeout(() => {
+          alert("⚠️ 這是舊版進階加密，忘記 PIN 將無法救援。請到設定 > 安全模式，建立救援碼，或明確改用一般模式。");
+        }, 600);
       }
     };
 
     const unlockWithRecoveryCode = async () => {
       const newPin = String(recoveryNewPin.value || "").trim();
-      if (!isAdvancedEncryption() || !settings.pinKeyring) {
-        pinError.value = "一般模式不需要救援碼；進階加密且已建立救援碼時才能使用。";
-        return;
-      }
       if (!/^\d{4}$/.test(newPin)) {
         pinError.value = "請設定新的 4 位數字 PIN。";
         return;
@@ -7663,37 +7783,91 @@ settings.currentBookId = settings.booksIndex[0].id;
         pinError.value = "救援碼格式不正確，請確認完整輸入。";
         return;
       }
-      const dataKeyBytes = await CryptoUtils.unwrapWithRecovery(
-        settings.pinKeyring, recoveryCodeInput.value,
-      );
+      const candidates = await readLocalBookBackups(currentBookId.value);
+      const backup = candidates.length ? candidates[0].value : null;
+      let keyring = null;
+      let dataKeyBytes = null;
+      const keyringCandidates = [];
+      candidates.forEach((candidate) => {
+        knownPinKeyrings(parseBackupEnvelope(candidate.value)).forEach((item) => {
+          if (!keyringCandidates.some((x) => JSON.stringify(x) === JSON.stringify(item)))
+            keyringCandidates.push(item);
+        });
+      });
+      knownPinKeyrings(null).forEach((item) => {
+        if (!keyringCandidates.some((x) => JSON.stringify(x) === JSON.stringify(item)))
+          keyringCandidates.push(item);
+      });
+      if (!keyringCandidates.length) {
+        pinError.value = "找不到救援碼對應的加密金鑰資料；舊版 PIN 備份請輸入原 PIN。原備份未覆寫。";
+        return;
+      }
+      for (const candidateKeyring of keyringCandidates) {
+        const unwrapped = await CryptoUtils.unwrapWithRecovery(candidateKeyring, recoveryCodeInput.value);
+        if (!unwrapped) continue;
+        const encryptedCandidates = candidates.filter((candidate) => isEncryptedBackup(candidate.value));
+        if (!encryptedCandidates.length) {
+          keyring = candidateKeyring;
+          dataKeyBytes = unwrapped;
+          break;
+        }
+        for (const candidate of encryptedCandidates) {
+          const plaintext = await CryptoUtils.decryptEnvelope(candidate.value, "", {
+            dataKeyBytes: unwrapped,
+            keyring: candidateKeyring,
+          });
+          if (plaintext && parseDecryptedBook(plaintext)) {
+            keyring = candidateKeyring;
+            dataKeyBytes = unwrapped;
+            break;
+          }
+        }
+        if (dataKeyBytes) break;
+      }
       if (!dataKeyBytes) {
-        pinError.value = "救援碼錯誤，無法解鎖。";
+        pinError.value = "救援碼無法解密目前本機備份，原設定與原備份未變更。";
+        return;
+      }
+      if (backup && isEncryptedBackup(backup)) {
+        // 已在上方逐一驗證 IDB/local 候選備份，成功才改 PIN/keyring。
+      } else if (!isAdvancedEncryption()) {
+        pinError.value = "目前帳本不是進階加密備份，不需要救援碼。";
         return;
       }
       const oldKeyring = settings.pinKeyring;
       const oldVerifier = settings.pinVerifier;
+      const oldMode = settings.securityMode;
+      const oldPinEnabled = settings.pinEnabled;
+      let nextKeyring = null;
       try {
-        settings.pinKeyring = await CryptoUtils.rewrapPin(
-          oldKeyring, dataKeyBytes, newPin,
-        );
+        nextKeyring = await CryptoUtils.rewrapPin(keyring, dataKeyBytes, newPin);
+        if (settings.pinKeyring && JSON.stringify(settings.pinKeyring) !== JSON.stringify(nextKeyring))
+          preserveLegacyKeyring(settings.pinKeyring);
+        settings.pinKeyring = nextKeyring;
         settings.pinVerifier = await CryptoUtils.createPinVerifier(newPin);
+        settings.securityMode = "advanced";
+        settings.pinEnabled = true;
         saveSettings(false);
       } catch (e) {
         settings.pinKeyring = oldKeyring;
         settings.pinVerifier = oldVerifier;
+        settings.securityMode = oldMode;
+        settings.pinEnabled = oldPinEnabled;
         pinError.value = "PIN 重設失敗，原設定未變更。";
         return;
       }
       sessionPin = newPin;
       sessionDataKeyBytes = dataKeyBytes;
       legacyPin = "";
+      encryptedBackupLocked.value = false;
       pinError.value = "";
       recoveryCodeInput.value = "";
       recoveryNewPin.value = "";
       showRecoveryUnlock.value = false;
       isUnlocked.value = true;
       await initData();
-      alert("✅ 已用救援碼解鎖並設定新 PIN。建議到設定重新產生救援碼，讓舊救援碼失效。");
+      if (!encryptedBackupLocked.value)
+        alert("✅ 已用救援碼解鎖並設定新 PIN。建議到設定重新產生救援碼，讓舊救援碼失效。");
     };
 
     const saveSettings = (showAlert = true) => {
@@ -7716,6 +7890,7 @@ settings.currentBookId = settings.booksIndex[0].id;
     let pinMigrationBusy = false;
     const isEncryptedBackup = (value) => CryptoUtils.isEncryptedPayload(value);
     const migratePinBackups = async (options) => {
+      if (encryptedBackupLocked.value || !dataLoaded.value) throw new Error("本機加密備份尚未解鎖");
       const opts = options || {};
       const bookIds = Array.from(
         new Set(
@@ -7800,6 +7975,7 @@ settings.currentBookId = settings.booksIndex[0].id;
     };
 
     const startPinRecoverySetup = async (mode) => {
+      if (encryptedBackupLocked.value || !dataLoaded.value) return alert("⚠️ 本機加密備份尚未解鎖，不能變更安全模式。");
       if (pinMigrationBusy || pendingPinRecovery) return;
       if (sessionPin.length !== 4) {
         isPinSettingOpen.value = true;
@@ -7883,6 +8059,7 @@ settings.currentBookId = settings.booksIndex[0].id;
     };
 
     const confirmPinRecoverySetup = async () => {
+      if (encryptedBackupLocked.value || !dataLoaded.value) return alert("⚠️ 本機加密備份尚未解鎖，不能變更安全模式。");
       if (!pendingPinRecovery || pinRecoverySetup.busy) return;
       if (!pinRecoverySetup.exported) {
         return alert("請先匯出 JSON 備份，再繼續。");
@@ -7941,6 +8118,7 @@ settings.currentBookId = settings.booksIndex[0].id;
     };
 
     const migrateToSimpleMode = async (options) => {
+      if (encryptedBackupLocked.value || !dataLoaded.value) return alert("⚠️ 本機加密備份尚未解鎖，不能變更安全模式。");
       const opts = options || {};
       if (!isAdvancedEncryption() || pinMigrationBusy) return false;
       if (!hasPinSession()) {
@@ -8001,6 +8179,7 @@ settings.currentBookId = settings.booksIndex[0].id;
     };
 
     const handlePinEnabledChange = async (event) => {
+      if (encryptedBackupLocked.value || !dataLoaded.value) { if (event && event.target) event.target.checked = !!settings.pinEnabled; return alert("⚠️ 本機加密備份尚未解鎖，不能變更 PIN 設定。"); }
       const desired = !!(event && event.target && event.target.checked);
       const oldEnabled = settings.pinEnabled;
       if (pinMigrationBusy || desired === oldEnabled) return;
@@ -8029,6 +8208,7 @@ settings.currentBookId = settings.booksIndex[0].id;
     };
 
     const handlePinCodeChange = async (event) => {
+      if (encryptedBackupLocked.value || !dataLoaded.value) return alert("⚠️ 本機加密備份尚未解鎖，不能變更 PIN。");
       const oldPin = sessionPin;
       const newPin = String(event && event.target ? event.target.value : "").trim();
       if (pinMigrationBusy || !newPin) return;
@@ -8168,6 +8348,10 @@ settings.currentBookId = settings.booksIndex[0].id;
     };
 
     const importData = (e) => {
+      if (encryptedBackupLocked.value || !dataLoaded.value) {
+        if (e && e.target) e.target.value = "";
+        return alert("⚠️ 本機加密備份尚未解鎖，已取消匯入，避免覆寫原備份。請先用原 PIN 或救援碼解鎖。");
+      }
       const f = e.target.files[0];
       if (!f) return;
       const r = new FileReader();
@@ -8574,6 +8758,7 @@ settings.currentBookId = settings.booksIndex[0].id;
     };
 
     const importCSV = (e) => {
+      if (encryptedBackupLocked.value || !dataLoaded.value) { if (e && e.target) e.target.value = ""; return alert("⚠️ 本機加密備份尚未解鎖，已取消 CSV 匯入，避免覆寫原備份。"); }
       const f = e.target.files[0];
       if (!f) return;
       const r = new FileReader();
@@ -9033,49 +9218,56 @@ settings.currentBookId = settings.booksIndex[0].id;
     );
 
     const initData = async () => {
+      dataLoaded.value = false;
+      let backup = null;
       try {
-        // [升級] 優先從 IndexedDB 讀取，若無則嘗試從舊版 LocalStorage 讀取並轉移
-        let backup = await StorageDB.get(
-          "ledger_backup_" + currentBookId.value,
-        );
-        if (!backup) {
-          backup = localStorage.getItem("ledger_backup_" + currentBookId.value);
-          if (backup) {
-            await StorageDB.set("ledger_backup_" + currentBookId.value, backup);
-            localStorage.removeItem("ledger_backup_" + currentBookId.value); // 轉移後銷毀舊資料釋放空間
-            console.log("資料庫已成功無縫升級至 IndexedDB");
-          }
-        }
+        const candidates = await readLocalBookBackups(currentBookId.value);
+        backup = candidates.length ? candidates[0].value : null;
         if (backup) {
-          let decryptedData = backup;
-          // 進階加密或既有加密備份才解密；一般模式 PIN 不加密資料。
-          if (isAdvancedEncryption() || isEncryptedBackup(backup)) {
-            decryptedData = await decryptBookData(backup);
-            if (!decryptedData) {
-              resetData();
-              if (typeof setupDefaultData === "function")
-                setupDefaultData(data, typeof DEFAULT_CATEGORIES !== "undefined" ? DEFAULT_CATEGORIES : {});
-              isUnlocked.value = false;
-              pinInput.value = "";
-              pinError.value = "本機加密備份無法解密，原備份未覆寫。進階加密請確認 PIN 或使用救援碼；舊版加密備份仍需原 PIN。";
-              isAppReady.value = true; window.__ledgerAppReady = true;
-              let failLoading = document.getElementById("native-loading");
-              if (failLoading) failLoading.style.display = "none";
-              alert("⚠️ " + pinError.value);
-              return;
-            }
+          let parsed = null;
+          let successfulCandidate = null;
+          for (const candidate of candidates) {
+            let decryptedData = candidate.value;
+            if (isAdvancedEncryption() || isEncryptedBackup(candidate.value))
+              decryptedData = await decryptBookData(candidate.value);
+            parsed = decryptedData ? parseDecryptedBook(decryptedData) : null;
+            if (parsed) { successfulCandidate = candidate; break; }
           }
-          Object.assign(data, JSON.parse(decryptedData));
+          if (parsed && successfulCandidate && successfulCandidate.storage === "local") {
+            await StorageDB.set("ledger_backup_" + currentBookId.value, successfulCandidate.value);
+            localStorage.removeItem("ledger_backup_" + currentBookId.value);
+          }
+          if (!parsed) {
+            encryptedBackupLocked.value = true;
+            isUnlocked.value = false;
+            pinInput.value = "";
+            pinError.value = isEncryptedBackup(backup)
+              ? "本機加密備份無法解密，原備份未覆寫。請輸入原 PIN，或使用救援碼。"
+              : "本機備份格式異常，原備份未覆寫。請勿重置或匯入覆蓋。";
+            isAppReady.value = true; window.__ledgerAppReady = true;
+            let failLoading = document.getElementById("native-loading");
+            if (failLoading) failLoading.style.display = "none";
+            return;
+          }
+          resetData();
+          Object.assign(data, parsed);
+        } else {
+          resetData();
         }
       } catch (e) {
         console.error("資料解析失敗", e);
+        encryptedBackupLocked.value = !!backup;
+        isUnlocked.value = false;
+        pinError.value = "本機備份讀取失敗，原備份未覆寫。請輸入原 PIN，或使用救援碼。";
+        isAppReady.value = true; window.__ledgerAppReady = true;
+        let failLoading = document.getElementById("native-loading");
+        if (failLoading) failLoading.style.display = "none";
+        return;
       }
-
+      encryptedBackupLocked.value = false;
+      dataLoaded.value = true;
       if (typeof setupDefaultData === "function")
-        setupDefaultData(
-          data,
-          typeof DEFAULT_CATEGORIES !== "undefined" ? DEFAULT_CATEGORIES : {},
-        );
+        setupDefaultData(data, typeof DEFAULT_CATEGORIES !== "undefined" ? DEFAULT_CATEGORIES : {});
       setHistoryToCurrentMonth();
       await fetchExchangeRate();
       isAppReady.value = true; window.__ledgerAppReady = true;
@@ -9085,27 +9277,13 @@ settings.currentBookId = settings.booksIndex[0].id;
       else setTimeout(initGoogleAuth, 2000);
       migrateLegacyData();
       runAutoTasks();
-      if (
-        ["dashboard", "reports", "budget", "group_split"].includes(
-          activeTab.value,
-        )
-      )
-        updateCharts();
+      if (["dashboard", "reports", "budget", "group_split"].includes(activeTab.value)) updateCharts();
       refreshIcons();
-
-      // 新增：新手引導判斷邏輯
-      if (settings.hasSeenOnboarding === undefined)
-        settings.hasSeenOnboarding = false;
-      if (
-        data.transactions &&
-        data.transactions.length > 0 &&
-        !settings.hasSeenOnboarding
-      ) {
-        // 如果已有紀錄但沒看過引導 (舊用戶升級)，自動標記為已看過，不干擾
+      if (settings.hasSeenOnboarding === undefined) settings.hasSeenOnboarding = false;
+      if (data.transactions && data.transactions.length > 0 && !settings.hasSeenOnboarding) {
         settings.hasSeenOnboarding = true;
         saveSettings(false);
       } else if (!settings.hasSeenOnboarding) {
-        // 真正的全新用戶，顯示歡迎與引導彈窗
         showOnboardingModal.value = true;
       }
     };
@@ -9182,6 +9360,8 @@ settings.currentBookId = settings.booksIndex[0].id;
       entryMode,
       dashboardScope,
       isUnlocked,
+      encryptedBackupLocked,
+      dataLoaded,
       pinInput,
       pinError,
       showRecoveryUnlock,
