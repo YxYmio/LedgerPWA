@@ -26,8 +26,15 @@ const SyncService = {
   },
 
   logout(context) {
+    const token = context.settings.googleToken;
     context.settings.googleToken = "";
     context.saveSettings(false);
+    // 撤銷 Google 授權（best effort）：登出不只清本機 token
+    try {
+      if (token && window.google && google.accounts && google.accounts.oauth2 && google.accounts.oauth2.revoke) {
+        google.accounts.oauth2.revoke(token, () => {});
+      }
+    } catch (e) {}
   },
 
   // 安全合併：墓碑雙向套用；同 ID 衝突以 updated_at 較新者為準，

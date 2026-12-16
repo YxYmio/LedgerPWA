@@ -506,3 +506,10 @@ input, select, textarea {
 .scanner-more summary::-webkit-details-marker {
   display: none;
 }
+
+/* v1.1.56 a11y / consistency */
+:focus-visible { outline: 2px solid rgb(var(--primary-500-rgb, 180 85 45)); outline-offset: 2px; }
+button, summary, select, input[type="checkbox"] { touch-action: manipulation; }
+@media (pointer: coarse) { button { min-height: 36px; } }
+svg { flex-shrink: 0; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
