@@ -1,18 +1,18 @@
-const CACHE_NAME = "ledger-pwa-v1.1.53"; // 升級版本號以強制更新
+const CACHE_NAME = "ledger-pwa-v1.1.54"; // 升級版本號以強制更新
 
 // 核心檔案使用版本參數，避免瀏覽器 HTTP cache 或舊 Service Worker 長期供應舊程式。
 const urlsToCache = [
   "./",
   "./index.html",
-  "./manifest.json?v=1.1.53",
-  "./styles.css?v=1.1.53",
-  "./constants.js?v=1.1.53",
-  "./helpers.js?v=1.1.53",
-  "./reports.js?v=1.1.53",
-  "./charts.js?v=1.1.53",
-  "./app.js?v=1.1.53",
-  "./syncService.js?v=1.1.53",
-  "./worker.js?v=1.1.53",
+  "./manifest.json?v=1.1.54",
+  "./styles.css?v=1.1.54",
+  "./constants.js?v=1.1.54",
+  "./helpers.js?v=1.1.54",
+  "./reports.js?v=1.1.54",
+  "./charts.js?v=1.1.54",
+  "./app.js?v=1.1.54",
+  "./syncService.js?v=1.1.54",
+  "./worker.js?v=1.1.54",
   "./logo.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
@@ -126,20 +126,17 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (isCoreRequest(request)) {
+    // 核心檔案只用本版本 cache（install 時原子 precache），不再逐檔背景覆寫，
+    // 避免新舊版本檔案混用；新版由新 SW 整包接管。
     event.respondWith(
-      caches.match(request, { ignoreSearch: true }).then((cachedResponse) => {
-        const revalidate = fetch(request, { cache: "no-cache" })
-          .then(async (networkResponse) => {
-            await putInCache(request, networkResponse);
-            return networkResponse;
-          })
-          .catch(() => cachedResponse || offlineResponse(request));
-        if (cachedResponse) {
-          // 背景更新快取，不擋本次開啟；waitUntil 確保 SW 不被提前回收。
-          event.waitUntil(revalidate.catch(() => {}));
-          return cachedResponse;
+      caches.open(CACHE_NAME).then(async (cache) => {
+        const cachedResponse = await cache.match(request, { ignoreSearch: true });
+        if (cachedResponse) return cachedResponse;
+        try {
+          return await fetch(request, { cache: "no-cache" });
+        } catch (e) {
+          return offlineResponse(request);
         }
-        return revalidate;
       }),
     );
     return;
