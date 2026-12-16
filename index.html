@@ -30,7 +30,7 @@
     <link rel="apple-touch-icon" href="./logo.png" />
 
     <!-- PWA Manifest 實體綁定 -->
-    <link rel="manifest" href="./manifest.json?v=1.1.50" />
+    <link rel="manifest" href="./manifest.json?v=1.1.51" />
 
     <script>
       (function () {
@@ -45,7 +45,7 @@
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.50" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.51" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -169,7 +169,7 @@
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.50"></script>
+    <script src="./syncService.js?v=1.1.51"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -320,7 +320,7 @@
       <h1 class="native-loading-name">Kadu｜卡度記帳</h1>
       <div class="spinner" aria-hidden="true"></div>
       <h2 id="native-loading-title" class="native-loading-title">載入中</h2>
-      <div class="native-loading-version">v1.1.50</div>
+      <div class="native-loading-version">v1.1.51</div>
       <section id="native-loading-recovery" class="native-recovery" hidden style="display: none" aria-label="載入救援">
         <p>載入時間較久，可以先重新載入。</p>
         <button type="button" onclick="window.reloadLedgerApp()" class="btn-recovery-primary">重新載入</button>
@@ -621,6 +621,14 @@
                 <path d="M18 12a2 2 0 0 0 0 4h4v-4Z" />
               </svg>
               資產與貸款
+            </button>
+            <button
+              @click="changeTab('investments')"
+              :class="activeTab==='investments'?'bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300 font-bold':'text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800'"
+              class="w-full flex items-center gap-3 px-4 py-3 rounded-xl transition"
+            >
+              <svg class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17" /><polyline points="16 7 22 7 22 13" /></svg>
+              投資總覽
             </button>
             <button
               @click="changeTab('reports')"
@@ -1027,7 +1035,7 @@
           </div>
 
           <!-- ================= 1. 總覽 Tab (Dashboard) ================= -->
-          <div v-show="activeTab === 'dashboard'" class="space-y-5">
+          <div v-show="activeTab === 'dashboard'" class="space-y-3">
             <div
               class="flex justify-between items-center bg-white dark:bg-slate-800 p-1.5 rounded-lg shadow-sm border dark:border-slate-700"
             >
@@ -1131,7 +1139,7 @@
               <div class="text-xs text-white/90 font-bold">淨資產</div>
               <div class="text-2xl font-black font-mono mt-1">${{ displayAmount(netWorth) }}</div>
             </div>
-            <button @click="maskData = !maskData" class="text-white p-1" aria-label="切換金額遮罩">
+            <button @click="toggleMaskData" class="text-white p-1" aria-label="切換金額遮罩">
               <svg v-if="!maskData" class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
               <svg v-else class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 2 20 20"/><path d="M6.71 6.71A8.969 8.969 0 0 0 2 12s3 7 10 7a8.9 8.9 0 0 0 5.29-1.71"/><path d="M14.12 14.12A3 3 0 0 1 9.88 9.88"/></svg>
             </button>
@@ -1145,11 +1153,11 @@
         <!-- 總覽：資產配置 -->
         <div class="bg-white dark:bg-slate-800 p-4 rounded-xl shadow-sm border dark:border-slate-700">
           <h3 class="font-bold text-sm text-slate-800 dark:text-white mb-2">資產配置</h3>
-          <div v-if="assetAllocationHasData" class="relative min-h-[220px]"><canvas id="assetChart"></canvas></div>
-          <div v-else class="py-6 text-center text-xs text-slate-400 dark:text-slate-500">目前沒有可顯示的資產配置</div>
+          <div v-if="assetAllocationHasData" class="relative h-[150px]"><canvas id="assetChart"></canvas></div>
+          <div v-else class="py-4 text-center text-xs text-slate-400 dark:text-slate-500">目前沒有可顯示的資產配置</div>
         </div>
 
-        <!-- 總覽：本月結餘 -->
+        <!-- 總覽：本月結餘／預算／洞察合併卡 -->
         <div class="bg-white dark:bg-slate-800 p-4 rounded-xl shadow-sm border dark:border-slate-700">
           <div class="flex justify-between items-start gap-3">
             <div><div class="text-xs font-bold text-slate-500 dark:text-slate-400">本月結餘</div><div class="text-xl font-black font-mono text-slate-800 dark:text-white mt-1">${{ displayAmount(dashboardInsights.monthlyBalance) }}</div></div>
@@ -1161,10 +1169,8 @@
             <div><div class="text-[10px] font-bold text-slate-500">本月收入</div><div class="font-bold font-mono text-green-600 dark:text-green-400">${{ displayAmount(currentMonthIncome) }}</div></div>
             <div class="text-right"><div class="text-[10px] font-bold text-slate-500">本月支出</div><div class="font-bold font-mono text-red-500">${{ displayAmount(currentMonthExpense) }}</div></div>
           </div>
-        </div>
 
-        <!-- 總覽：預算 -->
-        <div class="bg-white dark:bg-slate-800 p-4 rounded-xl shadow-sm border dark:border-slate-700 cursor-pointer" @click="changeTab('budget')">
+        <div class="mt-3 pt-3 border-t dark:border-slate-700 cursor-pointer" @click="changeTab('budget')">
           <div class="flex justify-between items-start gap-3">
             <div><h3 class="font-bold text-sm text-slate-800 dark:text-white">預算</h3><div v-if="dashboardInsights.hasBudget" class="text-xs text-slate-500 mt-1">還剩 <span class="font-mono font-bold text-slate-800 dark:text-white">${{ displayAmount(budgetStats.totalRemaining) }}</span></div><div v-else class="text-xs text-slate-400 mt-1">尚未設定預算，點此設定</div></div>
             <div v-if="dashboardInsights.hasBudget" class="text-right"><div class="text-sm font-black text-slate-800 dark:text-white">已使用 {{ dashboardInsights.budgetUsedPct }}%</div><div class="text-[10px] text-slate-500 mt-1">每日可用 ${{ displayAmount(budgetStats.dailyRemaining) }}</div></div>
@@ -1172,33 +1178,49 @@
           <div v-if="dashboardInsights.hasBudget" class="h-2 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden mt-3"><div class="h-full rounded-full" :class="budgetStats.totalRemaining < 0 ? 'bg-red-500' : 'bg-green-500'" :style="{ width: dashboardInsights.budgetUsedPct + '%' }"></div></div>
         </div>
 
-        <!-- 總覽：提醒與洞察 -->
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div class="bg-white dark:bg-slate-800 p-3 rounded-xl shadow-sm border dark:border-slate-700">
+        <div class="grid grid-cols-3 gap-2 mt-3 pt-3 border-t dark:border-slate-700">
+          <div class="min-w-0">
             <div class="text-[10px] font-bold text-slate-500">最大支出</div>
             <div v-if="dashboardInsights.maxExpense" class="mt-1"><div class="text-sm font-bold text-slate-800 dark:text-white">{{ dashboardInsights.maxExpense.category }}</div><div class="font-mono font-bold">${{ displayAmount(dashboardInsights.maxExpense.amount) }}</div></div>
             <div v-else class="text-xs text-slate-400 mt-2">本月尚無支出</div>
           </div>
-          <div class="bg-white dark:bg-slate-800 p-3 rounded-xl shadow-sm border dark:border-slate-700">
+          <div class="min-w-0">
             <div class="text-[10px] font-bold text-slate-500">異常提醒</div>
             <div v-if="dashboardInsights.anomaly" class="mt-1"><div class="text-sm font-bold text-slate-800 dark:text-white">{{ dashboardInsights.anomaly.category }}比上月多 {{ dashboardInsights.anomaly.pct }}%</div><div class="font-mono font-bold text-red-500">+${{ displayAmount(dashboardInsights.anomaly.diff) }}</div></div>
             <div v-else class="text-xs text-slate-400 mt-2">目前沒有明顯異常</div>
           </div>
-          <div class="bg-white dark:bg-slate-800 p-3 rounded-xl shadow-sm border dark:border-slate-700" :class="cashflowWarning ? 'border-red-400 bg-red-50 dark:bg-red-900/20' : ''">
+          <div class="min-w-0">
             <div class="text-[10px] font-bold text-slate-500">30天內應繳</div>
             <div class="font-mono font-black text-lg mt-1" :class="cashflowWarning ? 'text-red-600' : 'text-slate-800 dark:text-white'">${{ displayAmount(upcomingBillsTotal) }}</div>
             <div class="text-[10px] text-slate-500">活存 ${{ displayAmount(totalLiquidAssets) }}｜{{ cashflowWarning ? '現金流風險' : '現金充足' }}</div>
           </div>
         </div>
 
+        </div>
+
+        <!-- 總覽：投資摘要（點進投資總覽） -->
+        <div class="bg-white dark:bg-slate-800 p-4 rounded-xl shadow-sm border dark:border-slate-700 cursor-pointer" @click="changeTab('investments')">
+          <div class="flex justify-between items-center gap-3">
+            <div>
+              <div class="text-xs font-bold text-slate-500 dark:text-slate-400">投資總覽</div>
+              <div class="text-lg font-black font-mono text-slate-800 dark:text-white mt-1">${{ displayAmount(portfolioStats.totalMV) }}</div>
+            </div>
+            <div class="text-right">
+              <div class="text-[10px] font-bold text-slate-500">未實現損益</div>
+              <div class="font-bold font-mono" :class="portfolioStats.unrealized >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-500'">${{ displayAmount(portfolioStats.unrealized) }}</div>
+              <div class="text-[10px] text-slate-400 mt-1">點此查看持股 ›</div>
+            </div>
+          </div>
+        </div>
+
         <!-- 總覽：圖表 -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="space-y-3">
           <div class="bg-white dark:bg-slate-800 p-4 rounded-xl shadow-sm border dark:border-slate-700">
             <div class="flex justify-between items-center mb-2">
               <h3 class="font-bold text-sm text-slate-800 dark:text-white">支出分類</h3>
               <input type="month" v-model="dashboardMonth" @change="updateCharts" class="border border-slate-200 dark:border-slate-700 dark:bg-slate-900 rounded px-1.5 py-0.5 text-xs outline-none font-mono" aria-label="dashboardMonth" />
             </div>
-            <div class="relative min-h-[220px]"><canvas id="expenseChart"></canvas></div>
+            <div class="relative h-[180px]"><canvas id="expenseChart"></canvas></div>
           </div>
           <div class="bg-white dark:bg-slate-800 p-4 rounded-xl shadow-sm border dark:border-slate-700">
             <div class="flex justify-between items-center mb-2">
@@ -1213,22 +1235,7 @@
       </div>
 
           <!-- ================= 2. 記帳 Tab (Entry) ================= -->
-          <div v-show="activeTab === 'entry'" class="space-y-4">
-            <div class="bg-white dark:bg-slate-800 p-3 rounded-xl shadow-sm border dark:border-slate-700">
-              <div class="flex items-center justify-between gap-2 mb-2">
-                <h3 class="text-sm font-bold text-slate-800 dark:text-white">快速記帳</h3>
-                <span class="text-[10px] text-slate-400">範本、最近、語音集中在這裡</span>
-              </div>
-              <div class="flex overflow-x-auto gap-2 pb-1 custom-scrollbar">
-                <button @click="startVoiceRecognition" class="flex-shrink-0 px-3 py-2 rounded-lg text-xs font-bold border shadow-sm" :class="isListening ? 'bg-red-100 text-red-600 border-red-200 animate-pulse' : 'bg-indigo-50 text-indigo-700 border-indigo-100 dark:bg-indigo-900/30 dark:text-indigo-300 dark:border-indigo-800'">{{ isListening ? '聆聽中…' : '語音記帳' }}</button>
-                <button v-if="entryMode === 'expense'" @click="startScanner" class="flex-shrink-0 bg-teal-50 text-teal-700 border border-teal-100 dark:bg-teal-900/30 dark:text-teal-300 dark:border-teal-800 px-3 py-2 rounded-lg text-xs font-bold shadow-sm">掃描發票</button>
-                <button v-if="entryMode === 'expense' || entryMode === 'income'" @click="smartPredictEntry" class="flex-shrink-0 bg-slate-50 text-slate-700 border border-slate-200 dark:bg-slate-700 dark:text-slate-200 dark:border-slate-600 px-3 py-2 rounded-lg text-xs font-bold shadow-sm">快填</button>
-                <button v-if="lastExpenseTx" @click="applyRecentTx(lastExpenseTx)" class="flex-shrink-0 bg-blue-600 text-white border border-blue-600 px-3 py-2 rounded-lg text-xs font-bold shadow-sm">重複上一筆</button>
-                <button v-for="qe in currentModeQuickEntries" :key="qe && qe.id ? qe.id : ''" @click="applyQuickEntry(qe)" class="flex-shrink-0 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 border border-indigo-100 dark:border-indigo-800 px-3 py-2 rounded-lg text-xs font-bold shadow-sm">⚡ {{ qe && qe.name ? qe.name : '' }}</button>
-                <button v-for="rtx in recentCommonExpenses" :key="rtx && rtx.id ? rtx.id : ''" @click="applyRecentTx(rtx)" class="flex-shrink-0 bg-slate-50 dark:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-600 px-3 py-2 rounded-lg text-xs font-bold shadow-sm">{{ getRecentTxLabel(rtx) }} ${{ displayAmount(getDebitAmount(rtx)) }}</button>
-              </div>
-            </div>
-
+          <div v-show="activeTab === 'entry'" class="space-y-3">
             <!-- 記帳模式切換頁籤 -->
             <div
               class="flex overflow-x-auto bg-white dark:bg-slate-800 rounded-xl p-1.5 gap-1 custom-scrollbar shadow-sm border dark:border-slate-700"
@@ -1272,15 +1279,15 @@
             <div
               class="bg-white dark:bg-slate-800 p-4 rounded-xl shadow-sm border dark:border-slate-700 space-y-4"
             >
-              <!-- 置頂輔助列：快填與掃描 (僅於支出與收入模式顯示) -->
+              <!-- 表單右上：語音與掃描 -->
               <div
-                v-if="entryMode === 'expense' || entryMode === 'income'"
                 class="flex justify-end gap-2 -mb-2"
               >
                 <button
-                  @click="smartPredictEntry"
+                  @click="startVoiceRecognition"
                   class="bg-indigo-50 text-indigo-600 border border-indigo-200 dark:bg-indigo-900/30 dark:text-indigo-400 dark:border-indigo-800 rounded-lg px-3 py-1.5 font-bold text-xs shadow-sm hover:bg-indigo-100 transition flex items-center gap-1"
-                  title="快填"
+                  title="語音記帳"
+                  :class="isListening ? 'bg-red-100 text-red-600 border-red-200 animate-pulse' : ''"
                 >
                   <svg
                     class="w-3.5 h-3.5"
@@ -1303,7 +1310,7 @@
                     <path d="M21 16h-4" />
                     <path d="M11 3H9" />
                   </svg>
-                  快填
+                  {{ isListening ? '聆聽中…' : '語音' }}
                 </button>
                 <button
                   v-if="entryMode === 'expense'"
@@ -1327,7 +1334,7 @@
                     <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
                     <rect width="7" height="7" x="7" y="7" rx="1" />
                   </svg>
-                  掃描
+                  掃描發票
                 </button>
               </div>
 
@@ -1412,8 +1419,10 @@
                   </option>
                 </select>
 
-                <!-- 進階設定區 (公款代墊、分期、動產) -->
-                <div class="space-y-3 pt-3 border-t dark:border-slate-700 mt-2">
+                <!-- 更多選項 (公款代墊、分期、固定資產) -->
+                <details class="pt-3 border-t dark:border-slate-700 mt-2">
+                  <summary class="text-sm font-bold text-slate-700 dark:text-slate-300 cursor-pointer">更多選項</summary>
+                <div class="space-y-3 pt-3">
                   <div class="flex items-center gap-2">
                     <input
                       type="checkbox"
@@ -1514,6 +1523,7 @@
                     </div>
                   </div>
                 </div>
+                </details>
               </template>
 
               <!-- 收入模式 -->
@@ -2287,9 +2297,21 @@
                 </div>
               </template>
 
+              <!-- 常用範本：已存範本 + 最近紀錄去重 -->
+              <div v-if="entryMode === 'expense' || entryMode === 'income' || entryMode === 'transfer'" class="pt-1">
+                <div class="text-xs font-bold text-slate-500 dark:text-slate-400 mb-2">常用範本</div>
+                <div class="flex flex-wrap gap-2">
+                  <button v-if="entryMode === 'expense' && lastExpenseTx" @click="applyRecentTx(lastExpenseTx)" class="bg-blue-600 text-white border border-blue-600 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm">重複上一筆</button>
+                  <button v-if="entryMode === 'expense' || entryMode === 'income'" @click="smartPredictEntry" class="bg-slate-50 text-slate-700 border border-slate-200 dark:bg-slate-700 dark:text-slate-200 dark:border-slate-600 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm">快填</button>
+                  <button v-for="qe in currentModeQuickEntries" :key="qe && qe.id ? qe.id : ''" @click="applyQuickEntry(qe)" class="bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 border border-indigo-100 dark:border-indigo-800 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm">{{ qe && qe.name ? qe.name : '' }}</button>
+                  <button v-if="entryMode === 'expense'" v-for="rtx in recentCommonExpenses" :key="rtx && rtx.id ? rtx.id : ''" @click="applyRecentTx(rtx)" class="bg-slate-50 dark:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-600 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm">{{ getRecentTxLabel(rtx) }} ${{ displayAmount(getDebitAmount(rtx)) }}</button>
+                  <button @click="changeTab('quick_entries')" class="bg-white dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-600 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm">更多範本 ›</button>
+                </div>
+              </div>
+
               <button
                 @click="submitTransaction"
-                class="w-full bg-blue-600 hover:bg-blue-700 active:bg-blue-800 transition text-white p-4 rounded-xl font-bold shadow-lg mt-4 text-lg tracking-widest flex justify-center items-center gap-2"
+                class="sticky bottom-[92px] z-30 w-full bg-blue-600 hover:bg-blue-700 active:bg-blue-800 transition text-white p-4 rounded-xl font-bold shadow-lg mt-4 text-lg tracking-widest flex justify-center items-center gap-2"
               >
                 <svg
                   class="w-6 h-6"
@@ -3923,6 +3945,101 @@
               </div>
             </div>
 
+
+            <div>
+              <div class="flex justify-between items-center mb-2 mt-4">
+                <h3
+                  class="text-sm font-bold flex items-center gap-1 text-slate-800 dark:text-white"
+                >
+                  <svg
+                    class="w-4 h-4"
+                    xmlns="http://www.w3.org/2000/svg"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <rect width="20" height="14" x="2" y="3" rx="2" />
+                    <line x1="8" x2="16" y1="21" y2="21" />
+                    <line x1="12" x2="12" y1="17" y2="21" />
+                  </svg>
+                  固定資產
+                </h3>
+                <button
+                  @click="showAddFixedAssetModal = true"
+                  class="text-xs text-teal-600 font-bold"
+                >
+                  + 登錄
+                </button>
+              </div>
+              <div class="space-y-2">
+                <div
+                  v-if="!safeFixedAssets || safeFixedAssets.length === 0"
+                  class="text-center text-slate-400 text-xs py-3 border border-dashed rounded-lg dark:border-slate-700"
+                >
+                  無資產紀錄
+                </div>
+                <div
+                  v-for="fa in safeFixedAssets"
+                  :key="fa && fa.id ? fa.id : ''"
+                  class="bg-white dark:bg-slate-800 p-3 rounded-xl border dark:border-slate-700 shadow-sm relative overflow-hidden"
+                >
+                  <div
+                    class="absolute left-0 top-0 bottom-0 w-1 bg-teal-500"
+                  ></div>
+                  <div class="flex justify-between items-start mb-1 pl-2">
+                    <div
+                      class="font-bold text-sm text-slate-800 dark:text-white"
+                    >
+                      {{ fa && fa.name ? fa.name : '' }}
+                    </div>
+                    <div class="flex gap-1.5">
+                      <button
+                        @click="openEditFAModal(fa)"
+                        class="text-[10px] text-teal-600 bg-teal-50 dark:bg-teal-900/20 px-1.5 py-0.5 rounded border border-teal-100 dark:border-teal-800 hover:bg-teal-100 transition"
+                      >
+                        編輯
+                      </button>
+                      <button
+                        @click="openDisposalModal(fa)"
+                        class="text-[10px] text-red-500 bg-red-50 dark:bg-red-900/20 px-1.5 py-0.5 rounded border border-red-100 dark:border-red-800 hover:bg-red-100 transition"
+                      >
+                        處分
+                      </button>
+                    </div>
+                  </div>
+                  <div class="flex justify-between text-xs text-slate-500 pl-2">
+                    <span>購入成本</span
+                    ><span class="font-mono"
+                      >${{ displayAmount(fa && fa.original_cost ?
+                      fa.original_cost : 0) }}</span
+                    >
+                  </div>
+                  <div
+                    class="flex justify-between text-xs text-slate-500 pl-2 mt-0.5"
+                  >
+                    <span>累計折舊</span
+                    ><span class="font-mono text-rose-500"
+                      >-${{ displayAmount(getFAAccDep(fa)) }}</span
+                    >
+                  </div>
+                  <div
+                    class="flex justify-between text-xs text-slate-500 pl-2 mt-1 border-t dark:border-slate-700 pt-1"
+                  >
+                    <span class="font-bold">帳面淨值</span
+                    ><span
+                      class="font-mono font-bold text-blue-700 dark:text-blue-300"
+                      >${{ displayAmount(getFABookValue(fa)) }}</span
+                    >
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <!-- ================= 投資總覽 Tab (Investments) ================= -->
+          <div v-show="activeTab === 'investments'" class="space-y-4">
             <!-- 投資組合與個股卡片區塊 -->
             <div>
               <div class="mt-5 mb-3">
@@ -4088,99 +4205,6 @@
                         {{ inv.roi >= 0 ? '+' : '' }}{{ typeof displayAmount === 'function' ? displayAmount(inv.roi) : inv.roi }}%
                       </span>
                     </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <!-- ✅ 就是這個關鍵的 div 補回來了，完美釋放後續所有分頁！ -->
-
-            <div>
-              <div class="flex justify-between items-center mb-2 mt-4">
-                <h3
-                  class="text-sm font-bold flex items-center gap-1 text-slate-800 dark:text-white"
-                >
-                  <svg
-                    class="w-4 h-4"
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <rect width="20" height="14" x="2" y="3" rx="2" />
-                    <line x1="8" x2="16" y1="21" y2="21" />
-                    <line x1="12" x2="12" y1="17" y2="21" />
-                  </svg>
-                  固定資產
-                </h3>
-                <button
-                  @click="showAddFixedAssetModal = true"
-                  class="text-xs text-teal-600 font-bold"
-                >
-                  + 登錄
-                </button>
-              </div>
-              <div class="space-y-2">
-                <div
-                  v-if="!safeFixedAssets || safeFixedAssets.length === 0"
-                  class="text-center text-slate-400 text-xs py-3 border border-dashed rounded-lg dark:border-slate-700"
-                >
-                  無資產紀錄
-                </div>
-                <div
-                  v-for="fa in safeFixedAssets"
-                  :key="fa && fa.id ? fa.id : ''"
-                  class="bg-white dark:bg-slate-800 p-3 rounded-xl border dark:border-slate-700 shadow-sm relative overflow-hidden"
-                >
-                  <div
-                    class="absolute left-0 top-0 bottom-0 w-1 bg-teal-500"
-                  ></div>
-                  <div class="flex justify-between items-start mb-1 pl-2">
-                    <div
-                      class="font-bold text-sm text-slate-800 dark:text-white"
-                    >
-                      {{ fa && fa.name ? fa.name : '' }}
-                    </div>
-                    <div class="flex gap-1.5">
-                      <button
-                        @click="openEditFAModal(fa)"
-                        class="text-[10px] text-teal-600 bg-teal-50 dark:bg-teal-900/20 px-1.5 py-0.5 rounded border border-teal-100 dark:border-teal-800 hover:bg-teal-100 transition"
-                      >
-                        編輯
-                      </button>
-                      <button
-                        @click="openDisposalModal(fa)"
-                        class="text-[10px] text-red-500 bg-red-50 dark:bg-red-900/20 px-1.5 py-0.5 rounded border border-red-100 dark:border-red-800 hover:bg-red-100 transition"
-                      >
-                        處分
-                      </button>
-                    </div>
-                  </div>
-                  <div class="flex justify-between text-xs text-slate-500 pl-2">
-                    <span>購入成本</span
-                    ><span class="font-mono"
-                      >${{ displayAmount(fa && fa.original_cost ?
-                      fa.original_cost : 0) }}</span
-                    >
-                  </div>
-                  <div
-                    class="flex justify-between text-xs text-slate-500 pl-2 mt-0.5"
-                  >
-                    <span>累計折舊</span
-                    ><span class="font-mono text-rose-500"
-                      >-${{ displayAmount(getFAAccDep(fa)) }}</span
-                    >
-                  </div>
-                  <div
-                    class="flex justify-between text-xs text-slate-500 pl-2 mt-1 border-t dark:border-slate-700 pt-1"
-                  >
-                    <span class="font-bold">帳面淨值</span
-                    ><span
-                      class="font-mono font-bold text-blue-700 dark:text-blue-300"
-                      >${{ displayAmount(getFABookValue(fa)) }}</span
-                    >
                   </div>
                 </div>
               </div>
@@ -5859,7 +5883,7 @@
               </button>
               <!-- 清空帳本 -->
               <button
-                @click="showResetModal = true"
+                @click="openResetModal"
                 class="w-full bg-red-50 hover:bg-red-100 text-red-600 dark:bg-red-900/20 dark:text-red-400 p-3.5 rounded-xl font-bold flex items-center justify-center gap-2 transition border border-red-200 dark:border-red-800 shadow-sm mt-2"
               >
                 <svg
@@ -6227,8 +6251,8 @@
               </svg>
               掃描電子發票 QR Code
             </h3>
-            <p class="text-xs text-slate-500 dark:text-slate-400 mb-4 font-bold">
-              只把發票「左側」QR 放進白框並盡量填滿，不要同時框到兩個 QR；距離約 15–25 公分，保持平整、避免反光。模糊時點一下影像對焦；原生掃描約 9 秒未成功會自動切換備援引擎，仍掃不到可拍照片或手動輸入。
+            <p class="text-xs text-slate-500 dark:text-slate-400 mb-3 font-bold">
+              把發票左側 QR 放進正方形框並填滿；模糊時點畫面對焦。
             </p>
 
             <p
@@ -6239,7 +6263,7 @@
             >{{ scannerStatus }}</p>
             <div
               id="qr-reader"
-              class="relative w-full aspect-square bg-black rounded-xl overflow-hidden shadow-inner border border-slate-300 dark:border-slate-700"
+              class="scanner-viewport relative bg-black rounded-xl overflow-hidden shadow-inner border border-slate-300 dark:border-slate-700"
             ></div>
             <div
               v-if="scannerZoomSupported || scannerTorchSupported"
@@ -6267,34 +6291,37 @@
             </div>
 
             <div id="qr-file-reader" class="absolute w-px h-px overflow-hidden opacity-0 pointer-events-none" aria-hidden="true"></div>
-            <label
-              class="mt-4 block w-full text-center bg-blue-600 hover:bg-blue-700 text-white p-3 rounded-xl font-bold transition cursor-pointer"
-              :class="scannerBusy ? 'opacity-60 pointer-events-none' : ''"
-            >
-              {{ scannerBusy ? '照片辨識中…' : '從相簿選發票照片' }}
-              <input type="file" accept="image/*" class="hidden" :disabled="scannerBusy" @change="handleScannerPhoto"  aria-label="file輸入欄位" />
-            </label>
-            <label
-              class="mt-3 block w-full text-center bg-blue-50 hover:bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-100 p-3 rounded-xl font-bold transition cursor-pointer"
-              :class="scannerBusy ? 'opacity-60 pointer-events-none' : ''"
-            >
-              用相機拍發票照片
-              <input type="file" accept="image/*" capture="environment" class="hidden" :disabled="scannerBusy" @change="handleScannerPhoto"  aria-label="file輸入欄位" />
-            </label>
-            <button
-              @click="switchScannerEngine"
-              :disabled="scannerBusy"
-              class="mt-3 w-full bg-blue-50 hover:bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-100 p-3 rounded-xl font-bold transition disabled:opacity-60"
-            >
-              {{ scannerEngine === 'native' ? '掃不到？切換備援掃描' : '切換原生掃描' }}
-            </button>
-            <button
-              @click="restartScannerCamera"
-              :disabled="scannerBusy"
-              class="mt-3 w-full bg-blue-50 hover:bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-100 p-3 rounded-xl font-bold transition disabled:opacity-60"
-            >
-              重新開啟相機
-            </button>
+            <details class="scanner-more mt-3">
+              <summary class="w-full text-center bg-blue-50 hover:bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-100 p-3 rounded-xl font-bold cursor-pointer">掃不到？其他方式</summary>
+              <label
+                class="mt-4 block w-full text-center bg-blue-600 hover:bg-blue-700 text-white p-3 rounded-xl font-bold transition cursor-pointer"
+                :class="scannerBusy ? 'opacity-60 pointer-events-none' : ''"
+              >
+                {{ scannerBusy ? '照片辨識中…' : '從相簿選發票照片' }}
+                <input type="file" accept="image/*" class="hidden" :disabled="scannerBusy" @change="handleScannerPhoto"  aria-label="file輸入欄位" />
+              </label>
+              <label
+                class="mt-3 block w-full text-center bg-blue-50 hover:bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-100 p-3 rounded-xl font-bold transition cursor-pointer"
+                :class="scannerBusy ? 'opacity-60 pointer-events-none' : ''"
+              >
+                用相機拍發票照片
+                <input type="file" accept="image/*" capture="environment" class="hidden" :disabled="scannerBusy" @change="handleScannerPhoto"  aria-label="file輸入欄位" />
+              </label>
+              <button
+                @click="switchScannerEngine"
+                :disabled="scannerBusy"
+                class="mt-3 w-full bg-blue-50 hover:bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-100 p-3 rounded-xl font-bold transition disabled:opacity-60"
+              >
+                {{ scannerEngine === 'native' ? '掃不到？切換備援掃描' : '切換原生掃描' }}
+              </button>
+              <button
+                @click="restartScannerCamera"
+                :disabled="scannerBusy"
+                class="mt-3 w-full bg-blue-50 hover:bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-100 p-3 rounded-xl font-bold transition disabled:opacity-60"
+              >
+                重新開啟相機
+              </button>
+            </details>
             <button
               @click="stopScanner"
               class="mt-3 w-full bg-slate-200 hover:bg-slate-300 text-slate-700 dark:bg-slate-700 dark:text-slate-200 p-3 rounded-xl font-bold transition"
@@ -8341,14 +8368,15 @@
             </p>
             <div class="flex gap-3 mt-4">
               <button
-                @click="showResetModal = false"
+                @click="cancelResetModal"
                 class="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-700 dark:bg-slate-700 dark:text-slate-200 p-3 rounded-xl font-bold transition"
               >
                 取消，保留資料
               </button>
               <button
                 @click="executeFactoryReset"
-                class="flex-1 bg-red-600 hover:bg-red-700 text-white p-3 rounded-xl font-bold shadow-lg transition"
+                :disabled="resetConfirmText !== 'RESET'"
+                class="flex-1 bg-red-600 hover:bg-red-700 disabled:bg-slate-300 disabled:text-slate-500 disabled:shadow-none text-white p-3 rounded-xl font-bold shadow-lg transition"
               >
                 我確定要清空
               </button>
@@ -8407,7 +8435,7 @@
               </div>
 
               <div class="bg-slate-50 dark:bg-slate-700/50 p-3 rounded-lg border border-slate-200 dark:border-slate-600 text-xs leading-relaxed">
-                <div>預覽：刪除 <b>{{ rolloverPreview.removeCount }}</b> 筆（個人 {{ rolloverPreview.personalCount }}／家庭 {{ rolloverPreview.familyCount }}），保留 <b>{{ rolloverPreview.remainCount }}</b> 筆，依 scope 分別建立期初結轉。</div>
+                <div>預覽：刪除 <b>{{ rolloverPreview.removeCount }}</b> 筆（個人 {{ rolloverPreview.personalCount }}／家庭 {{ rolloverPreview.familyCount }}），保留 <b>{{ rolloverPreview.remainCount }}</b> 筆，個人與家庭分別建立期初結轉。</div>
                 <div v-if="rolloverPreview.isFuture" class="text-red-500 font-bold mt-1">基準日不可為未來日期。</div>
                 <div v-if="rolloverPreview.removesAll" class="text-red-500 font-bold mt-1">警告：這會刪除全部歷史明細，只留下期初結轉。</div>
               </div>
@@ -8465,7 +8493,7 @@
                     <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
                     <polyline points="22 4 12 14.01 9 11.01" />
                   </svg>
-                  確認執行結轉瘦身
+                  確認執行結轉
                 </button>
               </div>
             </div>
@@ -9452,10 +9480,10 @@
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.50"></script>
-    <script src="./helpers.js?v=1.1.50"></script>
-    <script src="./reports.js?v=1.1.50"></script>
-    <script src="./charts.js?v=1.1.50"></script>
-    <script src="./app.js?v=1.1.50"></script>
+    <script src="./constants.js?v=1.1.51"></script>
+    <script src="./helpers.js?v=1.1.51"></script>
+    <script src="./reports.js?v=1.1.51"></script>
+    <script src="./charts.js?v=1.1.51"></script>
+    <script src="./app.js?v=1.1.51"></script>
   </body>
 </html>

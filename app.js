@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.50"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.51"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -298,6 +298,15 @@ data.fixed_assets = data.fixed_assets.filter(
     const showAddLoanModal = ref(false);
     const showRateModal = ref(false);
     const showResetModal = ref(false);
+    const resetConfirmText = ref("");
+    const openResetModal = () => {
+      resetConfirmText.value = "";
+      showResetModal.value = true;
+    };
+    const cancelResetModal = () => {
+      resetConfirmText.value = "";
+      showResetModal.value = false;
+    };
     const showNewBookModal = ref(false);
 
     // --- 新增：編輯帳本名稱狀態與函式 ---
@@ -4197,7 +4206,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.50");
+      reportWorker = new Worker("./worker.js?v=1.1.51");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -4832,12 +4841,12 @@ hasDownloadedBackup.value =!!exportData();
 };
 
     const executeRollover = () => {
-      if (encryptedBackupLocked.value || !dataLoaded.value) return alert("⚠️ 本機加密備份尚未解鎖，不能執行瘦身。");
+      if (encryptedBackupLocked.value || !dataLoaded.value) return alert("⚠️ 本機加密備份尚未解鎖，不能執行封存。");
       if (!hasDownloadedBackup.value) return alert("請先下載備份檔！");
       if (!rolloverDate.value) return alert("請選擇切帳基準日！");
       const cutoffDate = rolloverDate.value;
       if (cutoffDate > getLocalISODate())
-        return alert("切帳基準日不可為未來日期，已取消瘦身。");
+        return alert("切帳基準日不可為未來日期，已取消封存。");
       const oldTxs = data.transactions.filter((tx) => tx && tx.date <= cutoffDate);
       const newTxs = data.transactions.filter((tx) => tx && tx.date > cutoffDate);
       if (oldTxs.length === 0) return alert("該日期前沒有任何明細可結轉！");
@@ -5900,7 +5909,14 @@ tx.scope = editingTx.scope;
     const scannerTorchOn = ref(false);
     const scannerNativeActive = ref(false);
     const scannerEngine = ref("native");
-    let html5QrCode = null;
+    let fallbackScannerStream = null;
+    let fallbackScannerVideo = null;
+    let fallbackScannerTrack = null;
+    let fallbackScannerTimer = null;
+    let fallbackScannerCanvas = null;
+    let fallbackScannerCycle = 0;
+    let fallbackDetectBusy = false;
+    let fallbackDecoder = null;
     let nativeScannerStream = null;
     let nativeScannerVideo = null;
     let nativeScannerTrack = null;
@@ -5991,11 +6007,11 @@ tx.scope = editingTx.scope;
         scannerNonInvoiceAt = now;
         const raw = String(decodedText || "").replace(/\s+/g, "");
         if (raw.indexOf("**") === 0) {
-          setScannerStatus("這是發票右側 QR。請只把左側 QR 放進白框，不要同時框到兩個 QR。", "warning");
+          setScannerStatus("這是右側 QR，請改框左側 QR。", "warning");
         } else if (/^[A-Za-z]{2}\d{8}/.test(raw)) {
-          setScannerStatus("已看到發票 QR，但資料不完整。請讓左側 QR 填滿白框、保持平整並增加光線。", "warning");
+          setScannerStatus("QR 資料不完整，請讓左側 QR 填滿方框。", "warning");
         } else {
-          setScannerStatus("已掃到 QR，但不是電子發票左側 QR。請改對準左側，並把發票拉遠一點。", "warning");
+          setScannerStatus("這不是發票左側 QR，請改對準左側。", "warning");
         }
       }
       return false;
@@ -6028,6 +6044,7 @@ tx.scope = editingTx.scope;
 
     const getActiveScannerTrack = () => {
       if (nativeScannerTrack) return nativeScannerTrack;
+      if (fallbackScannerTrack) return fallbackScannerTrack;
       const reader = document.getElementById("qr-reader");
       const video = reader ? reader.querySelector("video") : null;
       const stream = video && video.srcObject ? video.srcObject : null;
@@ -6078,33 +6095,157 @@ tx.scope = editingTx.scope;
       updateScannerControls();
     };
 
-    const applyScannerEnhancements = async () => {
+    const attachScannerTapFocus = (video) => {
+      scannerVideoEl = video;
+      scannerTapHandler = async (event) => {
+        const track = getActiveScannerTrack();
+        if (!track) return;
+        const rect = video.getBoundingClientRect();
+        const x = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+        const y = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
+        setScannerStatus("重新對焦中…", "info");
+        try {
+          await track.applyConstraints({
+            advanced: [{ focusMode: "single-shot", pointsOfInterest: [{ x: x, y: y }] }],
+          });
+          setTimeout(() => {
+            const currentTrack = getActiveScannerTrack();
+            if (currentTrack && currentTrack.applyConstraints) {
+              currentTrack.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
+            }
+          }, 900);
+        } catch (e) {
+          setScannerStatus("此鏡頭不支援點按對焦，請調整距離。", "warning");
+        }
+      };
+      video.addEventListener("click", scannerTapHandler);
+    };
+
+    // 預覽以 object-fit: cover 顯示；把畫面正方形框座標換算回原始影像，
+    // 確保使用者看到的框與實際送去辨識的裁切完全一致（橫向/直向串流皆然）。
+    const computeScannerCropFromRects = (videoWidth, videoHeight, videoRect, frameRect, expand) => {
+      if (!videoWidth || !videoHeight || !videoRect || !frameRect) return null;
+      if (!videoRect.width || !videoRect.height || !frameRect.width || !frameRect.height) return null;
+      const scale = Math.max(videoRect.width / videoWidth, videoRect.height / videoHeight);
+      const visibleWidth = videoRect.width / scale;
+      const visibleHeight = videoRect.height / scale;
+      const visibleX = (videoWidth - visibleWidth) / 2;
+      const visibleY = (videoHeight - visibleHeight) / 2;
+      let size = Math.min(frameRect.width, frameRect.height) / scale;
+      let centerX = visibleX + (frameRect.left - videoRect.left + frameRect.width / 2) / scale;
+      let centerY = visibleY + (frameRect.top - videoRect.top + frameRect.height / 2) / scale;
+      size = Math.min(videoWidth, videoHeight, size * (expand || 1));
+      const x = Math.min(Math.max(0, centerX - size / 2), Math.max(0, videoWidth - size));
+      const y = Math.min(Math.max(0, centerY - size / 2), Math.max(0, videoHeight - size));
+      return { x: Math.round(x), y: Math.round(y), size: Math.round(size) };
+    };
+
+    const getScannerFrameCrop = (video, expand) => {
       const reader = document.getElementById("qr-reader");
-      scannerVideoEl = reader ? reader.querySelector("video") : null;
-      await applyInitialScannerEnhancements();
-      if (scannerVideoEl) {
-        scannerTapHandler = async (event) => {
-          const rect = scannerVideoEl.getBoundingClientRect();
-          const x = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-          const y = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
-          setScannerStatus("正在重新對焦…請保持發票穩定。", "info");
-          const track = getActiveScannerTrack();
-          try {
-            if (!track || !track.applyConstraints) throw new Error("focus unsupported");
-            await track.applyConstraints({
-              advanced: [{ focusMode: "single-shot", pointsOfInterest: [{ x: x, y: y }] }],
-            });
-            setTimeout(() => {
-              const currentTrack = getActiveScannerTrack();
-              if (currentTrack && currentTrack.applyConstraints) {
-                currentTrack.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
-              }
-            }, 900);
-          } catch (e) {
-            setScannerStatus("此鏡頭不支援點按對焦，請拉遠距離並增加光線。", "warning");
-          }
-        };
-        scannerVideoEl.addEventListener("click", scannerTapHandler);
+      const frame = reader ? reader.querySelector(".scanner-frame") : null;
+      if (!video || !frame) return null;
+      return computeScannerCropFromRects(
+        video.videoWidth || 0,
+        video.videoHeight || 0,
+        video.getBoundingClientRect(),
+        frame.getBoundingClientRect(),
+        expand,
+      );
+    };
+
+    const drawScannerCrop = (video, canvas, expand, mode) => {
+      const crop = getScannerFrameCrop(video, expand);
+      if (!crop || !canvas) return false;
+      const outputSize = 1080;
+      canvas.width = outputSize;
+      canvas.height = outputSize;
+      const ctx = canvas.getContext("2d", { willReadFrequently: mode === "threshold" });
+      if (!ctx) return false;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, outputSize, outputSize);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.filter = mode === "threshold"
+        ? "grayscale(1) contrast(1.55) brightness(1.06)"
+        : "grayscale(1) contrast(1.25) brightness(1.03)";
+      const pad = Math.round(outputSize * 0.05);
+      ctx.save();
+      if (mode === "flip") {
+        ctx.translate(outputSize, 0);
+        ctx.scale(-1, 1);
+      }
+      ctx.drawImage(
+        video,
+        crop.x, crop.y, crop.size, crop.size,
+        pad, pad, outputSize - pad * 2, outputSize - pad * 2,
+      );
+      ctx.restore();
+      ctx.filter = "none";
+      if (mode === "threshold") {
+        const imageData = ctx.getImageData(0, 0, outputSize, outputSize);
+        const pixels = imageData.data;
+        for (let i = 0; i < pixels.length; i += 4) {
+          const value = pixels[i] > 150 ? 255 : 0;
+          pixels[i] = value;
+          pixels[i + 1] = value;
+          pixels[i + 2] = value;
+        }
+        ctx.putImageData(imageData, 0, 0);
+      }
+      return true;
+    };
+
+    const getScannerCameraStream = async (cameraId) => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+        throw new Error("camera unavailable");
+      const attempts = [];
+      if (cameraId) {
+        attempts.push({ video: { deviceId: { exact: cameraId }, width: { ideal: 1920 }, height: { ideal: 1920 }, aspectRatio: { ideal: 1 }, frameRate: { ideal: 30, max: 30 }, advanced: [{ focusMode: "continuous" }] }, audio: false });
+      }
+      attempts.push(
+        { video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1920 }, aspectRatio: { ideal: 1 }, frameRate: { ideal: 30, max: 30 }, advanced: [{ focusMode: "continuous" }] }, audio: false },
+        { video: { facingMode: { ideal: "environment" }, width: { ideal: 2560 }, height: { ideal: 1440 }, frameRate: { ideal: 30, max: 30 }, advanced: [{ focusMode: "continuous" }] }, audio: false },
+        { video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+        { video: { facingMode: "environment" }, audio: false },
+      );
+      let lastError = null;
+      for (const constraints of attempts) {
+        try {
+          return await navigator.mediaDevices.getUserMedia(constraints);
+        } catch (e) {
+          lastError = e;
+        }
+      }
+      throw lastError || new Error("camera unavailable");
+    };
+
+    const mountScannerVideo = (stream) => {
+      const reader = document.getElementById("qr-reader");
+      if (!reader) return null;
+      reader.innerHTML = "";
+      const video = document.createElement("video");
+      video.setAttribute("playsinline", "");
+      video.muted = true;
+      video.autoplay = true;
+      video.srcObject = stream;
+      reader.appendChild(video);
+      const frame = document.createElement("div");
+      frame.className = "scanner-frame";
+      frame.setAttribute("aria-hidden", "true");
+      reader.appendChild(frame);
+      return video;
+    };
+
+    const stopScannerStream = (stream, video) => {
+      if (stream) {
+        stream.getTracks().forEach((track) => {
+          try { track.stop(); } catch (e) {}
+        });
+      }
+      if (video) {
+        try { video.pause(); } catch (e) {}
+        video.srcObject = null;
+        video.remove();
       }
     };
 
@@ -6116,20 +6257,30 @@ tx.scope = editingTx.scope;
       if (nativeScannerTimer) clearInterval(nativeScannerTimer);
       nativeScannerTimer = null;
       nativeDetectBusy = false;
-      if (nativeScannerStream) {
-        nativeScannerStream.getTracks().forEach((track) => {
-          try { track.stop(); } catch (e) {}
-        });
-      }
+      stopScannerStream(nativeScannerStream, nativeScannerVideo);
       nativeScannerStream = null;
       nativeScannerTrack = null;
-      if (nativeScannerVideo) {
-        try { nativeScannerVideo.pause(); } catch (e) {}
-        nativeScannerVideo.srcObject = null;
-        nativeScannerVideo.remove();
-      }
       nativeScannerVideo = null;
       scannerNativeActive.value = false;
+      scannerZoomSupported.value = false;
+      scannerTorchSupported.value = false;
+      scannerTorchOn.value = false;
+    };
+
+    const stopFallbackScanner = () => {
+      if (fallbackScannerTimer) clearInterval(fallbackScannerTimer);
+      fallbackScannerTimer = null;
+      fallbackScannerCanvas = null;
+      fallbackScannerCycle = 0;
+      fallbackDetectBusy = false;
+      stopScannerStream(fallbackScannerStream, fallbackScannerVideo);
+      fallbackScannerStream = null;
+      fallbackScannerTrack = null;
+      fallbackScannerVideo = null;
+      if (fallbackDecoder) {
+        try { fallbackDecoder.clear(); } catch (e) {}
+        fallbackDecoder = null;
+      }
       scannerZoomSupported.value = false;
       scannerTorchSupported.value = false;
       scannerTorchOn.value = false;
@@ -6162,135 +6313,40 @@ tx.scope = editingTx.scope;
     };
 
     const startNativeScannerCamera = async (generation) => {
-      if (
-        !window.BarcodeDetector ||
-        !navigator.mediaDevices ||
-        !navigator.mediaDevices.getUserMedia
-      ) return false;
+      if (!window.BarcodeDetector) return false;
       let detector = null;
       try {
         detector = new BarcodeDetector({ formats: ["qr_code"] });
       } catch (e) {
         return false;
       }
-      const attempts = [
-        { video: { facingMode: { ideal: "environment" }, width: { ideal: 2560 }, height: { ideal: 1440 }, frameRate: { ideal: 30, max: 30 }, advanced: [{ focusMode: "continuous" }] }, audio: false },
-        { video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 }, advanced: [{ focusMode: "continuous" }] }, audio: false },
-        { video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
-        { video: { facingMode: "environment" }, audio: false },
-      ];
-      let stream = null;
-      let lastError = null;
-      for (const constraints of attempts) {
-        try {
-          stream = await navigator.mediaDevices.getUserMedia(constraints);
-          break;
-        } catch (e) {
-          lastError = e;
-        }
-      }
-      if (!stream) throw lastError || new Error("camera unavailable");
+      const stream = await getScannerCameraStream("");
       if (generation !== scannerGeneration || !showScannerModal.value) {
-        stream.getTracks().forEach((track) => track.stop());
+        stopScannerStream(stream, null);
         return true;
       }
-      const reader = document.getElementById("qr-reader");
-      if (!reader) {
-        stream.getTracks().forEach((track) => track.stop());
+      const video = mountScannerVideo(stream);
+      if (!video) {
+        stopScannerStream(stream, null);
         return false;
       }
-      reader.innerHTML = "";
-      reader.style.position = "relative";
-      const video = document.createElement("video");
-      video.setAttribute("playsinline", "");
-      video.muted = true;
-      video.autoplay = true;
-      video.style.width = "100%";
-      video.style.height = "100%";
-      video.style.objectFit = "cover";
-      video.srcObject = stream;
-      reader.appendChild(video);
-      const frame = document.createElement("div");
-      frame.setAttribute("aria-hidden", "true");
-      frame.style.position = "absolute";
-      frame.style.inset = "16%";
-      frame.style.border = "3px solid rgba(255,255,255,0.95)";
-      frame.style.borderRadius = "18px";
-      frame.style.boxShadow = "0 0 0 999px rgba(0,0,0,0.28)";
-      frame.style.pointerEvents = "none";
-      reader.appendChild(frame);
       nativeScannerStream = stream;
       nativeScannerVideo = video;
       nativeScannerTrack = stream.getVideoTracks()[0] || null;
       scannerNativeActive.value = true;
       scannerEngine.value = "native";
       await applyInitialScannerEnhancements();
-      scannerVideoEl = video;
-      scannerTapHandler = async (event) => {
-        if (!nativeScannerTrack) return;
-        const rect = video.getBoundingClientRect();
-        const x = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-        const y = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
-        setScannerStatus("正在重新對焦…請保持發票穩定。", "info");
-        try {
-          await nativeScannerTrack.applyConstraints({
-            advanced: [{ focusMode: "single-shot", pointsOfInterest: [{ x: x, y: y }] }],
-          });
-          setTimeout(() => {
-            if (nativeScannerTrack) {
-              nativeScannerTrack.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
-            }
-          }, 900);
-        } catch (e) {
-          setScannerStatus("此鏡頭不支援點按對焦，請拉遠距離並增加光線。", "warning");
-        }
-      };
-      video.addEventListener("click", scannerTapHandler);
+      attachScannerTapFocus(video);
       await video.play();
-      setScannerStatus(
-        "原生掃描中：只把發票左側 QR 放進白框並盡量填滿，距離約 15–25 公分；模糊時點一下畫面對焦。",
-        "info",
-      );
+      setScannerStatus("掃描中：左側 QR 填滿方框。", "info");
       nativeScannerCanvas = document.createElement("canvas");
       nativeScannerCycle = 0;
       const detectNativeFrame = async () => {
         const cycle = nativeScannerCycle++ % 4;
-        if (cycle === 0) return detector.detect(nativeScannerVideo);
-        const sourceWidth = nativeScannerVideo.videoWidth || 0;
-        const sourceHeight = nativeScannerVideo.videoHeight || 0;
-        if (!sourceWidth || !sourceHeight || !nativeScannerCanvas) return [];
-        const cropRatio = cycle === 1 ? 0.72 : cycle === 2 ? 0.52 : 0.86;
-        const cropSize = Math.floor(Math.min(sourceWidth, sourceHeight) * cropRatio);
-        const cropX = Math.floor((sourceWidth - cropSize) / 2);
-        const cropY = Math.floor((sourceHeight - cropSize) / 2);
-        const outputSize = cycle === 2 ? 1280 : 1200;
-        nativeScannerCanvas.width = outputSize;
-        nativeScannerCanvas.height = outputSize;
-        const ctx = nativeScannerCanvas.getContext("2d", { willReadFrequently: cycle === 2 });
-        if (!ctx) return [];
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, outputSize, outputSize);
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = "high";
-        ctx.filter = cycle === 2 ? "grayscale(1) contrast(1.55) brightness(1.06)" : "grayscale(1) contrast(1.25) brightness(1.03)";
-        const pad = Math.round(outputSize * 0.05);
-        ctx.drawImage(
-          nativeScannerVideo,
-          cropX, cropY, cropSize, cropSize,
-          pad, pad, outputSize - pad * 2, outputSize - pad * 2,
-        );
-        ctx.filter = "none";
-        if (cycle === 2) {
-          const imageData = ctx.getImageData(0, 0, outputSize, outputSize);
-          const pixels = imageData.data;
-          for (let i = 0; i < pixels.length; i += 4) {
-            const value = pixels[i] > 150 ? 255 : 0;
-            pixels[i] = value;
-            pixels[i + 1] = value;
-            pixels[i + 2] = value;
-          }
-          ctx.putImageData(imageData, 0, 0);
-        }
+        if (cycle === 3) return detector.detect(nativeScannerVideo);
+        const mode = cycle === 1 ? "threshold" : "normal";
+        const expand = cycle === 2 ? 1.18 : 1;
+        if (!drawScannerCrop(nativeScannerVideo, nativeScannerCanvas, expand, mode)) return [];
         return detector.detect(nativeScannerCanvas);
       };
       nativeScannerTimer = setInterval(async () => {
@@ -6323,16 +6379,13 @@ tx.scope = editingTx.scope;
           !scannerBusy.value
         ) {
           scannerForceHtml5 = true;
-          setScannerStatus("原生掃描尚未辨識，正在自動切換另一種掃描引擎…請保持左側 QR 在白框內。", "warning");
+          setScannerStatus("切換備援掃描中…", "warning");
           startScannerCamera();
         }
       }, 9000);
       scannerTimeout = setTimeout(() => {
         if (showScannerModal.value) {
-          setScannerStatus(
-            "還沒掃到：請只框左側 QR 並填滿白框、調整變焦、增加光線，或改用下方拍發票照片。",
-            "warning",
-          );
+          setScannerStatus("還沒掃到：調整距離或光線，或用其他方式。", "warning");
         }
       }, 20000);
       return true;
@@ -6351,114 +6404,94 @@ tx.scope = editingTx.scope;
       return new Html5Qrcode(elementId, config);
     };
 
+    // 備援引擎不用 html5-qrcode 的相機模式（其裁切會縮到 CSS 像素且框座標
+    // 與 cover 預覽不一致）；改用自有正方形框裁切 1080px 後交給其解碼器。
+    const startFallbackScannerCamera = async (generation) => {
+      if (typeof Html5Qrcode === "undefined") return false;
+      const cameraId = await chooseRearCameraId();
+      if (generation !== scannerGeneration || !showScannerModal.value) return true;
+      const stream = await getScannerCameraStream(cameraId);
+      if (generation !== scannerGeneration || !showScannerModal.value) {
+        stopScannerStream(stream, null);
+        return true;
+      }
+      const video = mountScannerVideo(stream);
+      if (!video) {
+        stopScannerStream(stream, null);
+        return false;
+      }
+      fallbackScannerStream = stream;
+      fallbackScannerVideo = video;
+      fallbackScannerTrack = stream.getVideoTracks()[0] || null;
+      scannerEngine.value = "html5";
+      fallbackDecoder = createQrScanner("qr-file-reader");
+      await applyInitialScannerEnhancements();
+      attachScannerTapFocus(video);
+      await video.play();
+      setScannerStatus("備援掃描中：左側 QR 填滿方框。", "info");
+      fallbackScannerCanvas = document.createElement("canvas");
+      fallbackScannerCycle = 0;
+      const modes = ["normal", "threshold", "flip", "expanded"];
+      fallbackScannerTimer = setInterval(async () => {
+        if (
+          fallbackDetectBusy ||
+          scannerHandled ||
+          generation !== scannerGeneration ||
+          !showScannerModal.value ||
+          !fallbackScannerVideo ||
+          fallbackScannerVideo.readyState < 2 ||
+          !fallbackDecoder
+        ) return;
+        fallbackDetectBusy = true;
+        try {
+          const mode = modes[fallbackScannerCycle++ % modes.length];
+          const drawn = drawScannerCrop(
+            fallbackScannerVideo,
+            fallbackScannerCanvas,
+            mode === "expanded" ? 1.18 : 1,
+            mode === "expanded" ? "normal" : mode,
+          );
+          if (!drawn) return;
+          const file = await canvasToScannerFile(fallbackScannerCanvas, "invoice-frame.png");
+          if (!file || generation !== scannerGeneration || scannerHandled) return;
+          const result = fallbackDecoder.scanFileV2
+            ? await fallbackDecoder.scanFileV2(file, false)
+            : { decodedText: await fallbackDecoder.scanFile(file, false) };
+          if (result && result.decodedText) handleDecodedInvoice(result.decodedText);
+        } catch (e) {
+          // 單幀未辨識是預期流程，下一幀換前處理方式繼續。
+        } finally {
+          fallbackDetectBusy = false;
+        }
+      }, 450);
+      scannerTimeout = setTimeout(() => {
+        if (showScannerModal.value) {
+          setScannerStatus("還沒掃到：調整距離或光線，或用其他方式。", "warning");
+        }
+      }, 20000);
+      return true;
+    };
+
     const startScannerCamera = async () => {
       const generation = ++scannerGeneration;
       clearScannerTimers();
       stopNativeScanner();
-      if (html5QrCode) {
-        try { await html5QrCode.stop(); } catch (e) {}
-        try { html5QrCode.clear(); } catch (e) {}
-        html5QrCode = null;
-      }
+      stopFallbackScanner();
       try {
         if (!scannerForceHtml5 && await startNativeScannerCamera(generation)) return;
       } catch (e) {
-        console.warn("原生 BarcodeDetector 相機啟動失敗，改用 html5-qrcode", e);
+        console.warn("原生 BarcodeDetector 相機啟動失敗，改用備援解碼", e);
         stopNativeScanner();
       }
       if (generation !== scannerGeneration || !showScannerModal.value) return;
-      if (typeof Html5Qrcode === "undefined") {
-        setScannerStatus("掃描模組載入失敗，請改用照片上傳或手動輸入。", "error");
-        return;
+      try {
+        if (await startFallbackScannerCamera(generation)) return;
+      } catch (e) {
+        console.warn("備援掃描相機啟動失敗", e);
+        stopFallbackScanner();
       }
-      const baseConfig = {
-        fps: 10,
-        qrbox: (viewfinderWidth, viewfinderHeight) => {
-          const size = Math.floor(Math.min(viewfinderWidth, viewfinderHeight) * 0.7);
-          return { width: size, height: size };
-        },
-        aspectRatio: 1,
-        disableFlip: false,
-      };
-      const cameraId = await chooseRearCameraId();
       if (generation !== scannerGeneration || !showScannerModal.value) return;
-      // html5-qrcode 的 start() 第一個參數只接受單一 key；
-      // 解析度與對焦必須放在 config.videoConstraints。
-      const attempts = [];
-      if (cameraId) {
-        attempts.push({
-          camera: { deviceId: { exact: cameraId } },
-          config: Object.assign({}, baseConfig, {
-            videoConstraints: {
-              deviceId: { exact: cameraId },
-              width: { ideal: 2560 },
-              height: { ideal: 1440 },
-              advanced: [{ focusMode: "continuous" }],
-            },
-          }),
-        });
-      }
-      attempts.push({
-        camera: { facingMode: "environment" },
-        config: Object.assign({}, baseConfig, {
-          videoConstraints: {
-            facingMode: { ideal: "environment" },
-            width: { ideal: 1920 },
-            height: { ideal: 1080 },
-            advanced: [{ focusMode: "continuous" }],
-          },
-        }),
-      });
-      attempts.push({
-        camera: { facingMode: "environment" },
-        config: Object.assign({}, baseConfig, {
-          videoConstraints: {
-            facingMode: { ideal: "environment" },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-          },
-        }),
-      });
-      attempts.push({ camera: { facingMode: "environment" }, config: baseConfig });
-
-      let lastError = null;
-      for (const attempt of attempts) {
-        if (generation !== scannerGeneration || !showScannerModal.value) return;
-        html5QrCode = createQrScanner("qr-reader");
-        try {
-          await html5QrCode.start(
-            attempt.camera,
-            attempt.config,
-            (decodedText) => handleDecodedInvoice(decodedText),
-            () => {},
-          );
-          scannerEngine.value = "html5";
-          setScannerStatus(
-            "備援掃描中：只把發票左側 QR 放進框內並盡量填滿，距離約 15–25 公分；模糊時點一下畫面對焦。",
-            "info",
-          );
-          await applyScannerEnhancements();
-          scannerTimeout = setTimeout(() => {
-            if (showScannerModal.value) {
-              setScannerStatus(
-                "還沒掃到：請拉遠、增加光線、擦拭鏡頭，或改用下方照片上傳／手動輸入。",
-                "warning",
-              );
-            }
-          }, 20000);
-          return;
-        } catch (e) {
-          lastError = e;
-          try { await html5QrCode.stop(); } catch (err) {}
-          try { html5QrCode.clear(); } catch (err) {}
-          html5QrCode = null;
-        }
-      }
-      console.warn("相機啟動失敗", lastError);
-      setScannerStatus(
-        "無法啟動相機。請確認鏡頭權限，或改用照片上傳／手動輸入日期與金額。",
-        "error",
-      );
+      setScannerStatus("無法啟動相機，請確認權限或用其他方式。", "error");
     };
 
     const startScanner = () => {
@@ -6477,20 +6510,7 @@ tx.scope = editingTx.scope;
       showScannerModal.value = false;
       clearScannerTimers();
       stopNativeScanner();
-      if (html5QrCode) {
-        const instance = html5QrCode;
-        html5QrCode = null;
-        try {
-          instance
-            .stop()
-            .then(() => instance.clear())
-            .catch(() => {
-              try { instance.clear(); } catch (e) {}
-            });
-        } catch (e) {
-          try { instance.clear(); } catch (err) {}
-        }
-      }
+      stopFallbackScanner();
     };
 
     const restartScannerCamera = () => {
@@ -6765,11 +6785,7 @@ tx.scope = editingTx.scope;
       setScannerStatus("正在讀取照片中的 QR，請稍候…", "info");
       clearScannerTimers();
       stopNativeScanner();
-      if (html5QrCode) {
-        try { await html5QrCode.stop(); } catch (e) {}
-        try { html5QrCode.clear(); } catch (e) {}
-        html5QrCode = null;
-      }
+      stopFallbackScanner();
       try {
         const variants = await buildScannerImageVariants(file);
         if (generation !== scannerGeneration || !showScannerModal.value) return;
@@ -6778,12 +6794,12 @@ tx.scope = editingTx.scope;
         if (result.invoice && handleDecodedInvoice(result.invoice)) return;
         if (result.decoded.length > 0) {
           setScannerStatus(
-            "照片有掃到 QR，但不是電子發票左側 QR。請拍左側 QR，或按「重新開啟相機」再試；也可以手動輸入日期與金額。",
+            "照片不是左側 QR，請重拍左側或手動輸入。",
             "warning",
           );
         } else {
           setScannerStatus(
-            "照片無法辨識 QR。請讓左側 QR 佔畫面較大比例、避免反光與模糊，再重新上傳；也可以手動輸入日期與金額。",
+            "照片無法辨識，請讓左側 QR 更大、更清楚，或手動輸入。",
             "error",
           );
         }
@@ -7917,6 +7933,9 @@ tx.scope = editingTx.scope;
     };
 
     const executeFactoryReset = async () => {
+      if (resetConfirmText.value !== "RESET") {
+        return alert("請輸入大寫 RESET 才能執行系統重置；資料未刪除。");
+      }
       if (encryptedBackupLocked.value || !dataLoaded.value)
         return alert("⚠️ 本機加密備份尚未解鎖，不能執行系統重置。現行加密請先用 PIN 或救援碼解鎖；舊版格式請在鎖定畫面匯入 JSON 或重置測試資料。");
       const bookIds = Array.from(new Set(
@@ -9810,6 +9829,7 @@ tx.scope = editingTx.scope;
               dashboardScope.value,
               dashboardMonth.value,
               p,
+              maskData.value,
             );
           }
           let scope = dashboardScope.value;
@@ -9855,6 +9875,7 @@ tx.scope = editingTx.scope;
               sTot,
               fTot,
               rTot,
+              maskData.value,
             );
           }
 
@@ -9917,6 +9938,7 @@ tx.scope = editingTx.scope;
               "netWorthChart",
               histLabels,
               histData,
+              maskData.value,
             );
           }
           if (typeof renderProjectChart === "function") {
@@ -9935,6 +9957,10 @@ tx.scope = editingTx.scope;
       });
     };
 
+    const toggleMaskData = () => {
+      maskData.value = !maskData.value;
+      updateCharts();
+    };
     const refreshIcons = () => {
       // 已全面改用原生 SVG，無須再依賴 Lucide CDN 實例化
     };
@@ -10154,6 +10180,7 @@ tx.scope = editingTx.scope;
       isSyncing,
       isProcessingLocal,
        maskData,
+       toggleMaskData,
 displayAmount,
 getGoalStatus,
       dashboardMonth,
@@ -10178,6 +10205,9 @@ getGoalStatus,
       showAddLoanModal,
       showRateModal,
       showResetModal,
+      resetConfirmText,
+      openResetModal,
+      cancelResetModal,
       showNewBookModal,
       showEditBookModal,
       openEditBookModal,
