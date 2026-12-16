@@ -16,7 +16,7 @@
     script-src 'self' 'unsafe-inline' 'unsafe-eval' https://accounts.google.com https://apis.google.com; 
     style-src 'self' 'unsafe-inline'; 
     connect-src 'self' https://www.googleapis.com https://accounts.google.com https://api.exchangerate-api.com https://api.allorigins.win https://corsproxy.io https://api.codetabs.com https://api.finmindtrade.com https://openapi.twse.com.tw https://www.tpex.org.tw; 
-    img-src 'self' data: blob: https:; 
+    img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'; worker-src 'self'; 
     frame-src https://accounts.google.com;
   "
     />
@@ -30,7 +30,7 @@
     <link rel="apple-touch-icon" href="./logo.png" />
 
     <!-- PWA Manifest 實體綁定 -->
-    <link rel="manifest" href="./manifest.json?v=1.1.53" />
+    <link rel="manifest" href="./manifest.json?v=1.1.54" />
 
     <script>
       (function () {
@@ -45,7 +45,7 @@
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.53" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.54" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -189,7 +189,7 @@
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.53"></script>
+    <script src="./syncService.js?v=1.1.54"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -9562,10 +9562,10 @@
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.53"></script>
-    <script src="./helpers.js?v=1.1.53"></script>
-    <script src="./reports.js?v=1.1.53"></script>
-    <script src="./charts.js?v=1.1.53"></script>
-    <script src="./app.js?v=1.1.53"></script>
+    <script src="./constants.js?v=1.1.54"></script>
+    <script src="./helpers.js?v=1.1.54"></script>
+    <script src="./reports.js?v=1.1.54"></script>
+    <script src="./charts.js?v=1.1.54"></script>
+    <script src="./app.js?v=1.1.54"></script>
   </body>
 </html>

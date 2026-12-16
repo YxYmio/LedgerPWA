@@ -518,6 +518,16 @@ const SyncService = {
 
       if (fileId) {
         rememberFileId(fileId);
+        const getRevision = async () => {
+          const meta = await gapi.client.request({
+            path: `https://www.googleapis.com/drive/v3/files/${fileId}`,
+            method: "GET",
+            params: { fields: "id,headRevisionId,version,modifiedTime,appProperties" },
+          });
+          const r = assertGapiResult(meta, "查詢雲端版本");
+          return r ? String(r.headRevisionId || r.version || r.modifiedTime || "") : "";
+        };
+        const revisionBefore = await getRevision();
         {
           // 不論手動、登入或自動備份：永遠先下載合併再上傳，
           // 新裝置本機空白也不會覆寫雲端獨有資料。
@@ -548,6 +558,13 @@ const SyncService = {
               );
             }
             await StorageDB.set("ledger_backup_" + currentBookId.value, mergedDataStr);
+            // 條件寫入防護：下載合併期間雲端若被其他裝置更新，停止上傳避免覆蓋。
+            const revisionNow = await getRevision();
+            if (revisionBefore && revisionNow && revisionNow !== revisionBefore) {
+              const conflict = new Error("雲端備份已被其他裝置更新，已停止上傳避免覆蓋，請重新同步");
+              conflict.isSyncConflict = true;
+              throw conflict;
+            }
             await assertFetchOk(
               await fetch(`https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media`, {
                 method: "PATCH",
@@ -580,6 +597,7 @@ const SyncService = {
               JSON.stringify({
                 name: currentFileName,
                 mimeType: "application/json",
+                appProperties: { kaduBookId: String(currentBookId.value) },
               }),
             ],
             { type: "application/json" },
@@ -623,7 +641,7 @@ const SyncService = {
           delete context._drive404Retried;
         }
       }
-      syncStatus.value = e && (e.isInvalidCloudData || e.isPinLocked) ? "warning" : "error";
+      syncStatus.value = e && (e.isInvalidCloudData || e.isPinLocked || e.isSyncConflict) ? "warning" : "error";
       console.warn("GDrive Sync Error", e);
       if (e.status === 401) {
         settings.googleToken = "";
@@ -637,6 +655,8 @@ const SyncService = {
               ? "⚠️ Drive 備份是本版不支援的舊版加密格式，系統已停止同步且未覆寫。若這是測試資料，請保留 JSON 備份後，在 Google Drive 刪除或改名該帳本備份檔，再重新同步；本機資料不會被空白覆蓋。"
               : e && e.isCloudRecoveryNeeded
                 ? "⚠️ 雲端備份是進階加密格式。一般模式不會自動改成明文；請到設定 > 安全模式與 PIN 防窺鎖 > 進階加密 > 還原 Drive 加密備份，輸入救援碼並設定新 PIN 後再同步。"
+              : e && e.isSyncConflict
+                ? "⚠️ 雲端備份剛被其他裝置更新，已停止上傳避免覆蓋。請再按一次同步，系統會重新合併。"
               : e && e.isPinLocked
                 ? "⚠️ PIN 尚未解鎖，已停止同步，未上傳明文資料。"
                 : "⚠️ Google Drive 同步失敗，本機資料已保留，請稍後再試。",

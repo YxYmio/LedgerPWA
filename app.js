@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.53"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.54"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -950,7 +950,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const qaList = ref([
       {
         q: "Q1：資料存在哪裡？安全嗎？",
-        a: "卡度記帳是純前端應用，資料存於設備本機 (IndexedDB)，也可同步到您自己的 Google Drive。一般模式（建議）像多數 App：Google 登入即可同步，PIN 只是防窺鎖，忘記可重設且不刪資料；但拿到已解鎖裝置或 Google 帳號的人可能看到資料。進階加密模式會另外加密本機與 Drive 備份，忘記 PIN 必須用救援碼，兩者都遺失便無法還原。",
+        a: "卡度記帳是純前端應用，資料存於設備本機 (IndexedDB)，也可同步到您自己的 Google Drive。一般模式（建議）像多數 App：Google 登入即可同步，PIN 只是防窺鎖，忘記可重設且不刪資料；但拿到已解鎖裝置或 Google 帳號的人可能看到資料。進階加密模式會另外加密本機帳本與 Drive 備份（收據圖片目前未加密、Drive 同步不含圖片，JSON 匯出才包含圖片），忘記 PIN 必須用救援碼，兩者都遺失便無法還原。",
       },
       {
         q: "Q2：什麼是「公款代墊」與「報銷入帳」？",
@@ -1937,10 +1937,15 @@ trackDeletion(id);
       } else {
         encoded = b64EncodeUnicode(JSON.stringify(payload));
       }
+      if (encoded && encoded.length > 60000) {
+        alert("⚠️ 結算明細太多，分享連結過長。請改用結算圖，或分批結算後再分享。");
+        return "";
+      }
+      // 用 fragment（#s=）避免明細進伺服器 log／Referer；舊 ?s= 連結仍可讀。
       return encoded
         ? window.location.origin +
             window.location.pathname +
-            "?s=" +
+            "#s=" +
             encodeURIComponent(encoded)
         : "";
     };
@@ -2275,6 +2280,7 @@ trackDeletion(id);
 
     const shareGroupSettlement = async (format) => {
       if (!activeSplitProject.value) return;
+      if (!confirm("分享連結內含完整結算明細，拿到連結的人都能查看，且連結無法到期或撤銷。確定分享？")) return;
       const selectedFormat = format || "concise";
       closeShareOptions();
       let magicLink = "";
@@ -2358,7 +2364,14 @@ trackDeletion(id);
 
     const checkSharedUrl = async () => {
       const params = new URLSearchParams(window.location.search);
-      const sharedObj = params.get("s") || params.get("shared");
+      const hashParams = new URLSearchParams(String(window.location.hash || "").replace(/^#/, ""));
+      const sharedObj = hashParams.get("s") || params.get("s") || params.get("shared");
+      if (sharedObj && sharedObj.length > 120000) {
+        sharedData.value = { n: "分享連結過大，無法讀取", r: [], s: [], error: true };
+        showSharedSettlementModal.value = true;
+        window.history.replaceState({}, document.title, window.location.pathname);
+        return;
+      }
       if (!sharedObj) return;
 
       try {
@@ -2370,8 +2383,8 @@ trackDeletion(id);
         if (
           normalized &&
           normalized.n &&
-          Array.isArray(normalized.r) &&
-          Array.isArray(normalized.s)
+          Array.isArray(normalized.r) && normalized.r.length <= 500 &&
+          Array.isArray(normalized.s) && normalized.s.length <= 500
         ) {
           normalized.total = normalized.r.reduce(
             (sum, rec) => sum + (Number(rec.a) || 0),
@@ -4258,7 +4271,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.53");
+      reportWorker = new Worker("./worker.js?v=1.1.54");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -4463,9 +4476,7 @@ id: makeUniqueId("tx_"),
           newTx.desc = "";
           newTx.isInst = false;
           newTx.isReimbursement = false;
-          autoBackup(true, true);
-          updateCharts();
-          showSaveToast("已儲存");
+          persistWithFeedback();
           return;
         } else {
           txObj.debits.push({ account_id: debitAcc, amount: baseAmt });
@@ -4739,9 +4750,7 @@ id: makeUniqueId("tx_"),
       newTx.manualSymbol = "";
       newTx.manualName = "";
       newTx.investCurrency = "TWD";
-      autoBackup(true, true);
-      updateCharts();
-      showSaveToast("已儲存");
+      persistWithFeedback();
     };
 
     const switchBook = async (targetId) => {
@@ -4888,8 +4897,8 @@ id: makeUniqueId("tx_"),
       showRolloverModal.value = true;
     };
 
-     const downloadBackupForRollover = () => {
-hasDownloadedBackup.value =!!exportData();
+     const downloadBackupForRollover = async () => {
+hasDownloadedBackup.value = !!(await exportData());
 };
 
     const executeRollover = () => {
@@ -7784,12 +7793,12 @@ tx.scope = editingTx.scope;
           clearTimeout(backupTimeout);
           syncStatus.value = "warning";
           console.warn("本機加密備份未解鎖或帳本已切換，略過備份以避免覆寫");
-          return;
+          return false;
         }
         if (!hasPinSession()) {
           syncStatus.value = "warning";
           console.warn("PIN 未解鎖，略過本機與雲端備份以避免明文覆寫");
-          return;
+          return false;
         }
         isProcessingLocal.value = true; // [新增] 開啟非同步處理中狀態
         data.last_modified = Date.now(); // 寫入最新時間戳記，供防覆蓋比對用
@@ -7822,45 +7831,42 @@ tx.scope = editingTx.scope;
             serializedData,
           );
         } catch (e) {
-          if (e.name === "QuotaExceededError" || e.name === "ConstraintError") {
+          // 資料安全：空間滿或寫入失敗時絕不自動刪除舊明細、不覆寫原備份、不同步雲端。
+          syncStatus.value = "warning";
+          console.warn("本機備份寫入失敗，原備份未覆寫", e);
+          if (e && (e.name === "QuotaExceededError" || e.name === "ConstraintError")) {
             alert(
-              "⚠️ 本機空間已滿！系統已自動觸發歷史紀錄降載 (僅保留近 2 年)。",
+              "⚠️ 本機空間已滿，這次變更尚未寫入，原有資料未被刪除。\n請先匯出 JSON 備份，再封存舊資料或刪除不需要的收據圖片，之後重新儲存。",
             );
-            const d = new Date();
-            d.setFullYear(d.getFullYear() - 2);
-            const cutoffDate = new Date(
-              d.getTime() - d.getTimezoneOffset() * 60000,
-            )
-              .toISOString()
-              .split("T")[0];
-            data.transactions = data.transactions.filter(
-              (tx) => tx && tx.date >= cutoffDate,
-            );
-
-            // 降載後再次加密寫入
-            let trimmedData = JSON.stringify(data);
-            if (isAdvancedEncryption()) {
-              trimmedData = await encryptBookData(trimmedData);
-            }
-            await StorageDB.set(
-              "ledger_backup_" + scheduledBookId,
-              trimmedData,
-            );
-            hasShownStorageWarning = false;
           }
+          return false;
         } finally {
           isProcessingLocal.value = false; // [新增] 關閉非同步處理中狀態
         }
         if (syncCloud && settings.googleToken) syncWithGoogleDrive(false);
+        return true;
       };
 
       if (immediate) {
         clearTimeout(backupTimeout);
-        coreTask();
-      } else {
-        clearTimeout(backupTimeout);
-        backupTimeout = setTimeout(coreTask, 800); // 延遲 800ms，減少連續打字時的卡頓
+        return coreTask();
       }
+      clearTimeout(backupTimeout);
+      return new Promise((resolve) => {
+        backupTimeout = setTimeout(() => { coreTask().then(resolve, () => resolve(false)); }, 800);
+      });
+    };
+
+    // 儲存回饋：只有本機持久化成功才顯示已儲存；失敗提示重試寫入（不重複新增）。
+    const persistWithFeedback = async () => {
+      let saved = await autoBackup(true, true);
+      while (!saved) {
+        if (!confirm("⚠️ 尚未成功寫入本機，資料仍保留在畫面中。\n請確認空間後按確定重試寫入；按取消則先不儲存，請勿關閉 App 並先匯出 JSON 備份。")) return false;
+        saved = await autoBackup(true, true);
+      }
+      updateCharts();
+      showSaveToast("已儲存");
+      return true;
     };
 
         const initGoogleAuth = () => {
@@ -8507,7 +8513,13 @@ tx.scope = editingTx.scope;
       currentBookId.value = settings.currentBookId || "default";
       if (!settings.pinEnabled) isUnlocked.value = true;
     };
+    let pinFailCount = 0;
+    let pinLockUntil = 0;
     const unlockApp = async () => {
+      if (Date.now() < pinLockUntil) {
+        pinError.value = "PIN 錯誤次數過多，請稍候 " + Math.ceil((pinLockUntil - Date.now()) / 1000) + " 秒再試。";
+        return;
+      }
       if (unsupportedBackupLocked.value) {
         pinError.value = "這是本版不支援的舊版加密備份，原備份未覆寫。請匯入 JSON 取代，或重置本機測試資料。";
         return;
@@ -8520,6 +8532,8 @@ tx.scope = editingTx.scope;
       if (encryptedBackupLocked.value) {
         const recovered = await tryDecryptLocalBackupWithPin(entered);
         if (!recovered) {
+          pinFailCount += 1;
+          if (pinFailCount >= 5) { pinLockUntil = Date.now() + Math.min(300, 30 * (pinFailCount - 4)) * 1000; }
           pinError.value = "PIN 無法解密本機進階加密備份，原備份未覆寫。請確認 PIN，或使用救援碼。";
           pinInput.value = "";
           return;
@@ -8548,6 +8562,8 @@ tx.scope = editingTx.scope;
           await initData();
           return;
         }
+        pinFailCount += 1;
+        if (pinFailCount >= 5) { pinLockUntil = Date.now() + Math.min(300, 30 * (pinFailCount - 4)) * 1000; }
         pinError.value = settings.pinKeyring || settings.pinVerifier
           ? "PIN錯誤"
           : settings.securityMode === "advanced"
@@ -8555,6 +8571,7 @@ tx.scope = editingTx.scope;
             : "找不到 PIN 驗證資料，可重設 PIN 鎖，帳本不會刪除";
         return;
       }
+      pinFailCount = 0; pinLockUntil = 0;
       sessionPin = entered;
       sessionDataKeyBytes = unlockedDataKey;
       pinError.value = "";
@@ -8839,8 +8856,8 @@ tx.scope = editingTx.scope;
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
 
-    const exportForPinRecovery = () => {
-      pinRecoverySetup.exported = !!exportData();
+    const exportForPinRecovery = async () => {
+      pinRecoverySetup.exported = !!(await exportData());
     };
 
     const confirmPinRecoverySetup = async () => {
@@ -8917,7 +8934,7 @@ tx.scope = editingTx.scope;
           return false;
         }
       }
-      if (!exportData()) return false;
+      if (!(await exportData())) return false;
       const driveText = settings.googleToken
         ? "完成後會立即把目前帳本的 Drive 備份改寫為一般（未加密）格式；其他帳本會在各自下次同步時明確改寫。"
         : "目前未登入 Google；本機先改為一般模式，下次同步各帳本時才會把 Drive 加密備份改寫為一般格式。";
@@ -9041,12 +9058,22 @@ tx.scope = editingTx.scope;
       }
     };
 
-    const exportData = () => {
-      if (isAdvancedEncryption() && !confirm("⚠️ JSON 匯出是未加密明文，拿到檔案的人可直接讀取帳本。請只保存在安全位置。確定匯出？"))
+    const exportData = async () => {
+      if (isAdvancedEncryption() && !confirm("⚠️ JSON 匯出是未加密明文（含收據圖片），拿到檔案的人可直接讀取帳本。請只保存在安全位置。確定匯出？"))
         return false;
+      // 收據圖片納入 JSON 備份，避免換機／還原後圖片遺失。
+      const receiptImages = {};
+      try {
+        const ids = [...new Set((data.transactions || []).map((tx) => tx && tx.receipt_image_id).filter(Boolean))];
+        for (const id of ids) {
+          const img = await StorageDB.getImg(id);
+          if (img) receiptImages[id] = img;
+        }
+      } catch (e) { console.warn("收據圖片匯出失敗", e); }
+      const exportPayload = Object.assign({}, data, { receipt_images: receiptImages });
       const a = document.createElement("a");
       const url = URL.createObjectURL(
-        new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+        new Blob([JSON.stringify(exportPayload, null, 2)], { type: "application/json" }),
       );
       a.href = url;
       a.download = `Ledger_${currentBookId.value}_${getLocalISODate()}.json`;
@@ -9154,6 +9181,13 @@ tx.scope = editingTx.scope;
             // 1. 基本防呆：確認是否為有效的帳本備份檔
             if (!p.transactions && !p.accounts) {
               return alert("⚠️ 無效的帳本備份檔！");
+            }
+            if (p.receipt_images && typeof p.receipt_images === "object") {
+              for (const [imgId, imgData] of Object.entries(p.receipt_images)) {
+                if (typeof imgData === "string" && imgData.startsWith("data:image"))
+                  await StorageDB.setImg(imgId, imgData).catch(() => {});
+              }
+              delete p.receipt_images;
             }
 
             // ==========================================
