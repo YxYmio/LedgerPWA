@@ -145,15 +145,21 @@ const renderExpenseChart = (
   const top = sorted.slice(0, 6);
   const rest = sorted.slice(6).reduce((sum, item) => sum + item.amount, 0);
   if (rest > 0) top.push({ cat: "其他", amount: rest });
-  const barColors = [
-    getThemeChartColor("--primary-600-hex", "#8A7163"),
-    getThemeChartColor("--accent-500-hex", "#A67C5E"),
-    "#8FA89A",
-    "#C2A878",
-    "#A26769",
-    "#6D6875",
-    "#9B9B7A",
-  ];
+  // 分類色：低飽和、彼此可辨（飲食磚紅、個人/其他鼠尾草綠）
+  const categoryColors = {
+    "飲食": "#B4552D",
+    "交通": "#7D9DB5",
+    "居住": "#C2A878",
+    "住房": "#C2A878",
+    "娛樂": "#B5838D",
+    "醫療": "#7FA08C",
+    "購物": "#9386A8",
+    "教育": "#6D8EA0",
+    "個人": "#93A888",
+    "個人/其他": "#93A888",
+    "其他": "#93A888",
+  };
+  const barColors = ["#B4552D", "#7D9DB5", "#93A888", "#C2A878", "#B5838D", "#9386A8", "#6D8EA0"];
   instanceRef = new Chart(prepared.ctx, {
     type: "bar",
     data: {
@@ -161,7 +167,7 @@ const renderExpenseChart = (
       datasets: [
         {
           data: top.map((item) => item.amount),
-          backgroundColor: top.map((item, index) => barColors[index % barColors.length]),
+          backgroundColor: top.map((item, index) => categoryColors[item.cat] || barColors[index % barColors.length]),
           borderWidth: 0,
           borderRadius: 6,
           barThickness: 14,
@@ -212,10 +218,10 @@ const renderAssetChart = (instanceRef, canvasId, cTot, sTot, fTot, rTot, masked)
 
   // 資產配置只放正值；應收款項獨立顯示，不混入流動資金。
   const entries = [
-    { label: "流動資金總額", value: Number(cTot) || 0, color: getThemeChartColor("--primary-600-hex", "#8A7163") },
-    { label: "應收款項", value: Number(rTot) || 0, color: getThemeChartColor("--accent-500-hex", "#C2A878") },
-    { label: "股票現值", value: Number(sTot) || 0, color: "#9B9B7A" },
-    { label: "固定資產", value: Number(fTot) || 0, color: "#8A6D4B" },
+    { label: "流動資金總額", value: Number(cTot) || 0, color: "#8FAEC4" },
+    { label: "應收款項", value: Number(rTot) || 0, color: "#C2A878" },
+    { label: "股票現值", value: Number(sTot) || 0, color: "#93A888" },
+    { label: "固定資產", value: Number(fTot) || 0, color: "#9386A8" },
   ].filter((entry) => entry.value > 0);
 
   if (entries.length === 0) {
@@ -277,12 +283,12 @@ const renderNetWorthChart = (instanceRef, canvasId, histLabels, histData, masked
         {
           label: "淨資產",
           data: values,
-          borderColor: getThemeChartColor("--primary-600-hex", "#8A7163"),
-          backgroundColor: "rgba(138,113,99,0.16)",
+          borderColor: "#7D9DB5",
+          backgroundColor: "rgba(125,157,181,0.18)",
           fill: true,
           tension: 0.4,
           pointRadius: 2,
-          pointBackgroundColor: getThemeChartColor("--primary-600-hex", "#8A7163"),
+          pointBackgroundColor: "#7D9DB5",
         },
       ],
     },
