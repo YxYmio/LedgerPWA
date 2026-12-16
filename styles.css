@@ -425,3 +425,35 @@ input, select, textarea {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+
+/* 發票 QR 掃描：預覽與掃描框固定正方形，避免彈窗 flex 壓扁成長條。 */
+.scanner-viewport {
+  width: min(100%, 56dvh);
+  aspect-ratio: 1 / 1;
+  flex: 0 0 auto;
+  margin-inline: auto;
+}
+.scanner-viewport video {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover;
+}
+.scanner-frame {
+  position: absolute;
+  inset: 14%;
+  z-index: 2;
+  border: 3px solid rgba(255, 255, 255, 0.95);
+  border-radius: 18px;
+  box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+#qr-shaded-region {
+  display: none !important;
+}
+.scanner-more summary {
+  list-style: none;
+}
+.scanner-more summary::-webkit-details-marker {
+  display: none;
+}

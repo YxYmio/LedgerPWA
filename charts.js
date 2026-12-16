@@ -57,12 +57,13 @@ const doughnutLegendLabels = (chart) => {
   });
 };
 
-const doughnutTooltipLabel = (context) => {
+const doughnutTooltipLabel = (masked) => (context) => {
   const values =
     context.dataset && context.dataset.data ? context.dataset.data : [];
   const total = values.reduce((sum, value) => sum + (Number(value) || 0), 0);
   const value = Number(context.parsed) || 0;
   const percent = total > 0 ? ((value / total) * 100).toFixed(1) : "0.0";
+  if (masked) return " " + context.label + "：" + percent + "%";
   return (
     " " +
     context.label +
@@ -82,6 +83,7 @@ const renderExpenseChart = (
   dashboardScope,
   dashboardMonth,
   billingPeriod,
+  masked,
 ) => {
   const prepared = prepareChartCanvas(instanceRef, canvasId);
   instanceRef = prepared.instanceRef;
@@ -137,51 +139,73 @@ const renderExpenseChart = (
     return instanceRef;
   }
 
+  const sorted = Object.keys(exp)
+    .map((cat) => ({ cat: cat, amount: exp[cat] }))
+    .sort((a, b) => b.amount - a.amount);
+  const top = sorted.slice(0, 6);
+  const rest = sorted.slice(6).reduce((sum, item) => sum + item.amount, 0);
+  if (rest > 0) top.push({ cat: "其他", amount: rest });
+  const barColors = [
+    getThemeChartColor("--primary-600-hex", "#8A7163"),
+    getThemeChartColor("--accent-500-hex", "#A67C5E"),
+    "#8FA89A",
+    "#C2A878",
+    "#A26769",
+    "#6D6875",
+    "#9B9B7A",
+  ];
   instanceRef = new Chart(prepared.ctx, {
-    type: "doughnut",
+    type: "bar",
     data: {
-      labels: Object.keys(exp),
+      labels: top.map((item) => item.cat),
       datasets: [
         {
-          data: Object.values(exp),
-          backgroundColor: [
-            getThemeChartColor("--primary-600-hex", "#8A7163"),
-            getThemeChartColor("--accent-500-hex", "#A67C5E"),
-            "#8FA89A",
-            "#C2A878",
-            "#A26769",
-            "#6D6875",
-            "#9B9B7A",
-            "#BC8A6A",
-          ],
+          data: top.map((item) => item.amount),
+          backgroundColor: top.map((item, index) => barColors[index % barColors.length]),
           borderWidth: 0,
-          hoverOffset: 4,
+          borderRadius: 6,
+          barThickness: 14,
         },
       ],
     },
     options: {
-      cutout: "65%",
+      indexAxis: "y",
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
-        legend: {
-          position: "right",
-          labels: {
-            color: "#3A3A36",
-            usePointStyle: true,
-            boxWidth: 8,
-            font: { size: 11 },
-            generateLabels: doughnutLegendLabels,
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: (context) => {
+              const value = Number(context.parsed.x) || 0;
+              const percent = tot > 0 ? ((value / tot) * 100).toFixed(1) : "0.0";
+              return masked
+                ? " " + context.label + "：" + percent + "%"
+                : " " + context.label + "：$" + Math.round(value).toLocaleString() + "（" + percent + "%）";
+            },
           },
         },
-        tooltip: { callbacks: { label: doughnutTooltipLabel } },
+      },
+      scales: {
+        x: {
+          ticks: {
+            color: "#62625C",
+            maxTicksLimit: 4,
+            callback: (value) => masked ? "" : "$" + Math.round(Number(value) || 0).toLocaleString(),
+          },
+          grid: { color: "rgba(138,129,114,0.14)" },
+        },
+        y: {
+          ticks: { color: "#3A3A36", font: { size: 11 } },
+          grid: { display: false },
+        },
       },
     },
   });
   return instanceRef;
 };
 
-const renderAssetChart = (instanceRef, canvasId, cTot, sTot, fTot, rTot) => {
+const renderAssetChart = (instanceRef, canvasId, cTot, sTot, fTot, rTot, masked) => {
   const prepared = prepareChartCanvas(instanceRef, canvasId);
   instanceRef = prepared.instanceRef;
   if (!prepared.canvas) return instanceRef;
@@ -227,17 +251,18 @@ const renderAssetChart = (instanceRef, canvasId, cTot, sTot, fTot, rTot) => {
             color: "#3A3A36",
             usePointStyle: true,
             boxWidth: 8,
+            font: { size: 11 },
             generateLabels: doughnutLegendLabels,
           },
         },
-        tooltip: { callbacks: { label: doughnutTooltipLabel } },
+        tooltip: { callbacks: { label: doughnutTooltipLabel(masked) } },
       },
     },
   });
   return instanceRef;
 };
 
-const renderNetWorthChart = (instanceRef, canvasId, histLabels, histData) => {
+const renderNetWorthChart = (instanceRef, canvasId, histLabels, histData, masked) => {
   const prepared = prepareChartCanvas(instanceRef, canvasId);
   instanceRef = prepared.instanceRef;
   if (!prepared.canvas) return instanceRef;
@@ -269,8 +294,10 @@ const renderNetWorthChart = (instanceRef, canvasId, histLabels, histData) => {
         tooltip: {
           callbacks: {
             label: (context) =>
-              " 淨資產：$" +
-              Math.round(Number(context.parsed.y) || 0).toLocaleString(),
+              masked
+                ? " 淨資產：＊＊＊"
+                : " 淨資產：$" +
+                  Math.round(Number(context.parsed.y) || 0).toLocaleString(),
           },
         },
       },
@@ -281,6 +308,7 @@ const renderNetWorthChart = (instanceRef, canvasId, histLabels, histData) => {
             color: "#62625C",
             maxTicksLimit: 6,
             callback: (value) => {
+              if (masked) return "";
               const amount = Number(value) || 0;
               if (Math.abs(amount) >= 10000) {
                 return "$" + Math.round(amount / 1000) + "k";
@@ -346,7 +374,7 @@ const renderProjectChart = (chartInstance, canvasId, projectStats) => {
             generateLabels: doughnutLegendLabels,
           },
         },
-        tooltip: { callbacks: { label: doughnutTooltipLabel } },
+        tooltip: { callbacks: { label: doughnutTooltipLabel(masked) } },
       },
       cutout: "65%",
     },
