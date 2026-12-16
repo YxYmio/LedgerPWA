@@ -360,15 +360,49 @@ const SyncService = {
       if (typeof onPlainDriveMigrationComplete === "function")
         onPlainDriveMigrationComplete();
     };
+    // 收據圖片隨 Drive 備份：進階模式只上傳加密圖片；一般模式明文（與帳本相同等級）。
+    const collectReceiptImages = async () => {
+      const images = {};
+      if (!StorageDB || !StorageDB.getImg) return images;
+      const ids = [...new Set((data.transactions || []).map((tx) => tx && tx.receipt_image_id).filter(Boolean))];
+      for (const id of ids) {
+        try {
+          let img = await StorageDB.getImg(id);
+          if (!img) continue;
+          if (isAdvancedEncryption() && typeof img === "string" && img.startsWith("data:image")) {
+            if (!hasEncryptionSession()) {
+              const locked = new Error("PIN 尚未解鎖，已停止上傳以避免收據圖片明文外洩");
+              locked.isPinLocked = true;
+              throw locked;
+            }
+            img = await CryptoUtils.encryptImageValue(img, encryptionState.dataKeyBytes);
+            await StorageDB.setImg(id, img).catch(() => {});
+          }
+          images[id] = img;
+        } catch (e) { if (e && e.isPinLocked) throw e; }
+      }
+      return images;
+    };
+    const restoreReceiptImages = async (cloudData) => {
+      if (!cloudData || !cloudData.receipt_images || typeof cloudData.receipt_images !== "object") return;
+      if (StorageDB && StorageDB.setImg) {
+        for (const [id, img] of Object.entries(cloudData.receipt_images)) {
+          if (typeof img === "string" && img) await StorageDB.setImg(id, img).catch(() => {});
+        }
+      }
+      delete cloudData.receipt_images;
+    };
     const buildUploadBody = async () => {
+      const receiptImages = await collectReceiptImages();
+      const payload = Object.assign({}, data, { receipt_images: receiptImages });
       if (!isAdvancedEncryption() && (!cloudEncrypted || allowPlainDriveMigration()))
-        return JSON.stringify(data);
+        return JSON.stringify(payload);
       if (!hasEncryptionSession()) {
         const locked = new Error("PIN 尚未解鎖，已停止上傳以避免明文外洩");
         locked.isPinLocked = true;
         throw locked;
       }
-      return CryptoUtils.encryptEnvelope(JSON.stringify(data), activePin(), {
+      return CryptoUtils.encryptEnvelope(JSON.stringify(payload), activePin(), {
         dataKeyBytes: encryptionState.dataKeyBytes || null,
         keyring: encryptionState.keyring || settings.pinKeyring || null,
       });
@@ -387,7 +421,7 @@ const SyncService = {
         // 使用者已明確準備救援（救援碼 + 新 PIN）時，必須優先走救援重建，
         // 不能被既有 PIN session（含一般模式防窺 PIN）先解密而繞過切換進階／設定新 PIN。
         const recoveryPrepared = !!encryptionState.prepared ||
-          (/^\d{4}$/.test(String(encryptionState.newPin || "")) &&
+          (CryptoUtils.isValidSecret(encryptionState.newPin) &&
             String(encryptionState.recoveryCode || "").trim());
         if (recoveryPrepared && typeof recoverCloudEncryption === "function") {
           let recovered = await recoverCloudEncryption(raw, encryptionState);
@@ -542,6 +576,7 @@ const SyncService = {
             typeof cloudData === "object" &&
             (cloudData.accounts || cloudData.transactions)
           ) {
+            await restoreReceiptImages(cloudData);
             let mergeResult = this.mergeData(data, cloudData);
             if (typeof setupDefaultData === "function")
               setupDefaultData(data, typeof DEFAULT_CATEGORIES !== "undefined" ? DEFAULT_CATEGORIES : {});

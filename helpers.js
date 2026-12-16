@@ -1308,6 +1308,30 @@ const CryptoUtils = {
     });
   },
 
+  isValidSecret(secret) {
+    const s = String(secret || "").trim();
+    return /^\d{4}$/.test(s) || s.length >= 10;
+  },
+
+  isEncryptedImageValue(value) {
+    const parsed = this.parseEncryptedPayload(value);
+    return !!(parsed && parsed.kadu_img_enc === 1 && parsed.v === 2 &&
+      Array.isArray(parsed.i) && Array.isArray(parsed.c));
+  },
+
+  async encryptImageValue(dataUrl, dataKeyBytes) {
+    if (this.isEncryptedImageValue(dataUrl)) return dataUrl;
+    const payload = JSON.parse(await this.encryptWithDataKey(String(dataUrl), dataKeyBytes));
+    return JSON.stringify({ kadu_img_enc: 1, v: 2, i: payload.i, c: payload.c });
+  },
+
+  async decryptImageValue(value, dataKeyBytes) {
+    if (typeof value === "string" && value.startsWith("data:image")) return value;
+    if (!this.isEncryptedImageValue(value) || !dataKeyBytes) return null;
+    const parsed = this.parseEncryptedPayload(value);
+    return this.decryptWithDataKey({ v: 2, i: parsed.i, c: parsed.c }, dataKeyBytes);
+  },
+
   async decryptWithDataKey(value, dataKeyBytes) {
     try {
       const parsed = typeof value === "string" ? JSON.parse(value) : value;
