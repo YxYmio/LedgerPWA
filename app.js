@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.54"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.55"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -950,7 +950,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const qaList = ref([
       {
         q: "Q1：資料存在哪裡？安全嗎？",
-        a: "卡度記帳是純前端應用，資料存於設備本機 (IndexedDB)，也可同步到您自己的 Google Drive。一般模式（建議）像多數 App：Google 登入即可同步，PIN 只是防窺鎖，忘記可重設且不刪資料；但拿到已解鎖裝置或 Google 帳號的人可能看到資料。進階加密模式會另外加密本機帳本與 Drive 備份（收據圖片目前未加密、Drive 同步不含圖片，JSON 匯出才包含圖片），忘記 PIN 必須用救援碼，兩者都遺失便無法還原。",
+        a: "卡度記帳是純前端應用，資料存於設備本機 (IndexedDB)，也可同步到您自己的 Google Drive。一般模式（建議）像多數 App：Google 登入即可同步，PIN 只是防窺鎖，忘記可重設且不刪資料；但拿到已解鎖裝置或 Google 帳號的人可能看到資料。進階加密模式會另外加密本機帳本、收據圖片與 Drive 備份（含加密圖片），可用 4 位 PIN 或 10 字以上長密碼（建議 12 字以上）；一般模式收據圖片未加密。忘記 PIN／長密碼必須用救援碼，兩者都遺失便無法還原。",
       },
       {
         q: "Q2：什麼是「公款代墊」與「報銷入帳」？",
@@ -1072,6 +1072,30 @@ data.fixed_assets = data.fixed_assets.filter(
     const isAdvancedEncryption = () =>
       settings.securityMode === "advanced" && !!settings.pinEnabled &&
       hasValidPinKeyring(settings.pinKeyring);
+    // 供 lazy-base64 指令解密收據圖片（進階模式）；一般模式明文直接回傳。
+    if (typeof window !== "undefined") {
+      window.__kaduDecryptReceiptImage = async (value) => {
+        if (typeof value === "string" && value.startsWith("data:image")) return value;
+        return CryptoUtils.decryptImageValue(value, sessionDataKeyBytes);
+      };
+    }
+    // 啟用進階加密後，把既有明文圖片逐張加密；失敗保留原圖不刪。
+    const encryptExistingReceiptImages = async () => {
+      if (!sessionDataKeyBytes || typeof StorageDB === "undefined") return 0;
+      const ids = new Set();
+      (data.transactions || []).forEach((tx) => { if (tx && tx.receipt_image_id) ids.add(tx.receipt_image_id); });
+      let count = 0;
+      for (const id of ids) {
+        try {
+          const img = await StorageDB.getImg(id);
+          if (typeof img === "string" && img.startsWith("data:image")) {
+            await StorageDB.setImg(id, await CryptoUtils.encryptImageValue(img, sessionDataKeyBytes));
+            count++;
+          }
+        } catch (e) {}
+      }
+      return count;
+    };
     const hasPendingDrivePlainMigration = () =>
       !!(
         settings.pendingDrivePlainMigrationBooks &&
@@ -1254,7 +1278,11 @@ data.fixed_assets = data.fixed_assets.filter(
         // 壓縮成最大 800px 且品質 60% 的輕量 JPEG
         const base64Str = await compressImage(file, 800, 800, 0.6);
         const imgId = makeUniqueId("img_");
-        await StorageDB.setImg(imgId, base64Str); // 將實體 Base64 抽離寫入 IndexedDB
+        // 進階加密：圖片以資料金鑰加密後才落地；一般模式明文（FAQ 明示）。
+        const storedImg = isAdvancedEncryption() && sessionDataKeyBytes
+          ? await CryptoUtils.encryptImageValue(base64Str, sessionDataKeyBytes)
+          : base64Str;
+        await StorageDB.setImg(imgId, storedImg);
         newTx.receiptImageId = imgId;
         newTx.receiptImage = base64Str; // 僅保留一份供畫面上即時預覽使用
       } catch (err) {
@@ -1902,6 +1930,7 @@ trackDeletion(id);
           memberIndex(stl.to),
           Number(stl.amount) || 0,
         ]),
+        { createdAt: Date.now() },
       ];
     };
 
@@ -2337,6 +2366,9 @@ trackDeletion(id);
             a: stl && stl[2] ? Number(stl[2]) || 0 : 0,
           })),
           memberCount: members.length,
+          createdAt: parsed[6] && Number(parsed[6].createdAt) ? Number(parsed[6].createdAt) : null,
+          isOldShare: !!(parsed[6] && Number(parsed[6].createdAt) &&
+            Date.now() - Number(parsed[6].createdAt) > 30 * 86400000),
         };
       }
       if (Array.isArray(parsed)) {
@@ -4271,7 +4303,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.54");
+      reportWorker = new Worker("./worker.js?v=1.1.55");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -7900,8 +7932,8 @@ tx.scope = editingTx.scope;
 
     const prepareCloudRecovery = async () => {
       if (encryptedBackupLocked.value || !dataLoaded.value) return alert("⚠️ 本機加密備份尚未解鎖，已取消雲端救援同步，避免覆寫原備份。請先用 PIN 或救援碼解鎖本機帳本。");
-      if (!/^\d{4}$/.test(String(cloudRecovery.newPin || "").trim()))
-        return alert("請先設定新的 4 位數字 PIN。");
+      if (!CryptoUtils.isValidSecret(cloudRecovery.newPin))
+        return alert("請先設定新的 4 位數字 PIN，或 10 字以上長密碼（建議 12 字以上）。");
       if (CryptoUtils.normalizeRecoveryCode(cloudRecovery.code).length !== 26)
         return alert("請輸入完整救援碼。舊版加密備份已不支援，請改用 JSON 匯入或重置測試資料。");
       cloudRecovery.prepared = true;
@@ -7912,7 +7944,7 @@ tx.scope = editingTx.scope;
     const recoverCloudEncryption = async (raw) => {
       const newPin = String(cloudRecovery.newPin || "").trim();
       const recoveryCode = String(cloudRecovery.code || "").trim();
-      if (!/^\d{4}$/.test(newPin)) return null;
+      if (!CryptoUtils.isValidSecret(newPin)) return null;
       if (CryptoUtils.normalizeRecoveryCode(recoveryCode).length !== 26) return null;
       let parsed = null;
       try { parsed = typeof raw === "string" ? JSON.parse(raw) : raw; } catch (e) { return null; }
@@ -8525,8 +8557,8 @@ tx.scope = editingTx.scope;
         return;
       }
       const entered = String(pinInput.value || "").trim();
-      if (!/^\d{4}$/.test(entered)) {
-        pinError.value = "請輸入 4 位數字 PIN。";
+      if (!CryptoUtils.isValidSecret(entered)) {
+        pinError.value = "請輸入 4 位數字 PIN，或進階加密的長密碼。";
         return;
       }
       if (encryptedBackupLocked.value) {
@@ -8582,6 +8614,7 @@ tx.scope = editingTx.scope;
       saveSettings(false);
       isUnlocked.value = true;
       await initData();
+      if (isAdvancedEncryption()) encryptExistingReceiptImages().catch(() => {});
     };
 
     const unlockWithRecoveryCode = async () => {
@@ -8590,8 +8623,8 @@ tx.scope = editingTx.scope;
         return;
       }
       const newPin = String(recoveryNewPin.value || "").trim();
-      if (!/^\d{4}$/.test(newPin)) {
-        pinError.value = "請設定新的 4 位數字 PIN。";
+      if (!CryptoUtils.isValidSecret(newPin)) {
+        pinError.value = "請設定新的 4 位數字 PIN，或 10 字以上長密碼（建議 12 字以上）。";
         return;
       }
       if (CryptoUtils.normalizeRecoveryCode(recoveryCodeInput.value).length !== 26) {
@@ -8779,9 +8812,9 @@ tx.scope = editingTx.scope;
     const startPinRecoverySetup = async (mode) => {
       if (encryptedBackupLocked.value || !dataLoaded.value) return alert("⚠️ 本機加密備份尚未解鎖，不能變更安全模式。");
       if (pinMigrationBusy || pendingPinRecovery) return;
-      if (sessionPin.length !== 4) {
+      if (!CryptoUtils.isValidSecret(sessionPin)) {
         isPinSettingOpen.value = true;
-        return alert("啟用進階加密前，請先輸入 4 位數字 PIN。");
+        return alert("啟用進階加密前，請先設定 4 位數字 PIN，或 10 字以上長密碼（建議 12 字以上）。");
       }
       if (mode === "rotate" && (!settings.pinKeyring || !sessionDataKeyBytes)) {
         return alert("請先解鎖 App，才能重新產生救援碼。");
@@ -8897,6 +8930,7 @@ tx.scope = editingTx.scope;
           settings.pinVerifier = await CryptoUtils.createPinVerifier(sessionPin);
         saveSettings(false);
         sessionDataKeyBytes = pending.dataKeyBytes;
+        await encryptExistingReceiptImages();
         pendingPinRecovery = null;
         pinRecoverySetup.recoveryCode = "";
         showPinRecoverySetup.value = false;
@@ -8986,11 +9020,11 @@ tx.scope = editingTx.scope;
       const oldEnabled = settings.pinEnabled;
       if (pinMigrationBusy || desired === oldEnabled) return;
       if (desired) {
-        if (sessionPin.length !== 4 && !settings.pinVerifier) {
+        if (!CryptoUtils.isValidSecret(sessionPin) && !settings.pinVerifier) {
           settings.pinEnabled = oldEnabled;
           if (event && event.target) event.target.checked = oldEnabled;
           isPinSettingOpen.value = true;
-          return alert("請先在下方輸入 4 位數字 PIN，再開啟 App 防窺鎖。");
+          return alert("請先在下方設定 4 位數字 PIN 或長密碼，再開啟 App 防窺鎖。");
         }
         settings.securityMode = settings.securityMode === "advanced" ? "advanced" : "simple";
         settings.pinEnabled = true;
@@ -9014,11 +9048,11 @@ tx.scope = editingTx.scope;
       const oldPin = sessionPin;
       const newPin = String(event && event.target ? event.target.value : "").trim();
       if (pinMigrationBusy || !newPin) return;
-      if (!/^\d{4}$/.test(newPin)) {
+      if (!CryptoUtils.isValidSecret(newPin)) {
         if (event && event.target) event.target.value = "";
-        return alert("PIN 碼必須為 4 位數字，原 PIN 未變更。");
+        return alert("請設定 4 位數字 PIN，或 10 字以上長密碼（進階加密建議 12 字以上、含英數）。原 PIN 未變更。");
       }
-      if (isAdvancedEncryption() && (oldPin.length !== 4 || !sessionDataKeyBytes)) {
+      if (isAdvancedEncryption() && (!CryptoUtils.isValidSecret(oldPin) || !sessionDataKeyBytes)) {
         if (event && event.target) event.target.value = "";
         return alert("請先用 PIN 或救援碼解鎖 App，才能變更進階加密 PIN。");
       }
@@ -9059,14 +9093,17 @@ tx.scope = editingTx.scope;
     };
 
     const exportData = async () => {
-      if (isAdvancedEncryption() && !confirm("⚠️ JSON 匯出是未加密明文（含收據圖片），拿到檔案的人可直接讀取帳本。請只保存在安全位置。確定匯出？"))
+      if (isAdvancedEncryption() && !confirm("⚠️ JSON 匯出的帳本內容是未加密明文（進階模式收據圖片維持加密），拿到檔案的人可直接讀取帳本。請只保存在安全位置。確定匯出？"))
         return false;
       // 收據圖片納入 JSON 備份，避免換機／還原後圖片遺失。
       const receiptImages = {};
       try {
         const ids = [...new Set((data.transactions || []).map((tx) => tx && tx.receipt_image_id).filter(Boolean))];
         for (const id of ids) {
-          const img = await StorageDB.getImg(id);
+          let img = await StorageDB.getImg(id);
+          if (img && isAdvancedEncryption() && sessionDataKeyBytes &&
+              typeof img === "string" && img.startsWith("data:image"))
+            img = await CryptoUtils.encryptImageValue(img, sessionDataKeyBytes);
           if (img) receiptImages[id] = img;
         }
       } catch (e) { console.warn("收據圖片匯出失敗", e); }
@@ -10717,7 +10754,10 @@ app.directive("lazy-base64", {
             el.src = tx.receipt_image;
           } else if (tx.receipt_image_id) {
             try {
-              let dataSrc = await StorageDB.getImg(tx.receipt_image_id);
+              let stored = await StorageDB.getImg(tx.receipt_image_id);
+              let dataSrc = window.__kaduDecryptReceiptImage
+                ? await window.__kaduDecryptReceiptImage(stored)
+                : stored;
               if (dataSrc) el.src = dataSrc;
             } catch (e) {
               console.warn("圖片載入失敗", e);
