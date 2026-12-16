@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.55"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.56"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -36,7 +36,7 @@ const app = createApp({
       }
     };
 
-    const activeTab = ref("dashboard");
+    const activeTab = ref(window.location.hash === "#entry" ? "entry" : "dashboard");
     const isDrawerOpen = ref(false);
     const resetPin = async () => {
       if (encryptedBackupLocked.value && !unsupportedBackupLocked.value) {
@@ -4303,7 +4303,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.55");
+      reportWorker = new Worker("./worker.js?v=1.1.56");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -4876,10 +4876,21 @@ id: makeUniqueId("tx_"),
         return alert("系統至少須保留一個帳本，無法刪除！");
       }
       if (
-        !confirm("確定要永久刪除此帳本及其所有本機儲存紀錄？此操作無法復原！")
+        !confirm("確定要永久刪除此帳本及其所有本機儲存紀錄？此操作無法復原！\n\n注意：Google Drive 上的備份檔不會自動刪除，如需刪除請到 Drive 手動處理；本機收據圖片會一併清除。")
       )
         return;
 
+      // 清除此帳本引用的本機收據圖片（目前帳本可直接取得；其他帳本盡力解析備份）
+      try {
+        const collectImgIds = (obj) => ((obj && obj.transactions) || []).map((tx) => tx && tx.receipt_image_id).filter(Boolean);
+        let imgIds = targetId === currentBookId.value ? collectImgIds(data) : [];
+        if (!imgIds.length && typeof StorageDB !== "undefined" && StorageDB.get) {
+          StorageDB.get("ledger_backup_" + targetId).then((raw) => {
+            try { collectImgIds(typeof raw === "string" ? JSON.parse(raw) : raw).forEach((id) => StorageDB.removeImg(id).catch(() => {})); } catch (e) {}
+          }).catch(() => {});
+        }
+        imgIds.forEach((id) => { if (StorageDB.removeImg) StorageDB.removeImg(id).catch(() => {}); });
+      } catch (e) {}
       // 同步刪除 IndexedDB 裡面的備份
       if (typeof StorageDB !== "undefined" && StorageDB.remove) {
         StorageDB.remove("ledger_backup_" + targetId);
@@ -6484,6 +6495,20 @@ tx.scope = editingTx.scope;
       return true;
     };
 
+    let qrLibraryPromise = null;
+    const ensureQrLibrary = () => {
+      if (typeof Html5Qrcode !== "undefined") return Promise.resolve(true);
+      if (qrLibraryPromise) return qrLibraryPromise;
+      qrLibraryPromise = new Promise((resolve) => {
+        const script = document.createElement("script");
+        script.src = "./lib/html5-qrcode.min.js";
+        script.onload = () => resolve(typeof Html5Qrcode !== "undefined");
+        script.onerror = () => { qrLibraryPromise = null; resolve(false); };
+        document.head.appendChild(script);
+      });
+      return qrLibraryPromise;
+    };
+
     const createQrScanner = (elementId) => {
       const config = {
         experimentalFeatures: { useBarCodeDetectorIfSupported: false },
@@ -6500,7 +6525,7 @@ tx.scope = editingTx.scope;
     // 備援引擎不用 html5-qrcode 的相機模式（其裁切會縮到 CSS 像素且框座標
     // 與 cover 預覽不一致）；改用自有正方形框裁切 1080px 後交給其解碼器。
     const startFallbackScannerCamera = async (generation) => {
-      if (typeof Html5Qrcode === "undefined") return false;
+      if (!(await ensureQrLibrary())) return false;
       const cameraId = await chooseRearCameraId();
       if (generation !== scannerGeneration || !showScannerModal.value) return true;
       const stream = await getScannerCameraStream(cameraId);
@@ -6848,7 +6873,7 @@ tx.scope = editingTx.scope;
           }
         } catch (e) {}
       }
-      if (typeof Html5Qrcode === "undefined") return { invoice: "", decoded: decoded };
+      if (!(await ensureQrLibrary())) return { invoice: "", decoded: decoded };
       for (const variant of variants) {
         const scanner = createQrScanner("qr-file-reader");
         try {
@@ -9498,6 +9523,8 @@ tx.scope = editingTx.scope;
             // ==========================================
             // 【第二道防線】明細匯入模式選擇 (雙軌安全確認)
             // ==========================================
+            // 匯入前自動快照目前帳本（IndexedDB），誤操作可由支援流程還原
+            try { await StorageDB.set("ledger_preimport_snapshot_" + currentBookId.value, JSON.stringify({ savedAt: new Date().toISOString(), data: data })); } catch (e) {}
             const doMerge = confirm(
               "📂 發現有效帳本備份檔！\n\n您的「自訂帳戶與分類」已安全保留。\n針對「交易明細」，您想要【合併新增】還是【完全覆蓋】？\n\n👉 點擊「確定」智慧合併：保留現有明細，僅補入新明細 (防重複)\n👉 點擊「取消」進入完全覆蓋選項",
             );
