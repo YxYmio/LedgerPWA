@@ -1,3 +1,6 @@
+// 圖表不播進場動畫：開啟與切換分頁直接呈現，避免每次重畫閃動。
+if (typeof Chart !== "undefined" && Chart.defaults) Chart.defaults.animation = false;
+
 const getThemeChartColor = (name, fallback) => {
   try {
     const value = getComputedStyle(document.documentElement)
