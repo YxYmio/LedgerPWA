@@ -30,7 +30,7 @@
     <link rel="apple-touch-icon" href="./logo.png" />
 
     <!-- PWA Manifest 實體綁定 -->
-    <link rel="manifest" href="./manifest.json?v=1.1.52" />
+    <link rel="manifest" href="./manifest.json?v=1.1.53" />
 
     <script>
       (function () {
@@ -45,7 +45,7 @@
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.52" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.53" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -67,6 +67,26 @@
           var details = recovery.querySelector("details");
           if (details) details.open = false;
         }
+      };
+      // 單層 splash：與 manifest background_color 同為近白，只顯示 Logo 與名稱，
+      // 資料載入期間改由總覽骨架畫面承接，不再閃「載入中＋版本號」黑畫面。
+      window.hideLedgerSplash = function () {
+        if (window.__ledgerLoadingRecoveryTimer) window.clearTimeout(window.__ledgerLoadingRecoveryTimer);
+        window.hideLedgerLoadingRecovery();
+        var loading = document.getElementById("native-loading");
+        if (!loading || loading.style.display === "none") return;
+        loading.classList.add("is-hidden");
+        window.setTimeout(function () { loading.style.display = "none"; }, 200);
+      };
+      window.showLedgerSkeleton = function () {
+        var skeleton = document.getElementById("dashboard-skeleton");
+        if (skeleton) { skeleton.classList.remove("is-hidden"); skeleton.style.display = "block"; }
+      };
+      window.hideLedgerSkeleton = function () {
+        var skeleton = document.getElementById("dashboard-skeleton");
+        if (!skeleton || skeleton.style.display === "none") return;
+        skeleton.classList.add("is-hidden");
+        window.setTimeout(function () { skeleton.style.display = "none"; }, 200);
       };
       window.reloadLedgerApp = function () {
         window.location.reload();
@@ -169,7 +189,7 @@
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.52"></script>
+    <script src="./syncService.js?v=1.1.53"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -314,13 +334,11 @@
   <body
     class="bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-200 select-none"
   >
-    <!-- 一般 App 載入畫面：正常啟動只顯示品牌與進度；救援入口僅逾時或錯誤時出現 -->
-    <div id="native-loading" class="native-overlay native-loading" role="status" aria-label="Kadu 卡度記帳載入中">
+    <!-- 單層啟動畫面：近白底與 manifest 一致，只顯示 Logo 與名稱；救援入口僅逾時或錯誤時出現 -->
+    <div id="native-loading" class="native-overlay native-loading" role="status" aria-label="Kadu 卡度記帳">
       <img class="native-loading-logo" src="./logo.png" alt="Kadu 卡度記帳" />
       <h1 class="native-loading-name">Kadu｜卡度記帳</h1>
-      <div class="spinner" aria-hidden="true"></div>
-      <h2 id="native-loading-title" class="native-loading-title">載入中</h2>
-      <div class="native-loading-version">v1.1.52</div>
+      <h2 id="native-loading-title" class="native-loading-title" hidden></h2>
       <section id="native-loading-recovery" class="native-recovery" hidden style="display: none" aria-label="載入救援">
         <p>載入時間較久，可以先重新載入。</p>
         <button type="button" onclick="window.reloadLedgerApp()" class="btn-recovery-primary">重新載入</button>
@@ -331,6 +349,18 @@
           <button type="button" onclick="window.clearLedgerPwaCache(true)" class="btn-recovery-danger">清空本機資料重置（危險）</button>
         </details>
       </section>
+    </div>
+
+    <!-- 總覽骨架畫面：資料載入期間先站好卡片位置，只有灰色佔位、不含任何金額 -->
+    <div id="dashboard-skeleton" class="dashboard-skeleton" style="display: none" aria-hidden="true">
+      <div class="skeleton-inner">
+        <div class="skeleton-bar skeleton-bar-header"></div>
+        <div class="skeleton-row"><div class="skeleton-pill"></div><div class="skeleton-pill"></div><div class="skeleton-pill"></div></div>
+        <div class="skeleton-card"><div class="skeleton-line skeleton-line-sm"></div><div class="skeleton-line skeleton-line-lg"></div><div class="skeleton-line"></div><div class="skeleton-line skeleton-line-md"></div></div>
+        <div class="skeleton-card"><div class="skeleton-line skeleton-line-sm"></div><div class="skeleton-line"></div><div class="skeleton-line"></div><div class="skeleton-line skeleton-line-md"></div></div>
+        <div class="skeleton-card skeleton-card-dark"><div class="skeleton-line skeleton-line-sm"></div><div class="skeleton-line skeleton-line-lg"></div><div class="skeleton-line skeleton-line-md"></div></div>
+        <div class="skeleton-card"><div class="skeleton-line skeleton-line-sm"></div><div class="skeleton-line"></div><div class="skeleton-line skeleton-line-md"></div></div>
+      </div>
     </div>
 
     <div
@@ -852,6 +882,8 @@
             </button>
           </div>
         </header>
+        <div v-if="!isOnline" class="bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 text-xs font-bold text-center py-1.5 px-3" role="status">離線中，資料存在手機，連上網路後自動同步</div>
+        <div v-if="saveToast" class="fixed bottom-24 left-1/2 -translate-x-1/2 bg-slate-800/95 dark:bg-slate-100 text-white dark:text-slate-800 px-5 py-2.5 rounded-full shadow-lg z-[10000] text-sm font-bold" role="status">{{ saveToast }}</div>
         <!-- [新增] 背景資料加密/處理中提示 (防呆遮罩) -->
         <div
           v-if="isProcessingLocal"
@@ -1354,6 +1386,11 @@
                   <option value="personal">👤 個人</option>
                   <option value="family">🏠 家庭</option>
                 </select>
+              </div>
+              <div class="flex gap-2 -mt-1">
+                <button type="button" @click="setEntryDateOffset(0)" :class="isEntryDateOffset(0) ? 'bg-blue-600 text-white border-blue-600' : 'bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-600'" class="px-3.5 py-1.5 rounded-full border text-xs font-bold transition">今天</button>
+                <button type="button" @click="setEntryDateOffset(1)" :class="isEntryDateOffset(1) ? 'bg-blue-600 text-white border-blue-600' : 'bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-600'" class="px-3.5 py-1.5 rounded-full border text-xs font-bold transition">昨天</button>
+                <button type="button" @click="setEntryDateOffset(2)" :class="isEntryDateOffset(2) ? 'bg-blue-600 text-white border-blue-600' : 'bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-600'" class="px-3.5 py-1.5 rounded-full border text-xs font-bold transition">前天</button>
               </div>
 
               <!-- 支出模式 -->
@@ -2440,6 +2477,23 @@
                   class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none font-mono bg-slate-50 dark:text-white"
                  aria-label="historyFilter.dateTo" />
               </div>
+              <div class="flex gap-2">
+                <select v-model="historyFilter.category" class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white" aria-label="分類篩選">
+                  <option value="">全部分類</option>
+                  <option v-for="cat in expenseCategories" :key="'exp-' + cat" :value="cat">{{ cat }}</option>
+                  <option v-for="cat in incomeCategories" :key="'inc-' + cat" :value="cat">{{ cat }}</option>
+                </select>
+                <select v-model="historyFilter.filterAccountId" class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white" aria-label="帳戶篩選">
+                  <option value="">全部帳戶</option>
+                  <option v-for="acc in paymentAccounts" :key="acc && acc.id ? acc.id : ''" :value="acc && acc.id ? acc.id : ''">{{ acc && acc.name ? acc.name : '' }}</option>
+                </select>
+              </div>
+              <div class="flex gap-2 items-center text-sm">
+                <input type="number" inputmode="decimal" v-model="historyFilter.amountMin" placeholder="金額下限" class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none font-mono bg-slate-50 dark:text-white" aria-label="金額下限" />
+                <span class="text-slate-400 font-bold">至</span>
+                <input type="number" inputmode="decimal" v-model="historyFilter.amountMax" placeholder="金額上限" class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none font-mono bg-slate-50 dark:text-white" aria-label="金額上限" />
+                <button type="button" @click="clearHistoryFilters" class="px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold whitespace-nowrap">清除篩選</button>
+              </div>
             </div>
 
             <div class="flex justify-between items-center mt-2 px-1">
@@ -2468,7 +2522,10 @@
                 <circle cx="11" cy="11" r="8" />
                 <path d="m21 21-4.3-4.3" />
               </svg>
-              查無符合條件的明細
+              <span v-if="data && data.transactions && data.transactions.length">查無符合條件的明細</span>
+              <span v-else>還沒有任何紀錄</span>
+              <button v-if="data && data.transactions && data.transactions.length" type="button" @click="clearHistoryFilters" class="mt-4 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-bold shadow">清除篩選</button>
+              <button v-else type="button" @click="changeTab('entry')" class="mt-4 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-bold shadow">新增第一筆</button>
             </div>
 
             <!-- [全新] 歷史明細容器：支援原生虛擬列表與物理選單 -->
@@ -3446,7 +3503,8 @@
                 v-if="!dashboardBudgets || Object.keys(dashboardBudgets).length === 0"
                 class="text-center text-slate-400 text-xs py-4 border border-dashed rounded-lg dark:border-slate-700"
               >
-                請設定下方各分類預算
+                <div>尚未設定預算</div>
+                <a href="#budget-setting" class="inline-block mt-3 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-bold shadow">設定預算</a>
               </div>
               <div
                 v-for="(b, cat) in dashboardBudgets"
@@ -3478,6 +3536,7 @@
 
             <!-- 預算設定區塊 (移至最下方) -->
             <div
+              id="budget-setting"
               class="bg-white dark:bg-slate-800 p-4 rounded-xl shadow-sm border dark:border-slate-700 mt-4"
             >
               <h3
@@ -4133,7 +4192,7 @@
                     <span class="w-14 text-right font-mono">{{ item.pct }}%</span>
                   </div>
                 </div>
-                <div v-else class="text-xs text-slate-400 text-center py-3">尚無持股配置</div>
+                <div v-else class="text-xs text-slate-400 text-center py-3"><div>尚無持股</div><button type="button" @click="changeTab('entry'); entryMode = 'invest'" class="mt-2 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-bold shadow">新增投資</button></div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3 pt-3 border-t dark:border-slate-700 text-xs">
                   <div>
                     <div class="font-bold text-slate-700 dark:text-slate-200 mb-1">幣別與匯率影響</div>
@@ -5317,6 +5376,13 @@
               </h2>
             </div>
 
+            <div class="p-3.5 rounded-xl border text-xs font-bold space-y-1" :class="backupStatusStale ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-900/30 dark:text-amber-100 dark:border-amber-800' : 'bg-white text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'">
+              <div>{{ lastJsonExportLabel }}</div>
+              <div>{{ lastGoogleSyncLabel }}</div>
+              <div v-if="backupStatusStale">{{ backupReminderText }}</div>
+            </div>
+
+            <div class="text-xs font-black tracking-widest text-slate-400 dark:text-slate-500 mt-2 mb-2">帳本與同步</div>
             <section>
               <h2
                 class="text-lg font-bold border-b dark:border-slate-700 pb-2 mb-3 flex items-center gap-2 text-slate-800 dark:text-white"
@@ -5698,7 +5764,7 @@
                   <path d="M3 5V19A9 3 0 0 0 21 19V5" />
                   <path d="M3 12A9 3 0 0 0 21 12" />
                 </svg>
-                安全與資料
+                安全
               </h2>
 
 <!-- PIN 碼設定與開關 (折疊面板設計) -->
@@ -5794,6 +5860,7 @@
                 </div>
               </div>
 
+              <div class="text-xs font-black tracking-widest text-slate-400 dark:text-slate-500 mt-2 mb-2">提醒</div>
                             <!-- 本機推播提醒設定 (Phase 4) -->
               <div
                 class="flex items-center justify-between border p-3.5 rounded-xl dark:border-slate-700 bg-white dark:bg-slate-800 mb-4 shadow-sm"
@@ -5813,7 +5880,7 @@
                 class="mb-3 p-3 rounded-xl border text-xs font-bold"
                 :class="backupReminder ? 'bg-blue-50 text-blue-800 border-blue-200 dark:bg-blue-900/30 dark:text-blue-100 dark:border-blue-800' : 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'"
               >
-                {{ lastJsonExportLabel }}<span v-if="backupReminder">｜{{ backupReminderText }}</span>
+                {{ lastJsonExportLabel }}｜{{ lastGoogleSyncLabel }}<span v-if="backupReminder">｜{{ backupReminderText }}</span>
               </div>
               <div class="text-sm font-bold text-slate-700 dark:text-slate-300 mt-5 mb-3">資料管理</div>
               <div class="grid grid-cols-2 gap-3 mb-4">
@@ -9495,10 +9562,10 @@
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.52"></script>
-    <script src="./helpers.js?v=1.1.52"></script>
-    <script src="./reports.js?v=1.1.52"></script>
-    <script src="./charts.js?v=1.1.52"></script>
-    <script src="./app.js?v=1.1.52"></script>
+    <script src="./constants.js?v=1.1.53"></script>
+    <script src="./helpers.js?v=1.1.53"></script>
+    <script src="./reports.js?v=1.1.53"></script>
+    <script src="./charts.js?v=1.1.53"></script>
+    <script src="./app.js?v=1.1.53"></script>
   </body>
 </html>

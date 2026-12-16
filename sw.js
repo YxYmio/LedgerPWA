@@ -1,18 +1,18 @@
-const CACHE_NAME = "ledger-pwa-v1.1.52"; // 升級版本號以強制更新
+const CACHE_NAME = "ledger-pwa-v1.1.53"; // 升級版本號以強制更新
 
 // 核心檔案使用版本參數，避免瀏覽器 HTTP cache 或舊 Service Worker 長期供應舊程式。
 const urlsToCache = [
   "./",
   "./index.html",
-  "./manifest.json?v=1.1.52",
-  "./styles.css?v=1.1.52",
-  "./constants.js?v=1.1.52",
-  "./helpers.js?v=1.1.52",
-  "./reports.js?v=1.1.52",
-  "./charts.js?v=1.1.52",
-  "./app.js?v=1.1.52",
-  "./syncService.js?v=1.1.52",
-  "./worker.js?v=1.1.52",
+  "./manifest.json?v=1.1.53",
+  "./styles.css?v=1.1.53",
+  "./constants.js?v=1.1.53",
+  "./helpers.js?v=1.1.53",
+  "./reports.js?v=1.1.53",
+  "./charts.js?v=1.1.53",
+  "./app.js?v=1.1.53",
+  "./syncService.js?v=1.1.53",
+  "./worker.js?v=1.1.53",
   "./logo.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
@@ -104,7 +104,8 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-// 3. 核心程式 network-first，確保部署後優先取得新版；離線才回退快取。
+// 3. 核心程式 cache-first：開啟不等待網路，背景再更新快取。
+// 新版部署由前端 update check 發現 waiting worker 後提示套用，不擋開啟。
 // 第三方 lib、圖示等靜態資源維持 stale-while-revalidate。
 self.addEventListener("fetch", (event) => {
   const request = event.request;
@@ -126,12 +127,20 @@ self.addEventListener("fetch", (event) => {
 
   if (isCoreRequest(request)) {
     event.respondWith(
-      fetch(request, { cache: "no-cache" })
-        .then(async (networkResponse) => {
-          await putInCache(request, networkResponse);
-          return networkResponse;
-        })
-        .catch(() => offlineResponse(request)),
+      caches.match(request, { ignoreSearch: true }).then((cachedResponse) => {
+        const revalidate = fetch(request, { cache: "no-cache" })
+          .then(async (networkResponse) => {
+            await putInCache(request, networkResponse);
+            return networkResponse;
+          })
+          .catch(() => cachedResponse || offlineResponse(request));
+        if (cachedResponse) {
+          // 背景更新快取，不擋本次開啟；waitUntil 確保 SW 不被提前回收。
+          event.waitUntil(revalidate.catch(() => {}));
+          return cachedResponse;
+        }
+        return revalidate;
+      }),
     );
     return;
   }

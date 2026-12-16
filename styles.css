@@ -234,7 +234,7 @@ input, select, textarea {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: #191918; /* 預設深色背景 */
+  background: #fafaf8; /* 與 manifest background_color 一致，啟動不閃黑 */
 }
 
 /* 系統啟動中的旋轉動畫 */
@@ -254,13 +254,19 @@ input, select, textarea {
   }
 }
 
-/* 一般 App 載入畫面 */
+/* 單層啟動畫面：近白底、Logo＋名稱，淡出接到總覽骨架／總覽 */
 .native-loading,
 .native-error {
   box-sizing: border-box;
   padding: 32px 24px;
-  color: #f8fafc;
+  color: #2c2c29;
   text-align: center;
+  transition: opacity 0.18s ease;
+}
+.native-loading.is-hidden,
+.dashboard-skeleton.is-hidden {
+  opacity: 0;
+  pointer-events: none;
 }
 .native-loading-logo {
   width: 88px;
@@ -270,7 +276,7 @@ input, select, textarea {
   margin-bottom: 18px;
 }
 .native-loading-name {
-  margin: 0 0 28px;
+  margin: 0;
   font-size: 1.5rem;
   line-height: 1.25;
   font-weight: 800;
@@ -280,15 +286,10 @@ input, select, textarea {
   margin-bottom: 16px;
 }
 .native-loading-title {
-  margin: 0;
+  margin: 20px 0 0;
   font-size: 1rem;
   font-weight: 600;
-  color: #e2e8f0;
-}
-.native-loading-version {
-  margin-top: 8px;
-  font-size: 0.8125rem;
-  color: #94a3b8;
+  color: #4c4c47;
 }
 .native-recovery {
   width: min(100%, 360px);
@@ -296,7 +297,7 @@ input, select, textarea {
   flex-direction: column;
   align-items: stretch;
   gap: 12px;
-  color: #e2e8f0;
+  color: #4c4c47;
   font-size: 0.9375rem;
 }
 .native-recovery[hidden] {
@@ -313,16 +314,64 @@ input, select, textarea {
 }
 .native-error-copy {
   max-width: 360px;
-  color: #cbd5e1;
+  color: #4c4c47;
 }
 .native-error-msg {
   max-width: 360px;
   margin: 14px 0 4px;
-  color: #fca5a5;
+  color: #9e4d3f;
   font-size: 0.8125rem;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+/* 總覽骨架畫面：灰色佔位先站好版面，資料填入不跳版；不含金額 */
+.dashboard-skeleton {
+  position: fixed;
+  inset: 0;
+  z-index: 99997;
+  background: #fafaf8;
+  overflow: hidden;
+  transition: opacity 0.18s ease;
+}
+.skeleton-inner {
+  max-width: 28rem;
+  margin: 0 auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.skeleton-bar-header { height: 52px; border-radius: 16px; }
+.skeleton-row { display: flex; gap: 8px; }
+.skeleton-pill { height: 34px; flex: 1; border-radius: 999px; }
+.skeleton-card {
+  background: #ffffff;
+  border-radius: 20px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 1px 3px rgba(44, 44, 41, 0.06);
+}
+.skeleton-card-dark { background: #e9e7e2; }
+.skeleton-line { height: 16px; border-radius: 8px; }
+.skeleton-line-sm { width: 34%; height: 13px; }
+.skeleton-line-md { width: 62%; }
+.skeleton-line-lg { width: 52%; height: 28px; border-radius: 10px; }
+.skeleton-bar, .skeleton-pill, .skeleton-line {
+  background: linear-gradient(90deg, #eceae6 25%, #f5f3f0 50%, #eceae6 75%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes skeleton-shimmer {
+  0% { background-position: 120% 0; }
+  100% { background-position: -80% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-bar, .skeleton-pill, .skeleton-line { animation: none; }
+  .native-loading, .dashboard-skeleton { transition: none; }
+}
+
 .btn-recovery-primary,
 .btn-recovery-secondary,
 .btn-recovery-danger {

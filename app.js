@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.52"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.53"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -114,6 +114,15 @@ const app = createApp({
       busy: false,
     });
     const syncStatus = ref("offline");
+    const isOnline = ref(typeof navigator === "undefined" || navigator.onLine !== false);
+    const saveToast = ref("");
+    let saveToastTimer = null;
+    const showSaveToast = (msg) => {
+      saveToast.value = msg || "已儲存";
+      if (saveToastTimer) clearTimeout(saveToastTimer);
+      saveToastTimer = setTimeout(() => { saveToast.value = ""; }, 2200);
+      try { if (navigator.vibrate) navigator.vibrate(15); } catch (e) {}
+    };
     const stockQuoteFailures = ref((() => {
       try {
         const parsed = JSON.parse(localStorage.getItem("ledger_stock_quote_failures") || "[]");
@@ -1050,6 +1059,7 @@ data.fixed_assets = data.fixed_assets.filter(
       booksIndex: [{ id: "default", name: "日常帳本" }],
       billingStartDay: 1,
       lastJsonExportAt: null,
+      lastGoogleSyncAt: null,
       theme: "system", // 新增深淺色模式設定
       appearanceTheme: "c",
     });
@@ -1227,6 +1237,13 @@ data.fixed_assets = data.fixed_assets.filter(
       receiptImage: null,
       receiptImageId: null, // 新增：用於紀錄 IndexedDB 的鍵值
     });
+    const entryDateForOffset = (offset) => {
+      const d = new Date();
+      d.setDate(d.getDate() - (Number(offset) || 0));
+      return typeof getLocalISODate === "function" ? getLocalISODate(d) : d.toISOString().split("T")[0];
+    };
+    const setEntryDateOffset = (offset) => { newTx.date = entryDateForOffset(offset); };
+    const isEntryDateOffset = (offset) => newTx.date === entryDateForOffset(offset);
     const isUploadingImage = ref(false);
 
     const handleReceiptUpload = async (e) => {
@@ -1496,7 +1513,23 @@ data.fixed_assets = data.fixed_assets.filter(
       scope: "all",
       dateFrom: "",
       dateTo: "",
+      category: "",
+      filterAccountId: "",
+      amountMin: "",
+      amountMax: "",
     });
+    const clearHistoryFilters = () => {
+      historyFilter.keyword = "";
+      historyFilter.accountId = "";
+      historyFilter.investSymbol = "";
+      historyFilter.scope = "all";
+      historyFilter.dateFrom = "";
+      historyFilter.dateTo = "";
+      historyFilter.category = "";
+      historyFilter.filterAccountId = "";
+      historyFilter.amountMin = "";
+      historyFilter.amountMax = "";
+    };
     const settingCategoryMode = ref("Expense");
     const newPreset = ref("");
     const newMainCat = ref("");
@@ -3395,6 +3428,13 @@ trackDeletion(id);
       if (isNaN(d.getTime())) return "尚未記錄 JSON 匯出";
       return "上次匯出 JSON：" + d.toLocaleDateString("zh-TW");
     });
+    const lastGoogleSyncLabel = computed(() => {
+      if (!settings.lastGoogleSyncAt) return "尚未記錄 Google 同步";
+      const d = new Date(settings.lastGoogleSyncAt);
+      if (isNaN(d.getTime())) return "尚未記錄 Google 同步";
+      return "上次 Google 同步：" + d.toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    });
+    const backupStatusStale = computed(() => backupReminder.value);
     const backupReminderText = computed(() =>
       settings.lastJsonExportAt
         ? "已超過 30 天未匯出 JSON 備份，建議到設定匯出一份。"
@@ -3877,7 +3917,19 @@ matchTags;
         let matchDate =
           (!historyFilter.dateFrom || tx.date >= historyFilter.dateFrom) &&
           (!historyFilter.dateTo || tx.date <= historyFilter.dateTo);
-        return matchKw && matchScope && matchDate;
+        const entries = [].concat(tx.debits || [], tx.credits || []);
+        let matchCategory = !historyFilter.category || entries.some((entry) => {
+          const acc = (data.accounts || []).find((a) => a && entry && a.id === entry.account_id);
+          return acc && acc.category === historyFilter.category;
+        });
+        let matchAccount = !historyFilter.filterAccountId ||
+          entries.some((entry) => entry && entry.account_id === historyFilter.filterAccountId);
+        const txAmount = entries.reduce((max, entry) => Math.max(max, Math.abs(Number(entry && entry.amount) || 0)), 0);
+        const amtMin = historyFilter.amountMin === "" || historyFilter.amountMin === null ? null : Number(historyFilter.amountMin);
+        const amtMax = historyFilter.amountMax === "" || historyFilter.amountMax === null ? null : Number(historyFilter.amountMax);
+        let matchAmount = (amtMin === null || !isFinite(amtMin) || txAmount >= amtMin) &&
+          (amtMax === null || !isFinite(amtMax) || txAmount <= amtMax);
+        return matchKw && matchScope && matchDate && matchCategory && matchAccount && matchAmount;
       });
     });
 
@@ -4206,7 +4258,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.52");
+      reportWorker = new Worker("./worker.js?v=1.1.53");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -4413,7 +4465,7 @@ id: makeUniqueId("tx_"),
           newTx.isReimbursement = false;
           autoBackup(true, true);
           updateCharts();
-          alert("✅ 分期建立成功！");
+          showSaveToast("已儲存");
           return;
         } else {
           txObj.debits.push({ account_id: debitAcc, amount: baseAmt });
@@ -4689,7 +4741,7 @@ id: makeUniqueId("tx_"),
       newTx.investCurrency = "TWD";
       autoBackup(true, true);
       updateCharts();
-      alert("✅ 記帳成功！");
+      showSaveToast("已儲存");
     };
 
     const switchBook = async (targetId) => {
@@ -7930,6 +7982,10 @@ tx.scope = editingTx.scope;
         recoverCloudEncryption: recoverCloudEncryption,
       };
       await SyncService.syncWithDrive(context, isManual);
+      if (syncStatus.value === "ok") {
+        settings.lastGoogleSyncAt = new Date().toISOString();
+        saveSettings(false);
+      }
     };
 
     const executeFactoryReset = async () => {
@@ -8035,9 +8091,10 @@ tx.scope = editingTx.scope;
       const loadingScreen = document.getElementById("native-loading");
       if (!isSilent && loadingScreen) {
         if (window.hideLedgerLoadingRecovery) window.hideLedgerLoadingRecovery();
+        loadingScreen.classList.remove("is-hidden");
         loadingScreen.style.display = "flex";
         const title = document.getElementById("native-loading-title");
-        if (title) title.innerText = "FinMind 股價連線中...";
+        if (title) { title.hidden = false; title.innerText = "FinMind 股價連線中..."; }
       }
       const parseQuoteDate = (value) => {
         const raw = String(value || "").trim().replace(/\//g, "-");
@@ -8233,7 +8290,11 @@ tx.scope = editingTx.scope;
         console.warn("股價更新失敗", e);
         if (!isSilent && confirm("⚠️ 股價資料格式異常或連線失敗，已保留原股價。\n要先進入手動更新／貼上匯入模式嗎？")) openManualStockModal();
       } finally {
-        if (!isSilent && loadingScreen) loadingScreen.style.display = "none";
+        if (!isSilent && loadingScreen) {
+          const title = document.getElementById("native-loading-title");
+          if (title) { title.hidden = true; title.innerText = ""; }
+          loadingScreen.style.display = "none";
+        }
       }
     };
 
@@ -10035,8 +10096,8 @@ tx.scope = editingTx.scope;
               ? "這是本版不支援的舊版加密備份，或缺少現行金鑰資料。原備份未覆寫；請匯入 JSON 取代，或重置本機測試資料。"
               : "本機進階加密備份無法解密，原備份未覆寫。請輸入 PIN，或使用救援碼。";
             isAppReady.value = true; window.__ledgerAppReady = true;
-            let failLoading = document.getElementById("native-loading");
-            if (failLoading) failLoading.style.display = "none";
+            if (window.hideLedgerSkeleton) window.hideLedgerSkeleton();
+            if (window.hideLedgerSplash) window.hideLedgerSplash();
             return;
           }
         } else {
@@ -10061,8 +10122,8 @@ tx.scope = editingTx.scope;
           ? "本機舊版／異常備份無法讀取，原備份未覆寫。請匯入 JSON 取代，或重置本機測試資料。"
           : "本機進階加密備份讀取失敗，原備份未覆寫。請輸入 PIN，或使用救援碼。";
         isAppReady.value = true; window.__ledgerAppReady = true;
-        let failLoading = document.getElementById("native-loading");
-        if (failLoading) failLoading.style.display = "none";
+        if (window.hideLedgerSkeleton) window.hideLedgerSkeleton();
+        if (window.hideLedgerSplash) window.hideLedgerSplash();
         return;
       }
       encryptedBackupLocked.value = false;
@@ -10071,10 +10132,11 @@ tx.scope = editingTx.scope;
       if (typeof setupDefaultData === "function")
         setupDefaultData(data, typeof DEFAULT_CATEGORIES !== "undefined" ? DEFAULT_CATEGORIES : {});
       setHistoryToCurrentMonth();
-      await fetchExchangeRate();
+      // 匯率改背景更新，不擋總覽顯示；失敗保留原匯率（fetchExchangeRate 內部已 catch）。
+      fetchExchangeRate();
       isAppReady.value = true; window.__ledgerAppReady = true;
-      let loadingScreen = document.getElementById("native-loading");
-      if (loadingScreen) loadingScreen.style.display = "none";
+      if (window.hideLedgerSkeleton) window.hideLedgerSkeleton();
+      if (window.hideLedgerSplash) window.hideLedgerSplash();
       if (window.google) initGoogleAuth();
       else setTimeout(initGoogleAuth, 2000);
       migrateLegacyData();
@@ -10097,6 +10159,12 @@ tx.scope = editingTx.scope;
 
     // 加入以下初始化邏輯：
     onMounted(() => {
+      isOnline.value = navigator.onLine !== false;
+      window.addEventListener("offline", () => { isOnline.value = false; });
+      window.addEventListener("online", () => {
+        isOnline.value = true;
+        if (settings.googleToken && dataLoaded.value && !encryptedBackupLocked.value) autoBackup(true, true);
+      });
       window.addEventListener("beforeinstallprompt", (e) => {
         e.preventDefault();
         deferredPrompt.value = e;
@@ -10144,10 +10212,13 @@ tx.scope = editingTx.scope;
 
       // 2. 依據 PIN 碼狀態決定啟動流程
       if (settings.pinEnabled) {
+        // PIN 鎖定畫面直接接 splash，不顯示骨架、不露出總覽。
         isAppReady.value = true; window.__ledgerAppReady = true;
-        let loadingScreen = document.getElementById("native-loading");
-        if (loadingScreen) loadingScreen.style.display = "none";
+        if (window.hideLedgerSplash) window.hideLedgerSplash();
       } else {
+        // 先以總覽骨架承接 splash，資料就緒或加密鎖定時由 initData 收掉。
+        if (window.showLedgerSkeleton) window.showLedgerSkeleton();
+        if (window.hideLedgerSplash) window.hideLedgerSplash();
         initData();
       }
     });
@@ -10177,6 +10248,12 @@ tx.scope = editingTx.scope;
       resetPin,
       syncStatus,
       syncStatusText,
+      isOnline,
+      saveToast,
+      showSaveToast,
+      setEntryDateOffset,
+      isEntryDateOffset,
+      clearHistoryFilters,
       isSyncing,
       isProcessingLocal,
        maskData,
@@ -10477,6 +10554,8 @@ groupedPaginatedTransactions,
       backupReminder,
       backupReminderText,
       lastJsonExportLabel,
+      lastGoogleSyncLabel,
+      backupStatusStale,
       applyRecentTx,
       bsData,
       isData,
@@ -10577,6 +10656,7 @@ app.config.errorHandler = function (err, vm, info) {
   if (window.__ledgerLoadingRecoveryTimer) window.clearTimeout(window.__ledgerLoadingRecoveryTimer);
   if (window.hideLedgerLoadingRecovery) window.hideLedgerLoadingRecovery();
   if (loading) loading.style.display = "none";
+  if (window.hideLedgerSkeleton) window.hideLedgerSkeleton();
   if (errorScreen) errorScreen.style.display = "flex";
   if (errorMsg) errorMsg.innerText = err.message + "\n(" + info + ")";
 };
