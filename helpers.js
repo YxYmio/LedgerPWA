@@ -567,7 +567,7 @@ const isValidDateString = (value) => {
 };
 
 // 語音正則解析器 (NLP Parser)
-const parseVoiceCommand = (text, accounts = []) => {
+const parseVoiceCommand = (text, accounts = [], investments = []) => {
   let result = {
     amount: null,
     desc: "",
@@ -576,6 +576,12 @@ const parseVoiceCommand = (text, accounts = []) => {
     mainCategory: "",
     subAccount: "",
     categoryName: "",
+    mode: "",
+    fromAcc: "",
+    toAcc: "",
+    investAction: "",
+    dividendSymbol: "",
+    dividendName: "",
   };
   if (!text) return result;
   let working = String(text)
@@ -776,6 +782,80 @@ const parseVoiceCommand = (text, accounts = []) => {
   if (chosen) {
     result.amount = chosen.value;
     working = (working.substring(0, chosen.start) + " " + working.substring(chosen.end)).trim();
+  }
+
+  // 帳戶別名比對：存款／現金／信用卡等口語詞對應實際帳戶名稱。
+  const findAccountByAlias = (segment) => {
+    const seg = String(segment || "");
+    const exact = (accounts || []).filter((a) => a && a.name && a.type !== "Expense" && a.type !== "Income" && seg.includes(a.name))
+      .sort((a, b) => b.name.length - a.name.length)[0];
+    if (exact) return exact;
+    const aliasRules = [
+      { words: ["現金"], test: (a) => a.type === "Asset" && /現金/.test(String(a.name || "")) },
+      { words: ["信用卡"], test: (a) => a.type === "Liability" && /信用卡/.test(String(a.name || "")) },
+      { words: ["存款", "銀行"], test: (a) => a.type === "Asset" && /存款|銀行/.test(String(a.name || "")) },
+      { words: ["悠遊卡"], test: (a) => /悠遊卡/.test(String(a.name || "")) },
+      { words: ["LINE Pay", "linepay"], test: (a) => /line\s*pay/i.test(String(a.name || "")) },
+    ];
+    for (const rule of aliasRules) {
+      if (rule.words.some((w) => seg.toLowerCase().includes(w.toLowerCase()))) {
+        const found = (accounts || []).find((a) => a && rule.test(a));
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+  // 轉帳：從X轉帳到Y／X轉到Y
+  if (/轉帳|轉到|轉入/.test(working)) {
+    const m = working.match(/(?:從)?(.+?)(?:轉帳到|轉到|轉入)(.+)/);
+    if (m) {
+      const fromAcc = findAccountByAlias(m[1]);
+      const toAcc = findAccountByAlias(m[2]);
+      if (fromAcc || toAcc) {
+        result.mode = "transfer";
+        if (fromAcc) result.fromAcc = fromAcc.id;
+        if (toAcc) result.toAcc = toAcc.id;
+        result.desc = "轉帳";
+        return result;
+      }
+    }
+  }
+  // 配息：收到台積電配息200
+  if (/配息|股息/.test(working)) {
+    result.mode = "invest";
+    result.investAction = "dividend";
+    const inv = (investments || []).filter((i) => i && ((i.name && working.includes(String(i.name).replace(/^\[.*?\]\s*/, ""))) || (i.symbol && working.toUpperCase().includes(String(i.symbol).toUpperCase()))))
+      .sort((a, b) => String(b.name || "").length - String(a.name || "").length)[0];
+    if (inv) {
+      result.dividendSymbol = inv.symbol || "";
+      result.dividendName = String(inv.name || "").replace(/^\[.*?\]\s*/, "");
+    } else if (typeof STOCK_DICTIONARY !== "undefined") {
+      const sym = Object.keys(STOCK_DICTIONARY).find((k) => working.includes(STOCK_DICTIONARY[k]));
+      if (sym) { result.dividendSymbol = sym; result.dividendName = STOCK_DICTIONARY[sym]; }
+      const nameMatch = result.dividendName ? null : working.match(/(?:收到|領到|領)?\s*([^\s，。,.]{2,12}?)(?:配息|股息)/);
+      if (nameMatch) result.dividendName = nameMatch[1].replace(/^(我|收到|領到|領)/, "");
+    }
+    const depAcc = findAccountByAlias(working);
+    if (depAcc && depAcc.type === "Asset") result.paymentAcc = depAcc.id;
+    result.desc = (result.dividendName ? result.dividendName : "") + "配息";
+    return result;
+  }
+  // 收入：存款收到薪水／薪資入帳
+  if (/薪水|薪資|本薪|獎金|收入|入帳|收到/.test(working) && !mealRule && !transportRule) {
+    const incomeAcc = (accounts || []).filter((a) => a && a.type === "Income" && a.name && (working.includes(a.name) || (/薪水|薪資|本薪/.test(working) && /薪資|薪水|本薪/.test(a.name)) || (/獎金/.test(working) && /獎金/.test(a.name))))
+      .sort((a, b) => b.name.length - a.name.length)[0];
+    const depAcc = findAccountByAlias(working);
+    if (incomeAcc || depAcc) {
+      result.mode = "income";
+      if (incomeAcc) {
+        result.subAccount = incomeAcc.id;
+        result.mainCategory = incomeAcc.category || "";
+        result.categoryName = incomeAcc.name;
+      }
+      if (depAcc) result.paymentAcc = depAcc.id;
+      result.desc = incomeAcc ? incomeAcc.name : "收入";
+      return result;
+    }
   }
 
   // 付款方式優先於一般帳戶名稱比對；同句出現兩種時，以最後說出的方式為準。
