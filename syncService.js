@@ -62,6 +62,13 @@ const SyncService = {
     if (data && typeof data === "object") { delete data._kaduBookId; }
     const mergeStrArray = (a, b) => Array.from(new Set([...(a || []), ...(b || [])]));
     const deleted = new Set(mergeStrArray(data.deleted_ids, cloudData.deleted_ids));
+    const deletedIdTimes = {};
+    [data, cloudData].forEach((source) => {
+      Object.keys(source.deleted_id_times || {}).forEach((id) => {
+        deletedIdTimes[id] = Math.max(Number(deletedIdTimes[id]) || 0, Number(source.deleted_id_times[id]) || 0);
+      });
+    });
+    data.deleted_id_times = deletedIdTimes;
     data.deleted_ids = Array.from(deleted);
     const deletedKeyTimes = {};
     const readdedKeyTimes = {};
@@ -137,8 +144,77 @@ const SyncService = {
       });
       return Array.from(map.values());
     };
+    // 記帳範本專用合併：兩邊新增都保留（union），刪除以 tombstone 時間判斷；
+    // 刪除後又被較新編輯改過則保留並提示；同 ID／同名內容衝突不靜默覆蓋，
+    // 保留兩份（衝突份改名加註）並在同步完成時提示使用者檢查。
+    const mergeQuickEntries = (localArr, cloudArr) => {
+      const normalizeName = (q) => String((q && q.name) || "").trim().toLowerCase();
+      const contentKey = (q) => JSON.stringify([q && q.type, q && q.amount, q && q.desc, q && q.subAccount, q && q.paymentAcc, q && q.fromAcc, q && q.toAcc, q && q.currency]);
+      const byId = new Map();
+      const order = [];
+      const consider = (item, side) => {
+        if (!item || typeof item !== "object") return;
+        const entry = Object.assign({}, item);
+        if (!entry.id) entry.id = "legacy_quick_entries_" + stableHash(entry);
+        const deletedAt = Number(deletedIdTimes[entry.id]) || 0;
+        if (deleted.has(entry.id)) {
+          if (stamp(entry) > deletedAt && deletedAt > 0) {
+            deleted.delete(entry.id);
+            delete deletedIdTimes[entry.id];
+            syncWarnings.push("記帳範本「" + (entry.name || entry.id) + "」曾在另一台裝置被刪除，但本機有較新的修改，已保留範本，請確認是否要刪除。");
+          } else return;
+        }
+        if (!byId.has(entry.id)) { byId.set(entry.id, entry); order.push(entry.id); return; }
+        const existing = byId.get(entry.id);
+        if (same(existing, entry)) return;
+        const es = stamp(existing), ns = stamp(entry);
+        if (es !== ns) {
+          const winner = ns > es ? entry : existing;
+          const loser = ns > es ? existing : entry;
+          byId.set(entry.id, winner);
+          syncWarnings.push("記帳範本「" + (winner.name || entry.id) + "」兩台裝置內容不同，已保留較新版本（" + (winner.amount !== undefined ? "$" + winner.amount : "") + "），舊版本（" + (loser.amount !== undefined ? "$" + loser.amount : "") + "）未套用，請檢查。");
+          conflicts++;
+          return;
+        }
+        // 無法判定新舊：兩份都保留，衝突份另給 id 並改名，不覆蓋任何一邊。
+        const clone = Object.assign({}, entry, {
+          id: entry.id + "_conflict_" + stableHash(entry),
+          name: String(entry.name || "範本") + "（同步衝突）",
+          updated_at: Math.max(es, ns) || Date.now(),
+        });
+        if (!byId.has(clone.id)) { byId.set(clone.id, clone); order.push(clone.id); }
+        syncWarnings.push("記帳範本「" + (entry.name || entry.id) + "」兩台裝置內容不同且無法判定新舊，已保留兩份，衝突份改名為「" + clone.name + "」，請檢查後刪除不需要的一份。");
+        conflicts++;
+      };
+      withDeterministicIds(cloudArr, "quick_entries").forEach((item) => consider(item, "cloud"));
+      withDeterministicIds(localArr, "quick_entries").forEach((item) => consider(item, "local"));
+      let merged = order.map((id) => byId.get(id)).filter(Boolean);
+      // 同名同類型但不同 id：內容相同去重；內容不同保留兩份並改名提示。
+      const seenName = {};
+      merged = merged.filter((entry) => {
+        const key = String(entry.type || "expense") + "|" + normalizeName(entry);
+        if (!normalizeName(entry)) return true;
+        if (!seenName[key]) { seenName[key] = entry; return true; }
+        const first = seenName[key];
+        if (contentKey(first) === contentKey(entry)) {
+          deleted.add(entry.id);
+          deletedIdTimes[entry.id] = Math.max(stamp(first), stamp(entry), Date.now());
+          return false;
+        }
+        entry.name = String(entry.name || "範本") + "（同步衝突）";
+        entry.updated_at = Math.max(stamp(entry), Date.now());
+        syncWarnings.push("記帳範本「" + first.name + "」在兩台裝置各有一份且內容不同，已保留兩份，另一份改名為「" + entry.name + "」，請檢查。");
+        conflicts++;
+        return true;
+      });
+      data.deleted_ids = Array.from(deleted);
+      data.deleted_id_times = deletedIdTimes;
+      return merged;
+    };
+    if (cloudData.quick_entries || data.quick_entries)
+      data.quick_entries = mergeQuickEntries(data.quick_entries, cloudData.quick_entries);
     data._localTransactionsForInvestMerge = (data.transactions || []).slice();
-    const arrays = ["transactions","accounts","fixed_assets","installments","loans","savings_goals","recurring","project_budgets","split_projects","split_records","quick_entries"];
+    const arrays = ["transactions","accounts","fixed_assets","installments","loans","savings_goals","recurring","project_budgets","split_projects","split_records"];
     arrays.forEach((key) => {
       if (cloudData[key] || data[key]) data[key] = mergeArrayById(data[key], cloudData[key], key);
     });
@@ -351,6 +427,26 @@ const SyncService = {
       (data.accounts && data.accounts.length) ||
       (data.transactions && data.transactions.length)
     );
+    // 分帳解除結算同步對帳：專案已解除（較新）但結算明細還在另一台，
+    // 或結算明細已被刪除但專案仍標已結算，都以較新狀態為準，避免復活。
+    (data.split_projects || []).forEach((proj) => {
+      if (!proj || !proj.id) return;
+      const compact = String(proj.name || "").replace(/\s+/g, "");
+      const settlementTxs = (data.transactions || []).filter((tx) => tx && (
+        tx.split_project_id === proj.id ||
+        (String(tx.desc || "") === "[群組結算] " + proj.name) ||
+        (String(tx.desc || "").indexOf("[群組結算]") === 0 && Array.isArray(tx.tags) && tx.tags.includes(compact))
+      ));
+      if (!proj.is_settled && settlementTxs.length && stamp(proj) > 0) {
+        settlementTxs.forEach((tx) => { deleted.add(tx.id); deletedIdTimes[tx.id] = Math.max(Number(deletedIdTimes[tx.id]) || 0, stamp(proj)); });
+        data.transactions = (data.transactions || []).filter((tx) => tx && !deleted.has(tx.id));
+        data.deleted_ids = Array.from(deleted);
+        data.deleted_id_times = deletedIdTimes;
+      } else if (proj.is_settled && !settlementTxs.length) {
+        const tombstoned = Object.keys(deletedIdTimes).some((id) => deleted.has(id));
+        if (tombstoned && stamp(proj) === 0) proj.is_settled = false;
+      }
+    });
     data.transactions = (data.transactions || []).sort((a, b) => {
       let d1 = a && a.date ? a.date : "", d2 = b && b.date ? b.date : "";
       if (d1 !== d2) return d1 < d2 ? 1 : -1;
