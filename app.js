@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.57"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.58"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -1904,8 +1904,25 @@ trackDeletion(id);
 
     // 分帳分享：精簡壓縮連結、簡潔／完整文字、結算圖與只複製連結。
     const showShareOptionsModal = ref(false);
+    let settlementShareCache = null;
+    const settlementShareSignature = () => JSON.stringify([
+      activeSplitProject.value && activeSplitProject.value.id,
+      activeSplitRecords.value.map((r) => [r.id, r.amount, r.payer, r.desc]),
+      activeSplitSettlements.value,
+    ]);
     const openShareOptions = () => {
-      if (activeSplitProject.value) showShareOptionsModal.value = true;
+      if (!activeSplitProject.value) return;
+      showShareOptionsModal.value = true;
+      // 預先產生連結與結算圖，點分享時同一次點擊直接送出，避免授權時效過期。
+      const signature = settlementShareSignature();
+      if (!settlementShareCache || settlementShareCache.signature !== signature) {
+        settlementShareCache = { signature: signature, promise: (async () => {
+          const magicLink = await generateMagicLink();
+          const blob = await createSettlementImageBlob();
+          return { magicLink: magicLink, blob: blob };
+        })() };
+        settlementShareCache.promise.catch(() => { settlementShareCache = null; });
+      }
     };
     const closeShareOptions = () => {
       showShareOptionsModal.value = false;
@@ -2298,8 +2315,8 @@ trackDeletion(id);
       return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
     };
 
-    const shareSettlementImage = async (magicLink) => {
-      const blob = await createSettlementImageBlob();
+    const shareSettlementImage = async (magicLink, preparedBlob) => {
+      const blob = preparedBlob || await createSettlementImageBlob();
       if (!blob) return alert("⚠️ 結算圖產生失敗，請改用文字分享。");
       const safeName = String(activeSplitProject.value.name || "settlement")
         .replace(/[\\/:*?"<>|]/g, "-")
@@ -2321,8 +2338,8 @@ trackDeletion(id);
         { title: activeSplitProject.value.name, text: text, files: [file] },
         { title: activeSplitProject.value.name, files: [file] },
       ];
-      for (const payload of payloadVariants) {
-        if (!navigator.share || !navigator.canShare || !navigator.canShare(payload)) continue;
+      const payload = payloadVariants.find((item) => navigator.share && navigator.canShare && navigator.canShare(item));
+      if (payload) {
         try {
           await navigator.share(payload);
           if (copied) alert("✅ 結算圖已直接分享（未存相簿），明細連結也已複製。若對話裡只出現圖片，請再貼上連結。");
@@ -2353,14 +2370,19 @@ trackDeletion(id);
       const selectedFormat = format || "concise";
       closeShareOptions();
       let magicLink = "";
+      let preparedBlob = null;
       try {
-        magicLink = await generateMagicLink();
+        if (settlementShareCache && settlementShareCache.signature === settlementShareSignature()) {
+          const prepared = await settlementShareCache.promise;
+          magicLink = prepared.magicLink;
+          preparedBlob = prepared.blob;
+        } else magicLink = await generateMagicLink();
       } catch (e) {
         console.warn("產生分享連結失敗", e);
         return alert("⚠️ 分享連結產生失敗，請再試一次。");
       }
       if (selectedFormat === "image") {
-        await shareSettlementImage(magicLink);
+        await shareSettlementImage(magicLink, preparedBlob);
         return;
       }
       if (selectedFormat === "link") {
@@ -4365,7 +4387,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.57");
+      reportWorker = new Worker("./worker.js?v=1.1.58");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -6245,9 +6267,14 @@ tx.scope = editingTx.scope;
       const track = getActiveScannerTrack();
       if (!track || !track.applyConstraints) return;
       updateScannerControls();
-      const advanced = [{ focusMode: "continuous", pointsOfInterest: [{ x: 0.5, y: 0.5 }] }];
+      const advanced = [];
       try {
         const caps = track.getCapabilities ? track.getCapabilities() || {} : {};
+        if (caps.focusMode && caps.focusMode.indexOf && caps.focusMode.indexOf("continuous") >= 0) {
+          const focus = { focusMode: "continuous" };
+          if (caps.pointsOfInterest) focus.pointsOfInterest = [{ x: 0.5, y: 0.5 }];
+          advanced.push(focus);
+        }
         if (caps.exposureMode && caps.exposureMode.indexOf && caps.exposureMode.indexOf("continuous") >= 0)
           advanced.push({ exposureMode: "continuous" });
         if (caps.whiteBalanceMode && caps.whiteBalanceMode.indexOf && caps.whiteBalanceMode.indexOf("continuous") >= 0)
@@ -6257,11 +6284,9 @@ tx.scope = editingTx.scope;
           advanced.push({ zoom: Number(scannerZoom.value) });
         }
       } catch (e) {}
-      try { await track.applyConstraints({ advanced: advanced }); } catch (e) {
-        // 部分手機只接受單一 advanced 項目；逐項退避，不讓掃描因此失敗。
-        for (const item of advanced) {
-          try { await track.applyConstraints({ advanced: [item] }); } catch (err) {}
-        }
+      // 逐項套用：單一不支援項目不拖垮其他對焦/曝光設定。
+      for (const item of advanced) {
+        try { await track.applyConstraints({ advanced: [item] }); } catch (err) {}
       }
       updateScannerControls();
     };
@@ -6327,16 +6352,16 @@ tx.scope = editingTx.scope;
     const drawScannerCrop = (video, canvas, expand, mode) => {
       const crop = getScannerFrameCrop(video, expand);
       if (!crop || !canvas) return false;
-      const outputSize = 1080;
+      const outputSize = Math.max(720, Math.min(1600, crop.size));
       canvas.width = outputSize;
       canvas.height = outputSize;
       const ctx = canvas.getContext("2d", { willReadFrequently: mode === "threshold" });
       if (!ctx) return false;
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, outputSize, outputSize);
-      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingEnabled = mode !== "raw";
       ctx.imageSmoothingQuality = "high";
-      ctx.filter = mode === "threshold"
+      ctx.filter = mode === "raw" ? "none" : mode === "threshold"
         ? "grayscale(1) contrast(1.55) brightness(1.06)"
         : "grayscale(1) contrast(1.25) brightness(1.03)";
       const pad = Math.round(outputSize * 0.05);
@@ -6370,15 +6395,13 @@ tx.scope = editingTx.scope;
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
         throw new Error("camera unavailable");
       const attempts = [];
-      if (cameraId) {
-        attempts.push({ video: { deviceId: { exact: cameraId }, width: { ideal: 1920 }, height: { ideal: 1920 }, aspectRatio: { ideal: 1 }, frameRate: { ideal: 30, max: 30 }, advanced: [{ focusMode: "continuous" }] }, audio: false });
-      }
-      attempts.push(
-        { video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1920 }, aspectRatio: { ideal: 1 }, frameRate: { ideal: 30, max: 30 }, advanced: [{ focusMode: "continuous" }] }, audio: false },
-        { video: { facingMode: { ideal: "environment" }, width: { ideal: 2560 }, height: { ideal: 1440 }, frameRate: { ideal: 30, max: 30 }, advanced: [{ focusMode: "continuous" }] }, audio: false },
-        { video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
-        { video: { facingMode: "environment" }, audio: false },
-      );
+      const sizes = [[2560,1440],[1920,1080],[1920,1920],[1280,720]];
+      sizes.forEach((size) => {
+        const video = { width: { ideal: size[0] }, height: { ideal: size[1] }, frameRate: { ideal: 30, max: 30 } };
+        if (cameraId) attempts.push({ video: Object.assign({ deviceId: { exact: cameraId } }, video), audio: false });
+        attempts.push({ video: Object.assign({ facingMode: { ideal: "environment" } }, video), audio: false });
+      });
+      attempts.push({ video: { facingMode: "environment" }, audio: false });
       let lastError = null;
       for (const constraints of attempts) {
         try {
@@ -6506,17 +6529,17 @@ tx.scope = editingTx.scope;
       nativeScannerTrack = stream.getVideoTracks()[0] || null;
       scannerNativeActive.value = true;
       scannerEngine.value = "native";
-      await applyInitialScannerEnhancements();
       attachScannerTapFocus(video);
       await video.play();
+      await applyInitialScannerEnhancements();
       setScannerStatus("掃描中：發票距鏡頭約 15–20 公分，左側 QR 對準方框；太近會模糊。", "info");
       nativeScannerCanvas = document.createElement("canvas");
       nativeScannerCycle = 0;
       const detectNativeFrame = async () => {
-        const cycle = nativeScannerCycle++ % 5;
-        if (cycle === 4) return detector.detect(nativeScannerVideo);
-        const mode = cycle === 1 ? "threshold" : "normal";
-        const expand = cycle === 2 ? 0.72 : cycle === 3 ? 0.85 : 1;
+        const cycle = nativeScannerCycle++ % 8;
+        if (cycle === 7) return detector.detect(nativeScannerVideo);
+        const mode = cycle === 0 || cycle === 3 ? "raw" : cycle === 5 ? "threshold" : cycle === 6 ? "flip" : "normal";
+        const expand = cycle === 2 ? 0.72 : cycle === 3 ? 0.85 : cycle === 4 ? 1.18 : 1;
         if (!drawScannerCrop(nativeScannerVideo, nativeScannerCanvas, expand, mode)) return [];
         return detector.detect(nativeScannerCanvas);
       };
@@ -6610,13 +6633,13 @@ tx.scope = editingTx.scope;
       fallbackScannerTrack = stream.getVideoTracks()[0] || null;
       scannerEngine.value = "html5";
       fallbackDecoder = createQrScanner("qr-file-reader");
-      await applyInitialScannerEnhancements();
       attachScannerTapFocus(video);
       await video.play();
+      await applyInitialScannerEnhancements();
       setScannerStatus("備援掃描中：發票距鏡頭約 15–20 公分，左側 QR 對準方框；太近會模糊。", "info");
       fallbackScannerCanvas = document.createElement("canvas");
       fallbackScannerCycle = 0;
-      const modes = ["normal", "tight", "threshold", "tighter", "flip", "expanded"];
+      const modes = ["raw", "normal", "tight", "rawtight", "threshold", "tighter", "flip", "expanded"];
       fallbackScannerTimer = setInterval(async () => {
         if (
           fallbackDetectBusy ||
@@ -6633,8 +6656,8 @@ tx.scope = editingTx.scope;
           const drawn = drawScannerCrop(
             fallbackScannerVideo,
             fallbackScannerCanvas,
-            mode === "expanded" ? 1.18 : mode === "tight" ? 0.85 : mode === "tighter" ? 0.72 : 1,
-            mode === "expanded" || mode === "tight" || mode === "tighter" ? "normal" : mode,
+            mode === "expanded" ? 1.18 : mode === "tight" || mode === "rawtight" ? 0.85 : mode === "tighter" ? 0.72 : 1,
+            mode === "expanded" || mode === "tight" || mode === "tighter" ? "normal" : mode === "rawtight" ? "raw" : mode,
           );
           if (!drawn) return;
           const file = await canvasToScannerFile(fallbackScannerCanvas, "invoice-frame.png");
@@ -7993,10 +8016,19 @@ tx.scope = editingTx.scope;
       return true;
     };
 
-        const initGoogleAuth = () => {
+        let googleSilentTried = false;
+    const initGoogleAuth = async () => {
       settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
+      // 舊使用者遷移：曾同步/有雲端檔綁定即視為已連結，不因 token 不保存而變未連結。
+      if (!settings.googleLinked && (settings.lastGoogleSyncAt || settings.fileId || (settings.fileIds && Object.keys(settings.fileIds).length))) {
+        settings.googleLinked = true;
+        saveSettings(false);
+      }
+      const ready = await SyncService.ready();
+      if (!ready) return;
       SyncService.init(settings.googleClientId, (res) => {
         if (!res || res.error) {
+          if (res && res.silent) return;
           const code = res && res.error ? String(res.error) : "";
           return alert(
             code === "access_denied"
@@ -8011,12 +8043,18 @@ tx.scope = editingTx.scope;
       });
     };
 
-    const handleGoogleAuth = () => {
+    const handleGoogleAuth = async () => {
       settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
-      if (!SyncService.tokenClient) initGoogleAuth();
+      if (!SyncService.tokenClient) await initGoogleAuth();
       if (!SyncService.login()) {
         alert("⚠️ Google 登入元件尚未載入，請稍候幾秒再試。");
       }
+    };
+    const trySilentGoogleReauth = async () => {
+      if (googleSilentTried || settings.googleToken || !settings.googleLinked) return;
+      googleSilentTried = true;
+      await initGoogleAuth();
+      if (SyncService.tokenClient) SyncService.login(true);
     };
 
     const handleGoogleSignout = () => {
@@ -8111,6 +8149,7 @@ tx.scope = editingTx.scope;
           saveSettings(false);
         },
         recoverCloudEncryption: recoverCloudEncryption,
+        onSyncQueued: () => showSaveToast("同步進行中，完成後會再同步一次"),
       };
       await SyncService.syncWithDrive(context, isManual);
       if (syncStatus.value === "ok") {
@@ -10301,8 +10340,7 @@ tx.scope = editingTx.scope;
       isAppReady.value = true; window.__ledgerAppReady = true;
       if (window.hideLedgerSkeleton) window.hideLedgerSkeleton();
       if (window.hideLedgerSplash) window.hideLedgerSplash();
-      if (window.google) initGoogleAuth();
-      else setTimeout(initGoogleAuth, 2000);
+      initGoogleAuth().then(() => trySilentGoogleReauth());
       migrateLegacyData();
       runAutoTasks();
       if (["dashboard", "reports", "budget", "group_split"].includes(activeTab.value)) updateCharts();
