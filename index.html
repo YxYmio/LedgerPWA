@@ -32,7 +32,7 @@
     <link rel="preconnect" href="https://api.finmindtrade.com" />
 
     <!-- PWA Manifest 實體綁定 -->
-    <link rel="manifest" href="./manifest.json?v=1.1.62" />
+    <link rel="manifest" href="./manifest.json?v=1.1.63" />
 
     <script>
       (function () {
@@ -47,7 +47,7 @@
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.62" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.63" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -190,7 +190,7 @@
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.62"></script>
+    <script src="./syncService.js?v=1.1.63"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -2357,6 +2357,7 @@
                 </button>
               </div>
 
+              </div>
               <button
                 @click="submitTransaction"
                 class="sticky bottom-[92px] z-30 w-full bg-blue-600 hover:bg-blue-700 active:bg-blue-800 transition text-white p-4 rounded-xl font-bold shadow-lg mt-4 text-lg tracking-widest flex justify-center items-center gap-2"
@@ -3431,6 +3432,11 @@
                 </svg>
                 結帳並寫入我的個人帳本
               </button>
+              <button
+                v-if="activeSplitProject && activeSplitProject.is_settled"
+                @click="unlockGroupSettlement"
+                class="w-full border border-indigo-200 text-indigo-600 bg-indigo-50 dark:bg-indigo-900/20 dark:border-indigo-800 font-bold p-3 rounded-xl flex justify-center items-center gap-2 mt-4 transition"
+              >解除結算（沖銷帳本明細後可修改）</button>
               <button
                 v-if="activeSplitProject && activeSplitProject.is_settled"
                 @click="deleteGroupSplitProject(activeSplitProject && activeSplitProject.id ? activeSplitProject.id : '')"
@@ -8404,6 +8410,7 @@
               <div class="flex gap-3"><span class="w-6 h-6 rounded-full bg-blue-600 text-white text-xs font-black flex items-center justify-center flex-shrink-0">1</span><div><div class="text-sm font-bold text-slate-800 dark:text-white">建立帳戶</div><div class="text-xs text-slate-500 dark:text-slate-400">先加入現金、銀行或信用卡。</div></div></div>
               <div class="flex gap-3"><span class="w-6 h-6 rounded-full bg-blue-600 text-white text-xs font-black flex items-center justify-center flex-shrink-0">2</span><div><div class="text-sm font-bold text-slate-800 dark:text-white">記第一筆</div><div class="text-xs text-slate-500 dark:text-slate-400">用範本、最近使用或語音快速記帳。</div></div></div>
               <div class="flex gap-3"><span class="w-6 h-6 rounded-full bg-blue-600 text-white text-xs font-black flex items-center justify-center flex-shrink-0">3</span><div><div class="text-sm font-bold text-slate-800 dark:text-white">開啟同步</div><div class="text-xs text-slate-500 dark:text-slate-400">登入 Google Drive，換手機也不怕遺失。</div></div></div>
+              <div class="flex gap-3"><span class="w-6 h-6 rounded-full bg-blue-600 text-white text-xs font-black flex items-center justify-center flex-shrink-0">4</span><div><div class="text-sm font-bold text-slate-800 dark:text-white">專案靠標籤連動</div><div class="text-xs text-slate-500 dark:text-slate-400">個人專案：在記帳備註加上 #專案標籤（或點標籤按鈕），支出會自動計入該專案。分帳群組請在專案內記代墊；一般記帳選到分帳標籤時，系統會問是否轉成分帳。</div></div></div>
             </div>
             <button
               @click="completeOnboarding"
@@ -9602,10 +9609,10 @@
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.62"></script>
-    <script src="./helpers.js?v=1.1.62"></script>
-    <script src="./reports.js?v=1.1.62"></script>
-    <script src="./charts.js?v=1.1.62"></script>
-    <script src="./app.js?v=1.1.62"></script>
+    <script src="./constants.js?v=1.1.63"></script>
+    <script src="./helpers.js?v=1.1.63"></script>
+    <script src="./reports.js?v=1.1.63"></script>
+    <script src="./charts.js?v=1.1.63"></script>
+    <script src="./app.js?v=1.1.63"></script>
   </body>
 </html>
