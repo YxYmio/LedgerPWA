@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.65"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.66"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -953,26 +953,31 @@ data.fixed_assets = data.fixed_assets.filter(
     const previewImageError = ref(false);
     let previewClosedAt = 0;
     const openImagePreview = (eventOrUrl) => {
-      // 防點擊穿透重開：關閉後短時間內忽略底層縮圖的合成點擊
-      if (Date.now() - previewClosedAt < 900) return;
+      if (Date.now() - previewClosedAt < 1200) return;
       let url = "";
       if (typeof eventOrUrl === "string") url = eventOrUrl;
-      else if (eventOrUrl && eventOrUrl.target) {
-        const img = eventOrUrl.target;
-        if (!img.complete || !img.naturalWidth) return;
-        url = img.currentSrc || img.src || "";
+      else if (eventOrUrl && eventOrUrl.currentTarget) {
+        const img = eventOrUrl.currentTarget;
+        if (img.dataset.receiptReady !== "1" || !img.complete || !img.naturalWidth) return;
+        url = img.currentSrc || img.getAttribute("src") || "";
       }
-      // 只接受真正的圖片資料；縮圖無 src 時 img.src 會變成頁面網址，絕不可開啟
       if (!url || !(url.startsWith("data:image") || url.startsWith("blob:"))) return;
-      previewImageError.value = false;
-      previewImageUrl.value = url;
+      // 先在離屏 Image 驗證可解碼，成功才顯示預覽；壞圖永遠不開啟全螢幕層。
+      const probe = new Image();
+      probe.onload = () => {
+        if (!probe.naturalWidth || Date.now() - previewClosedAt < 1200) return;
+        previewImageError.value = false;
+        previewImageUrl.value = url;
+      };
+      probe.onerror = () => { previewImageUrl.value = ""; previewImageError.value = false; };
+      probe.src = url;
     };
     const closeImagePreview = () => {
       previewClosedAt = Date.now();
       previewImageUrl.value = "";
       previewImageError.value = false;
     };
-    const onPreviewImageError = () => { previewImageError.value = true; };
+    const onPreviewImageError = () => { closeImagePreview(); };
     // --- 全新：常見 Q&A 彈窗狀態與摺疊邏輯 ---
     const showQAModal = ref(false);
     const activeQaIndex = ref(null);
@@ -4458,7 +4463,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.65");
+      reportWorker = new Worker("./worker.js?v=1.1.66");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -10557,6 +10562,7 @@ tx.scope = editingTx.scope;
       try { window.history.replaceState({ kaduTab: activeTab.value }, "", window.location.pathname + window.location.search); } catch (e) {}
       previewImageUrl.value = "";
       previewImageError.value = false;
+      try { ["previewImageUrl","receiptPreview","imagePreview","kaduPreview"].forEach((k) => { localStorage.removeItem(k); sessionStorage.removeItem(k); }); } catch (e) {}
       window.addEventListener("keydown", (event) => {
         if (event.key === "Escape" && previewImageUrl.value) closeImagePreview();
       });
@@ -11098,6 +11104,8 @@ app.directive("lazy-base64", {
       async (entries) => {
         if (entries[0].isIntersecting) {
           if (tx.receipt_image && tx.receipt_image.startsWith("data:image")) {
+            el.onload = () => { if (el.naturalWidth) { el.dataset.receiptReady = "1"; el.style.display = ""; el.style.pointerEvents = "auto"; } };
+            el.onerror = () => { el.dataset.receiptBroken = "1"; el.style.display = "none"; el.style.pointerEvents = "none"; };
             el.src = tx.receipt_image;
           } else if (tx.receipt_image_id) {
             try {
@@ -11105,13 +11113,16 @@ app.directive("lazy-base64", {
               let dataSrc = window.__kaduDecryptReceiptImage
                 ? await window.__kaduDecryptReceiptImage(stored)
                 : stored;
-              if (dataSrc && typeof dataSrc === "string" && dataSrc.startsWith("data:image")) el.src = dataSrc;
-              else { el.removeAttribute("src"); el.style.display = "none"; el.dataset.receiptBroken = "1"; }
+              if (dataSrc && typeof dataSrc === "string" && dataSrc.startsWith("data:image")) {
+                el.onload = () => { if (el.naturalWidth) { el.dataset.receiptReady = "1"; el.style.display = ""; el.style.pointerEvents = "auto"; } };
+                el.onerror = () => { el.dataset.receiptBroken = "1"; el.style.display = "none"; el.style.pointerEvents = "none"; };
+                el.src = dataSrc;
+              } else { el.removeAttribute("src"); el.style.display = "none"; el.style.pointerEvents = "none"; el.dataset.receiptBroken = "1"; }
             } catch (e) {
-              el.removeAttribute("src"); el.style.display = "none"; el.dataset.receiptBroken = "1";
+              el.removeAttribute("src"); el.style.display = "none"; el.style.pointerEvents = "none"; el.dataset.receiptBroken = "1";
               console.warn("圖片載入失敗", e);
             }
-          } else { el.removeAttribute("src"); el.style.display = "none"; }
+          } else { el.removeAttribute("src"); el.style.display = "none"; el.style.pointerEvents = "none"; el.dataset.receiptBroken = "1"; }
           observer.disconnect();
         }
       },
