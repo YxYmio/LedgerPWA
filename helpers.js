@@ -459,11 +459,11 @@ const calculateNetBalances = (records, members) => {
     if (!record) return;
     // 加上代墊金額 (視為債權增加)
     let payer = ensureMember(record.payer);
-    if (payer) balances[payer] += Number(record.amount) || 0;
+    if (payer) balances[payer] += Math.round(Number(record.amount) || 0);
     // 扣除應分攤金額 (視為債務增加)
     (record.splits || []).forEach((split) => {
       let member = ensureMember(split && split.member);
-      if (member) balances[member] -= Number(split.amount) || 0;
+      if (member) balances[member] -= Math.round(Number(split.amount) || 0);
     });
   });
   return balances;

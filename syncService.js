@@ -6,14 +6,14 @@ const SyncService = {
   _readyPromise: null,
 
   ready(timeoutMs) {
-    if (typeof google !== "undefined" && google.accounts && typeof gapi !== "undefined" && gapi.load)
+    if (typeof google !== "undefined" && google.accounts)
       return Promise.resolve(true);
     if (this._readyPromise) return this._readyPromise;
     const limit = Number(timeoutMs) || 10000;
     this._readyPromise = new Promise((resolve) => {
       const started = Date.now();
       const check = () => {
-        if (typeof google !== "undefined" && google.accounts && typeof gapi !== "undefined" && gapi.load) return resolve(true);
+        if (typeof google !== "undefined" && google.accounts) return resolve(true);
         if (Date.now() - started > limit) { this._readyPromise = null; return resolve(false); }
         setTimeout(check, 200);
       };
@@ -30,13 +30,6 @@ const SyncService = {
       callback: (res) => onSuccessCallback(Object.assign({}, res, { silent: !!this._silentLogin })),
       error_callback: (err) => { if (!this._silentLogin) onSuccessCallback({ error: (err && err.type) || "popup_failed" }); },
     });
-    if (typeof gapi !== "undefined") {
-      gapi.load("client", () => {
-        gapi.client.init({}).then(() => {
-          // Token 會在取得後再 setToken
-        });
-      });
-    }
   },
 
   login(silent) {
@@ -515,11 +508,8 @@ const SyncService = {
       return value;
     };
 
-    if (!settings.googleToken || typeof gapi === "undefined" || !gapi.client) {
-      if (isManual)
-        alert(!settings.googleToken
-          ? "⚠️ 尚未登入 Google，請先登入後再同步。"
-          : "⚠️ Google 同步元件尚未載入，請稍候幾秒再試。");
+    if (!settings.googleToken) {
+      if (isManual) alert("⚠️ 尚未登入 Google，請先登入後再同步。");
       return;
     }
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -536,7 +526,38 @@ const SyncService = {
         reject(err);
       }, ms)),
     ]);
-    const gapiRequest = (req, action) => withTimeout(gapi.client.request(req), 20000, action || "Google Drive 請求");
+    const gapiRequest = async (req, action) => {
+      const label = action || "Google Drive 請求";
+      let url = req.path;
+      if (req.params) {
+        const qs = new URLSearchParams(req.params).toString();
+        url += (url.includes("?") ? "&" : "?") + qs;
+      }
+      let lastError = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const res = await fetchWithTimeout(url, {
+            method: req.method || "GET",
+            headers: { Authorization: "Bearer " + settings.googleToken },
+          }, label);
+          const text = await res.text();
+          let result = null;
+          try { result = text ? JSON.parse(text) : null; } catch (e) { result = text; }
+          if (!res.ok) {
+            const error = new Error(label + "失敗（HTTP " + res.status + "）");
+            error.status = res.status;
+            throw error;
+          }
+          return { result: result, status: res.status };
+        } catch (e) {
+          lastError = e;
+          const retryable = e && (e.isSyncTimeout || !e.status || e.status >= 500);
+          if (!retryable || attempt === 1) throw e;
+          await new Promise((r) => setTimeout(r, 800));
+        }
+      }
+      throw lastError;
+    };
     const fetchWithTimeout = async (url, options, action) => {
       const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
       const timer = controller ? setTimeout(() => controller.abort(), 30000) : null;
@@ -577,8 +598,7 @@ const SyncService = {
     };
 
     try {
-      gapi.client.setToken({ access_token: settings.googleToken });
-      if (!settings.fileIds || typeof settings.fileIds !== "object") settings.fileIds = {};
+            if (!settings.fileIds || typeof settings.fileIds !== "object") settings.fileIds = {};
       let currentFileName = `ledger_data_${currentBookId.value}.json`;
       // 舊版只有全域 fileId，無法確定屬於哪本帳；先驗證 Drive 檔名，
       // 避免升級後先切到另一本帳同步時，把舊帳本檔案誤綁到新帳本。
@@ -622,15 +642,17 @@ const SyncService = {
         const result = assertGapiResult(res, "查詢雲端備份");
         (result.files || []).forEach((f) => { if (f && f.id && !f.trashed) candidateMap.set(f.id, f); });
       };
-      await listCandidates(`name='${currentFileName}' and trashed=false`);
-      await listCandidates("appProperties has { key='kaduBookId' and value='" + String(currentBookId.value).replace(/'/g, "") + "' } and trashed=false");
-      const candidates = Array.from(candidateMap.values()).slice(0, 10);
+      await Promise.all([
+        listCandidates(`name='${currentFileName}' and trashed=false`),
+        listCandidates("appProperties has { key='kaduBookId' and value='" + String(currentBookId.value).replace(/'/g, "") + "' } and trashed=false"),
+      ]);
+      const candidates = Array.from(candidateMap.values()).slice(0, 5);
       let duplicateWarning = candidates.length > 1
         ? "偵測到 " + candidates.length + " 個同名雲端備份，已逐檔合併並保留其他檔案未刪除；建議確認後在 Drive 清理重複檔。"
         : "";
       if (candidates.length > 0) {
         const downloaded = [];
-        for (const candidate of candidates) {
+        await Promise.all(candidates.map(async (candidate) => {
           try {
             const fileRes = await gapiRequest({
               path: `https://www.googleapis.com/drive/v3/files/${candidate.id}?alt=media`,
@@ -646,7 +668,7 @@ const SyncService = {
             if (e && (e.isPinLocked || e.isUnsupportedCloudBackup || e.isCloudRecoveryNeeded)) throw e;
             if (candidates.length === 1) throw e;
           }
-        }
+        }));
         if (!downloaded.length) {
           const invalidError = new Error("雲端資料無效，已保留本機資料防止覆蓋");
           invalidError.isInvalidCloudData = true;

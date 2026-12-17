@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.62"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.63"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -1024,7 +1024,7 @@ data.fixed_assets = data.fixed_assets.filter(
       },
       {
         q: "Q15：「專案與分帳中心」怎麼用？",
-        a: "當您與朋友出遊或合資時，可以建立一個「群組結算專案」。在裡面您可以隨意記錄「誰先代墊了什麼」，系統會自動利用演算法算出「最佳轉帳指示」（誰該給誰多少錢）。結算完畢後，還能一鍵將您應負擔的費用精準寫入您自己的帳本中！",
+        a: "當您與朋友出遊或合資時，可以建立一個「群組結算專案」。在裡面您可以隨意記錄「誰先代墊了什麼」，系統會自動利用演算法算出「最佳轉帳指示」（誰該給誰多少錢）。個人專案靠標籤連動：記帳時在備註加 #專案標籤或點標籤按鈕，支出自動計入專案，改專案標籤時舊明細會一起更新。分帳群組請在專案內記代墊（需先付者與成員分攤欄位）；一般記帳選到分帳標籤時系統會詢問是否轉成分帳。結算後可解除結算修改，尾差由先付者承擔。結算完畢後，還能一鍵將您應負擔的費用精準寫入您自己的帳本中！",
       },
       {
         q: "Q16：台股股價來源與更新方式？",
@@ -1814,25 +1814,21 @@ trackDeletion(id);
         ).length;
         if (includedCount === 0) return;
 
-        // 餘數分配演算法 (解決除不盡的 1 元誤差)
-        let totalCents = Math.round((Number(groupSplitRecordForm.amount) || 0) * 100);
-        let perPersonCents = Math.floor(totalCents / includedCount);
-        let remainderCents = totalCents - perPersonCents * includedCount;
-        let distributed = 0;
-
+        // 整數元均分：尾差由先付者承擔（先付者未參與時由第一位參與者承擔）。
+        let total = Math.round(Number(groupSplitRecordForm.amount) || 0);
+        let base = Math.floor(total / includedCount);
+        let remainder = total - base * includedCount;
+        let payerSplit = groupSplitRecordForm.splits.find((s) => s.included && s.member === groupSplitRecordForm.payer);
+        let remainderTarget = payerSplit || groupSplitRecordForm.splits.find((s) => s.included);
         groupSplitRecordForm.splits.forEach((s) => {
-          if (s.included) {
-            s.amount = (perPersonCents + (distributed < remainderCents ? 1 : 0)) / 100;
-            distributed++;
-          } else {
-            s.amount = 0;
-          }
+          s.amount = s.included ? base + (s === remainderTarget ? remainder : 0) : 0;
         });
       }
     };
 
     watch(() => groupSplitRecordForm.amount, calculateGroupSplitRecord);
     watch(() => groupSplitRecordForm.mode, calculateGroupSplitRecord);
+    watch(() => groupSplitRecordForm.payer, calculateGroupSplitRecord);
     watch(() => groupSplitRecordForm.splits, calculateGroupSplitRecord, {
       deep: true,
     });
@@ -1865,7 +1861,10 @@ trackDeletion(id);
         (sum, s) => sum + (Number(s.amount) || 0),
         0,
       );
-      if (Math.abs(totalSplit - groupSplitRecordForm.amount) > 0.005)
+      groupSplitRecordForm.amount = Math.round(Number(groupSplitRecordForm.amount) || 0);
+      groupSplitRecordForm.splits.forEach((s) => { s.amount = Math.round(Number(s.amount) || 0); });
+      totalSplit = groupSplitRecordForm.splits.reduce((sum, s) => sum + s.amount, 0);
+      if (totalSplit !== groupSplitRecordForm.amount)
         return alert("成員分攤總額與該筆總金額不符，請檢查分配金額。");
 
       if (groupSplitRecordForm.id) {
@@ -2615,6 +2614,18 @@ trackDeletion(id);
       alert("✅ 群組結算已成功完美認列至複式帳本！");
     };
 
+
+    const unlockGroupSettlement = () => {
+      if (!activeSplitProject.value || !activeSplitProject.value.is_settled) return;
+      if (!confirm("解除結算會沖銷（刪除）已寫入帳本的群組結算明細，專案回到未結算可修改狀態。確定？")) return;
+      (data.transactions || []).filter((tx) => tx && tx.split_project_id === activeSplitProject.value.id).forEach((tx) => trackDeletion(tx.id));
+      data.transactions = (data.transactions || []).filter((tx) => !(tx && tx.split_project_id === activeSplitProject.value.id));
+      activeSplitProject.value.is_settled = false;
+      activeSplitProject.value.updated_at = Date.now();
+      autoBackup(true, true);
+      updateCharts();
+      showSaveToast("已解除結算，可修改代墊後重新結算");
+    };
     // ------------------------------------------------------------------------
     // 計算機與語音處理邏輯
     // ------------------------------------------------------------------------
@@ -2679,6 +2690,10 @@ trackDeletion(id);
             if (parsed.dividendSymbol) {
               newTx.investDividendSymbol = parsed.dividendSymbol;
               newTx.symbol = parsed.dividendSymbol;
+            }
+            if (!newTx.paymentAcc) {
+              const defAcc = (data.accounts || []).find((a) => a && a.type === "Asset" && /存款|銀行|活存/.test(a.name || "")) || (data.accounts || []).find((a) => a && a.type === "Asset" && !a.is_hidden);
+              if (defAcc) newTx.paymentAcc = defAcc.id;
             }
             if (parsed.dividendName) {
               newTx.stockName = parsed.dividendName;
@@ -2808,6 +2823,9 @@ trackDeletion(id);
     };
 
     const changeTab = (tab) => {
+      if (activeTab.value !== tab) {
+        try { window.history.pushState({ kaduTab: tab }, "", window.location.pathname + window.location.search); } catch (e) {}
+      }
       activeTab.value = tab;
       isDrawerOpen.value = false;
     };
@@ -4366,6 +4384,15 @@ return groups;
      const applyQuickTag = (tag) => {
 const cleanTag = String(tag || "").replace(/#/g, "").trim();
 if (!cleanTag) return;
+const splitProj = (data.split_projects || []).find((p) => p && !p.is_settled && String(p.name || "").replace(/\s+/g, "") === cleanTag);
+if (splitProj && confirm("「" + splitProj.name + "」是分帳群組，需要先付者與成員分攤欄位。要轉到分帳專案記一筆代墊嗎？按取消只加標籤做統計，不進分帳結算。")) {
+  activeSplitProjectId.value = splitProj.id;
+  openGroupSplitCenter();
+  initGroupSplitRecordForm();
+  groupSplitRecordForm.desc = String(newTx.desc || "").replace(/#\S+/g, "").trim();
+  groupSplitRecordForm.amount = Number(newTx.amount) || null;
+  return;
+}
 const tokens = (String(newTx.desc || "").match(/#[^\s#，。,.!?;；:：]+/g) || [])
 .map((t) => t.substring(1));
 if (tokens.includes(cleanTag)) return;
@@ -4415,7 +4442,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.62");
+      reportWorker = new Worker("./worker.js?v=1.1.63");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -4955,7 +4982,7 @@ id: makeUniqueId("tx_"),
       if (netWorthChartInstance.value) { netWorthChartInstance.value.destroy(); netWorthChartInstance.value = null; }
       if (["dashboard", "reports", "budget", "group_split"].includes(activeTab.value)) updateCharts();
       autoBackup(false);
-      alert(`已成功切換至: ${activeBookName.value}`);
+      showSaveToast("已切換至：" + activeBookName.value);
     };
 
     const createNewBook = () => {
@@ -7190,6 +7217,16 @@ tx.scope = editingTx.scope;
           (x) => x.id === editingProjectId.value,
         );
         if (p) {
+          const oldTag = String(p.tag || "").replace(/#/g, "").trim();
+          if (oldTag && oldTag !== tagClean) {
+            (data.transactions || []).forEach((tx) => {
+              if (!tx) return;
+              let changed = false;
+              if (Array.isArray(tx.tags)) tx.tags = tx.tags.map((t) => { const c = String(t).replace(/#/g, "").trim(); if (c === oldTag) { changed = true; return tagClean; } return t; });
+              if (tx.desc && tx.desc.includes("#" + oldTag)) { tx.desc = tx.desc.split("#" + oldTag).join("#" + tagClean); changed = true; }
+              if (changed) tx.updated_at = Date.now();
+            });
+          }
           p.name = projectBudgetForm.name;
           p.tag = tagClean;
           p.limit = projectBudgetForm.limit;
@@ -10501,6 +10538,14 @@ tx.scope = editingTx.scope;
 
     // 加入以下初始化邏輯：
     onMounted(() => {
+      try { window.history.replaceState({ kaduTab: activeTab.value }, "", window.location.pathname + window.location.search); } catch (e) {}
+      window.addEventListener("popstate", (event) => {
+        if (isDrawerOpen.value) { isDrawerOpen.value = false; try { window.history.pushState({ kaduTab: activeTab.value }, "", window.location.pathname + window.location.search); } catch (e) {} return; }
+        if (activeSplitProjectId.value) { activeSplitProjectId.value = ""; try { window.history.pushState({ kaduTab: activeTab.value }, "", window.location.pathname + window.location.search); } catch (e) {} return; }
+        const tab = event.state && event.state.kaduTab;
+        if (tab && tab !== activeTab.value) { activeTab.value = tab; isDrawerOpen.value = false; }
+        else if (activeTab.value !== "dashboard") { activeTab.value = "dashboard"; try { window.history.pushState({ kaduTab: "dashboard" }, "", window.location.pathname + window.location.search); } catch (e) {} }
+      });
       isOnline.value = navigator.onLine !== false;
       window.addEventListener("offline", () => { isOnline.value = false; });
       window.addEventListener("online", () => {
@@ -10723,6 +10768,7 @@ getGoalStatus,
       closeShareOptions,
       shareGroupSettlement,
       writeGroupSettlementToLedger,
+      unlockGroupSettlement,
       netWorthChartInstance,
       projectChartInstance,
       activeRefundTx,
