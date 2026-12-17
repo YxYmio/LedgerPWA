@@ -1,5 +1,5 @@
-// v1.1.74 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.74";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1")}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.75 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.75";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1")}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -19,7 +19,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.74"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.75"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -160,7 +160,7 @@ return { pct: pct, label: "未設期限", overdue: false};
       if (isSyncing.value) return "同步中";
       if (syncStatus.value === "ok") return "已同步";
       if (syncStatus.value === "offline") return "離線";
-      if (syncStatus.value === "warning") return "同步警告";
+      if (syncStatus.value === "warning") return "同步警告，請立即同步";
       return "同步失敗";
     });
     const dashboardMonth = ref(getLocalISODate().substring(0, 7));
@@ -962,7 +962,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 緊急停用：收據全螢幕預覽（v1.1.74）---
+    // --- 緊急停用：收據全螢幕預覽（v1.1.75）---
     // 預覽曾在還原頁面/舊快取下卡住黑屏；先完全停用，縮圖只顯示不可點。
     const previewImageUrl = ref("");
     const previewImageError = ref(false);
@@ -1740,6 +1740,38 @@ data.fixed_assets = data.fixed_assets.filter(
     const activeSplitProjects = computed(() => (data.split_projects || []).filter((p) => p && !p.is_settled));
     const settledSplitProjects = computed(() => (data.split_projects || []).filter((p) => p && p.is_settled));
     const showSettledSplitHistory = ref(false);
+    const projectCenterTab = ref("active"); // active | ended | all
+    const projectCenterSearch = ref("");
+    const projectCenterSort = ref("recent"); // recent | amount | endDate
+    const splitVisibleCount = ref(50);
+    const personalVisibleCount = ref(50);
+    const resetProjectCenterVisible = () => { splitVisibleCount.value = 50; personalVisibleCount.value = 50; };
+    const projectSearchHit = (parts) => {
+      const q = String(projectCenterSearch.value || "").trim().toLowerCase().replace(/^#/, "");
+      if (!q) return true;
+      return (parts || []).some((x) => String(x || "").toLowerCase().replace(/^#/, "").includes(q));
+    };
+    const splitProjectRecentAt = (proj) => {
+      let at = Number(proj && proj.updated_at) || Date.parse((proj && proj.date) || "") || 0;
+      (data.split_records || []).forEach((r) => { if (r && proj && r.project_id === proj.id) at = Math.max(at, Number(r.updated_at) || Date.parse(r.date || "") || 0); });
+      return at;
+    };
+    const splitProjectEndDate = (proj) => {
+      const dates = (data.split_records || []).filter((r) => r && proj && r.project_id === proj.id && r.date).map((r) => r.date).sort();
+      return dates.length ? dates[dates.length - 1] : ((proj && proj.date) || "9999-12-31");
+    };
+    const splitProjectYear = (proj) => String(splitProjectEndDate(proj) || "").slice(0, 4) || "未定年份";
+    const filteredSplitProjects = computed(() => {
+      let rows = (data.split_projects || []).filter((p) => p && (projectCenterTab.value === "all" || (projectCenterTab.value === "ended" ? p.is_settled : !p.is_settled)));
+      rows = rows.filter((p) => projectSearchHit([p.name].concat((p.members || []).map((m) => m && m.name))));
+      rows = rows.slice();
+      if (projectCenterSort.value === "amount") rows.sort((a,b) => splitProjectTotal(b) - splitProjectTotal(a));
+      else if (projectCenterSort.value === "endDate") rows.sort((a,b) => String(splitProjectEndDate(a)).localeCompare(String(splitProjectEndDate(b))));
+      else rows.sort((a,b) => splitProjectRecentAt(b) - splitProjectRecentAt(a));
+      return rows;
+    });
+    const visibleSplitProjects = computed(() => filteredSplitProjects.value.slice(0, splitVisibleCount.value));
+    const isFirstSplitYear = (proj, idx) => projectCenterTab.value === "ended" && (idx === 0 || splitProjectYear(visibleSplitProjects.value[idx - 1]) !== splitProjectYear(proj));
     const splitProjectTotal = (proj) => (data.split_records || []).filter((r) => r && proj && r.project_id === proj.id).reduce((s, r) => s + Math.round(Number(r.amount) || 0), 0);
     const mySplitProjectBalance = (proj) => {
       const mine = splitProjectMemberSummaries(proj).find((r) => r.name === "我");
@@ -2831,23 +2863,27 @@ trackDeletion(id);
 
     let activeRecognition = null;
     let recognitionStopTimer = null;
-    const stopVoiceRecognition = () => {
+    const stopVoiceRecognition = (forceAbort) => {
       if (recognitionStopTimer) { clearTimeout(recognitionStopTimer); recognitionStopTimer = null; }
       const rec = activeRecognition;
       activeRecognition = null;
       isListening.value = false;
       if (rec) {
-        rec.onresult = null; rec.onerror = null; rec.onend = null; rec.onstart = null;
-        // iPad Safari：只 abort 常不釋放麥克風（橘色圖示留著）。先 stop 讓系統收尾，
-        // 再延遲 abort 強制釋放；兩者都做，指示燈才會消失。
+        // iPad Safari：結果後立即 abort 有時反而讓橘色麥克風指示殘留。
+        // 正常結束只 stop 讓系統釋放；取消/逾時/離頁才 stop 後延遲 abort。
+        rec.onresult = null; rec.onerror = null; rec.onstart = null;
+        rec.onend = () => { try { rec.abort(); } catch (e) {} };
         try { rec.stop(); } catch (e) {}
-        try { rec.abort(); } catch (e) {}
-        setTimeout(() => { try { rec.abort(); } catch (e) {} }, 350);
-        setTimeout(() => { try { rec.abort(); } catch (e) {} }, 1000);
+        if (forceAbort) {
+          setTimeout(() => { try { rec.abort(); } catch (e) {} }, 150);
+          setTimeout(() => { try { rec.abort(); } catch (e) {} }, 600);
+        } else {
+          setTimeout(() => { try { rec.abort(); } catch (e) {} }, 1200);
+        }
       }
     };
     const startVoiceRecognition = () => {
-      if (isListening.value || activeRecognition) { stopVoiceRecognition(); return; }
+      if (isListening.value || activeRecognition) { stopVoiceRecognition(true); return; }
       // 嚴格檢查 Web Speech API 支援度 (攔截舊版 iOS Safari)
       const SpeechRecognition =
         window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -2868,7 +2904,7 @@ trackDeletion(id);
         recognition.onstart = () => {
           isListening.value = true;
           if (recognitionStopTimer) clearTimeout(recognitionStopTimer);
-          recognitionStopTimer = setTimeout(stopVoiceRecognition, 12000);
+          recognitionStopTimer = setTimeout(() => stopVoiceRecognition(true), 12000);
         };
 
         recognition.onresult = (event) => {
@@ -2969,8 +3005,8 @@ trackDeletion(id);
         };
 
         recognition.onend = () => {
-          if (activeRecognition === recognition) stopVoiceRecognition();
-          else { isListening.value = false; try { recognition.abort(); } catch (e) {} }
+          if (activeRecognition === recognition) { activeRecognition = null; isListening.value = false; if (recognitionStopTimer) { clearTimeout(recognitionStopTimer); recognitionStopTimer = null; } }
+          else isListening.value = false;
         };
 
         recognition.start();
@@ -4691,7 +4727,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.74");
+      reportWorker = new Worker("./worker.js?v=1.1.75");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -5313,7 +5349,15 @@ id: makeUniqueId("tx_"),
       let otherCount = Object.keys(scopes)
         .filter((scope) => scope !== "personal" && scope !== "family")
         .reduce((sum, scope) => sum + scopes[scope], 0);
+      const yearCounts = {};
+      oldTxs.forEach((tx) => { const y = String(tx.date || "").slice(0,4) || "未定年份"; yearCounts[y] = (yearCounts[y] || 0) + 1; });
+      const archiveYears = Object.keys(yearCounts).sort().map((y) => y + " 年 " + yearCounts[y] + " 筆").join("、");
+      const endedSplitCount = cutoff ? (data.split_projects || []).filter((proj) => proj && proj.is_settled && (data.split_records || []).filter((r) => r && r.project_id === proj.id).every((r) => !r.date || r.date <= cutoff)).length : 0;
+      const endedPersonalCount = cutoff ? (data.project_budgets || []).filter((p) => p && (p.archived_at || (p.endDate && p.endDate !== "2099-12-31" && p.endDate < getLocalISODate())) && p.endDate && p.endDate <= cutoff).length : 0;
       return {
+        archiveYears: archiveYears,
+        endedSplitCount: endedSplitCount,
+        endedPersonalCount: endedPersonalCount,
         cutoff: cutoff,
         removeCount: oldTxs.length,
         remainCount: (data.transactions || []).length - oldTxs.length,
@@ -5355,6 +5399,9 @@ hasDownloadedBackup.value = !!(await exportData());
       if (oldTxs.length === 0) return alert("該日期前沒有任何明細可結轉！");
       let preview = rolloverPreview.value;
       let warning = "將刪除 " + cutoffDate + "（含）以前 " + oldTxs.length + " 筆明細（個人 " + preview.personalCount + " 筆、家庭 " + preview.familyCount + " 筆" + (preview.otherCount ? "、其他歸屬 " + preview.otherCount + " 筆" : "") + "），保留 " + newTxs.length + " 筆，並依歸屬分別建立期初結轉。帳戶餘額與淨值應保持不變。";
+      if (preview.archiveYears) warning += "\n封存年份：" + preview.archiveYears + "。";
+      if (preview.endedSplitCount || preview.endedPersonalCount) warning += "\n另清除已結束專案：分帳 " + preview.endedSplitCount + " 個、個人 " + preview.endedPersonalCount + " 個。";
+      warning += "\n請確認已下載 JSON 備份，清除後無法自動還原。";
       if (preview.removesAll)
         warning += "\n\n⚠️ 這會刪除全部歷史明細，只留下期初結轉。";
       if (!confirm(warning + "\n\n確定執行？")) return;
@@ -5550,6 +5597,12 @@ hasDownloadedBackup.value = !!(await exportData());
         if (archivedSplitIds.has(activeSplitProjectId.value)) activeSplitProjectId.value = "";
       }
 
+      const archivedPersonalIds = new Set((data.project_budgets || []).filter((p) => p && (p.archived_at || (p.endDate && p.endDate !== "2099-12-31" && p.endDate < getLocalISODate())) && p.endDate && p.endDate <= cutoffDate).map((p) => p.id));
+      if (archivedPersonalIds.size) {
+        archivedPersonalIds.forEach((id) => deletedSet.add(id));
+        data.deleted_ids = Array.from(deletedSet);
+        data.project_budgets = (data.project_budgets || []).filter((p) => !(p && archivedPersonalIds.has(p.id)));
+      }
       data.transactions = rolloverTxs.concat(newTxs);
       data.transactions.sort((a, b) => {
         let d1 = a && a.date ? a.date : "";
@@ -5562,7 +5615,7 @@ hasDownloadedBackup.value = !!(await exportData());
       showRolloverModal.value = false;
       autoBackup(true, true);
       updateCharts();
-      alert(`✅ 結轉成功！已清除 ${cutoffDate} (含) 之前的 ${oldTxs.length} 筆歷史明細，並建立 ${rolloverTxs.length} 筆個人與家庭期初結轉。` + (archivedSplitIds.size ? `另清除 ${archivedSplitIds.size} 個已結算分帳專案。` : ""));
+      alert(`✅ 結轉成功！已清除 ${cutoffDate} (含) 之前的 ${oldTxs.length} 筆歷史明細，並建立 ${rolloverTxs.length} 筆個人與家庭期初結轉。` + (archivedSplitIds.size ? `另清除 ${archivedSplitIds.size} 個已結算分帳專案。` : "") + (archivedPersonalIds.size ? `另清除 ${archivedPersonalIds.size} 個已結束個人專案。` : ""));
     };
     const submitNewAssetAccount = () => {
       const accountName = String(newAssetAcc.name || "").trim();
@@ -7538,6 +7591,13 @@ tx.scope = editingTx.scope;
       (data.project_budgets || []).forEach((p) => add(p && p.tag));
       return Object.keys(counts).sort().map((name) => ({ name: name, count: counts[name] }));
     });
+    const stackedTagSuggestions = computed(() => (allTagOptions.value || []).map((t) => {
+      const base = stackedTagBase(t.name);
+      if (!base) return null;
+      const candidates = (allTagOptions.value || []).filter((x) => x.name !== t.name && (x.name === base || x.name.startsWith(base)));
+      return { source: t.name, count: t.count, target: candidates.length === 1 ? candidates[0].name : base, needsTarget: candidates.length !== 1 };
+    }).filter(Boolean));
+    const applyStackedTagSuggestion = (s) => { if (!s) return; mergeTagSource.value = s.source; mergeTagTarget.value = s.needsTarget ? "" : s.target; };
     const mergeTagsManually = () => {
       const source = String(mergeTagSource.value || "").replace(/#/g, "").trim();
       const target = String(mergeTagTarget.value || "").replace(/#/g, "").trim();
@@ -7573,7 +7633,7 @@ tx.scope = editingTx.scope;
       if (Array.isArray(newTx.tags)) newTx.tags = Array.from(new Set(newTx.tags.map((t) => String(t).replace(/#/g, "").trim() === source ? target : t)));
       if (typeof trackDeletedKey === "function") { trackDeletedKey("qtag:" + source); trackDeletedKey("ctag:" + source); }
       if (typeof clearDeletedKey === "function") { clearDeletedKey("qtag:" + target); clearDeletedKey("ctag:" + target); }
-      mergeTagSource.value = "";
+      mergeTagSource.value = ""; mergeTagTarget.value = "";
       autoBackup(true, true);
       showSaveToast("已把 #" + source + " 合併到 #" + target + "（更新 " + changed + " 筆明細）");
     };
@@ -7643,6 +7703,7 @@ tx.scope = editingTx.scope;
           p.limit = projectBudgetForm.limit;
           p.startDate = sDate;
           p.endDate = eDate;
+          if (eDate >= getLocalISODate()) p.archived_at = null;
         }
       } else {
         // 4. 寫入資料庫 (新增)
@@ -7654,6 +7715,7 @@ tx.scope = editingTx.scope;
           limit: projectBudgetForm.limit,
           startDate: sDate,
           endDate: eDate,
+          archived_at: null,
         });
       }
 
@@ -7662,6 +7724,13 @@ tx.scope = editingTx.scope;
       autoBackup(true, true);
     };
 
+    const archiveProjectBudget = (id) => {
+      const p = (data.project_budgets || []).find((x) => x && x.id === id);
+      if (!p) return;
+      if (p.archived_at) { p.archived_at = null; p.updated_at = Date.now(); showSaveToast("已恢復為進行中專案"); }
+      else { if (!confirm("確定封存此個人專案？封存後移到「已結束」，明細與標籤不會刪除。")) return; p.archived_at = Date.now(); p.updated_at = Date.now(); showSaveToast("已封存個人專案"); }
+      autoBackup(true, true);
+    };
     const deleteProjectBudget = (id) => {
       if (confirm("確定刪除此專案預算？")) {
         trackDeletion(id);
@@ -7709,11 +7778,22 @@ tx.scope = editingTx.scope;
             spent,
             remaining: proj.limit - spent,
             pct: Math.max(0, Math.min(Math.round((spent / proj.limit) * 100), 100)),
+            isEnded: !!(proj.archived_at || (proj.endDate && proj.endDate !== "2099-12-31" && proj.endDate < getLocalISODate())),
           };
         })
         .filter(Boolean);
     });
 
+    const filteredPersonalProjects = computed(() => {
+      let rows = (projectBudgetStats.value || []).filter((p) => p && (projectCenterTab.value === "all" || (projectCenterTab.value === "ended" ? p.isEnded : !p.isEnded)));
+      rows = rows.filter((p) => projectSearchHit([p.name, p.tag]));
+      rows = rows.slice();
+      if (projectCenterSort.value === "amount") rows.sort((a,b) => (Number(b.spent) || 0) - (Number(a.spent) || 0));
+      else if (projectCenterSort.value === "endDate") rows.sort((a,b) => String(a.endDate || "9999-12-31").localeCompare(String(b.endDate || "9999-12-31")));
+      else rows.sort((a,b) => (Number(b.updated_at) || 0) - (Number(a.updated_at) || 0));
+      return rows;
+    });
+    const visiblePersonalProjects = computed(() => filteredPersonalProjects.value.slice(0, personalVisibleCount.value));
     const projectChartHasData = computed(() =>
       (projectBudgetStats.value || []).some((p) => p && Number(p.spent) > 0),
     );
@@ -8706,6 +8786,7 @@ tx.scope = editingTx.scope;
     };
 
     const handleGoogleAuth = async () => {
+      if (!navigator.onLine) return alert("⚠️ 目前離線，無法登入 Google。資料會先存在這台裝置，連上網路後再點登入同步。");
       settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
       // 每次手動登入都重建 token client，避免取消後殘留狀態讓重試直接失敗。
       await initGoogleAuth();
@@ -11162,10 +11243,10 @@ tx.scope = editingTx.scope;
       try { window.history.replaceState({ kaduTab: activeTab.value }, "", window.location.pathname + window.location.search); } catch (e) {}
       forceRemoveReceiptPreview();
       window.addEventListener("pageshow", () => { forceRemoveReceiptPreview(); resetAllSwipeRowsSoon(); trySilentGoogleReauth(); });
-      document.addEventListener("visibilitychange", () => { if (document.hidden) stopVoiceRecognition(); else { resetAllSwipeRowsSoon(); trySilentGoogleReauth(); } });
-      window.addEventListener("pagehide", stopVoiceRecognition);
-      window.addEventListener("beforeunload", stopVoiceRecognition);
-      window.addEventListener("blur", stopVoiceRecognition);
+      document.addEventListener("visibilitychange", () => { if (document.hidden) stopVoiceRecognition(true); else { resetAllSwipeRowsSoon(); trySilentGoogleReauth(); } });
+      window.addEventListener("pagehide", () => stopVoiceRecognition(true));
+      window.addEventListener("beforeunload", () => stopVoiceRecognition(true));
+      window.addEventListener("blur", () => stopVoiceRecognition(true));
       ["pointerdown", "keydown", "touchstart"].forEach((ev) => window.addEventListener(ev, () => { window.__kaduUserInteracted = true; }, { once: true, passive: true }));
       window.addEventListener("online", () => trySilentGoogleReauth(true));
       window.addEventListener("focus", () => trySilentGoogleReauth());
@@ -11395,6 +11476,7 @@ getGoalStatus,
       activeSplitProjects,
       settledSplitProjects,
       showSettledSplitHistory,
+      projectCenterTab, projectCenterSearch, projectCenterSort, splitVisibleCount, personalVisibleCount, resetProjectCenterVisible, filteredSplitProjects, visibleSplitProjects, splitProjectYear, isFirstSplitYear,
       splitProjectTotal,
       mySplitProjectBalance,
       cleanupLegacyStackedTags,
@@ -11478,7 +11560,7 @@ getGoalStatus,
       closeProjectBudgetModal,
       submitProjectBudget,
       deleteProjectBudget,
-      projectBudgetStats,
+      projectBudgetStats, filteredPersonalProjects, visiblePersonalProjects, archiveProjectBudget,
       projectChartHasData,
       viewProjectDetails,
       changeTab,
@@ -11526,7 +11608,7 @@ getGoalStatus,
       mergeTagSource,
       mergeTagTarget,
       allTagOptions,
-      mergeTagsManually,
+      mergeTagsManually, stackedTagSuggestions, applyStackedTagSuggestion,
       safeInvestments,
       safeFixedAssets,
       safeLoans,
