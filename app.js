@@ -1,5 +1,5 @@
-// v1.1.71 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.71";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1")}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.72 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.72";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1")}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -19,7 +19,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.71"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.72"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -872,6 +872,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const activeActionTx = ref(null);
 
     let swipeResetting = false;
+    const resetAllSwipeRowsSoon = () => { requestAnimationFrame(() => resetSwipeRows(null)); setTimeout(() => resetSwipeRows(null), 120); };
     const resetSwipeRows = (exceptEl) => {
       if (swipeResetting) return;
       swipeResetting = true;
@@ -885,8 +886,8 @@ data.fixed_assets = data.fixed_assets.filter(
       const el = event && event.currentTarget ? event.currentTarget : null;
       // 只在使用者真的橫滑（scrollLeft 明顯位移）時收起其他列；
       // iPad Safari 的 scroll anchoring/慣性微位移不觸發，避免明細自己滑動連鎖。
-      if (el && el.scrollLeft > 48) resetSwipeRows(el);
-      else if (el && el.scrollLeft > 0 && el.scrollLeft <= 48 && !el.dataset.swipeTouched) el.scrollLeft = 0;
+      if (!el || !el.dataset.swipeTouched) { if (el && el.scrollLeft !== 0) el.scrollLeft = 0; return; }
+      if (el.scrollLeft > 48) resetSwipeRows(el);
     };
     const markSwipeTouched = (event) => {
       const el = event && event.currentTarget ? event.currentTarget : null;
@@ -960,7 +961,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 緊急停用：收據全螢幕預覽（v1.1.71）---
+    // --- 緊急停用：收據全螢幕預覽（v1.1.72）---
     // 預覽曾在還原頁面/舊快取下卡住黑屏；先完全停用，縮圖只顯示不可點。
     const previewImageUrl = ref("");
     const previewImageError = ref(false);
@@ -1677,6 +1678,34 @@ data.fixed_assets = data.fixed_assets.filter(
         : {};
     });
 
+    const activeSplitMemberSummaries = computed(() => {
+      if (!activeSplitProject.value) return [];
+      const members = (activeSplitProject.value.members || []).map((m) => String((m && m.name) || "").trim()).filter(Boolean);
+      const map = {};
+      members.forEach((name) => { map[name] = { name: name, consumption: 0, paid: 0, balance: 0, categories: {} }; });
+      (activeSplitRecords.value || []).forEach((rec) => {
+        if (!rec) return;
+        if (!map[rec.payer]) map[rec.payer] = { name: rec.payer, consumption: 0, paid: 0, balance: 0, categories: {} };
+        map[rec.payer].paid += Math.round(Number(rec.amount) || 0);
+        (rec.splits || []).forEach((sp) => {
+          if (!sp || !sp.member) return;
+          if (!map[sp.member]) map[sp.member] = { name: sp.member, consumption: 0, paid: 0, balance: 0, categories: {} };
+          const amt = Math.round(Number(sp.amount) || 0);
+          map[sp.member].consumption += amt;
+          const cat = typeof getSplitRecordCategory === "function" ? getSplitRecordCategory(rec) : "未分類";
+          map[sp.member].categories[cat] = (map[sp.member].categories[cat] || 0) + amt;
+        });
+      });
+      return Object.values(map).map((row) => {
+        row.balance = row.paid - row.consumption;
+        row.categoryList = Object.entries(row.categories).map(([name, amount]) => ({ name: name, amount: amount })).sort((a,b)=>b.amount-a.amount);
+        return row;
+      });
+    });
+    const mySplitCategorySummary = computed(() => {
+      const mine = activeSplitMemberSummaries.value.find((r) => r.name === "我");
+      return mine ? mine.categoryList : [];
+    });
     const activeSplitSettlements = computed(() => {
       return typeof optimizeSettlements === "function"
         ? optimizeSettlements(activeSplitBalances.value)
@@ -1771,12 +1800,12 @@ const newSplitTag = String(groupSplitProjectForm.name || "").replace(/\s+/g, "")
 if (oldSplitTag && newSplitTag && oldSplitTag !== newSplitTag) {
 (data.transactions || []).forEach((tx) => { if (!tx) return; let changed=false;
 if (Array.isArray(tx.tags)) tx.tags = tx.tags.map((t)=>{ const c=String(t).replace(/#/g,"").trim(); if(c===oldSplitTag){changed=true;return newSplitTag;} return t; });
-if (tx.desc && tx.desc.includes("#" + oldSplitTag)) { tx.desc = tx.desc.split("#" + oldSplitTag).join("#" + newSplitTag); changed=true; }
+if (tx.desc && tx.desc.includes("#" + oldSplitTag)) { tx.desc = replaceExactHashtag(tx.desc, oldSplitTag, newSplitTag); changed=true; }
 if (String(tx.desc || "") === "[群組結算] " + p.name) { tx.desc = "[群組結算] " + groupSplitProjectForm.name; changed=true; }
 if (changed) tx.updated_at = Date.now(); });
 const renameList2 = (list) => Array.from(new Set((list || []).map((t)=>String(t).replace(/#/g,"").trim()===oldSplitTag ? newSplitTag : t)));
 data.quick_tags = renameList2(data.quick_tags); data.custom_tags = renameList2(data.custom_tags);
-if (newTx.desc && newTx.desc.includes("#" + oldSplitTag)) newTx.desc = newTx.desc.split("#" + oldSplitTag).join("#" + newSplitTag);
+if (newTx.desc && newTx.desc.includes("#" + oldSplitTag)) newTx.desc = replaceExactHashtag(newTx.desc, oldSplitTag, newSplitTag);
 }
 p.name = groupSplitProjectForm.name;
 p.members = validMembers;
@@ -2720,7 +2749,20 @@ trackDeletion(id);
       calcExpression.value = "";
     };
 
+    let activeRecognition = null;
+    let recognitionStopTimer = null;
+    const stopVoiceRecognition = () => {
+      if (recognitionStopTimer) { clearTimeout(recognitionStopTimer); recognitionStopTimer = null; }
+      const rec = activeRecognition;
+      activeRecognition = null;
+      isListening.value = false;
+      if (rec) {
+        rec.onresult = null; rec.onerror = null; rec.onend = null; rec.onstart = null;
+        try { rec.abort(); } catch (e) { try { rec.stop(); } catch (e2) {} }
+      }
+    };
     const startVoiceRecognition = () => {
+      if (isListening.value || activeRecognition) { stopVoiceRecognition(); return; }
       // 嚴格檢查 Web Speech API 支援度 (攔截舊版 iOS Safari)
       const SpeechRecognition =
         window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -2734,18 +2776,35 @@ trackDeletion(id);
         const recognition = new SpeechRecognition();
         recognition.lang = "zh-TW";
         recognition.interimResults = false;
-        recognition.maxAlternatives = 1;
+        recognition.maxAlternatives = 5;
+        recognition.continuous = false;
 
+        activeRecognition = recognition;
         recognition.onstart = () => {
           isListening.value = true;
+          if (recognitionStopTimer) clearTimeout(recognitionStopTimer);
+          recognitionStopTimer = setTimeout(stopVoiceRecognition, 12000);
         };
 
         recognition.onresult = (event) => {
-          const transcript = event.results[0][0].transcript;
-          let parsed =
-            typeof parseVoiceCommand === "function"
-              ? parseVoiceCommand(transcript, data.accounts, data.investments)
-              : { amount: null, desc: transcript, tags: [], paymentAcc: "" };
+          const alternatives = Array.from(event.results[0] || []).map((a) => a && a.transcript).filter(Boolean);
+          let transcript = alternatives[0] || "";
+          let parsed = { amount: null, desc: transcript, tags: [], paymentAcc: "" };
+          if (typeof parseVoiceCommand === "function") {
+            let bestScore = -1;
+            alternatives.forEach((candidate) => {
+              const p = parseVoiceCommand(candidate, data.accounts, data.investments);
+              let score = 0;
+              if (p.mode) score += 2;
+              if (p.symbol) score += 3;
+              if (p.shares) score += 3;
+              if (p.price) score += 3;
+              if (p.amount) score += 2;
+              if (p.shares && p.shares >= 100000) score -= 5;
+              if (score > bestScore) { bestScore = score; parsed = p; transcript = candidate; }
+            });
+          }
+          stopVoiceRecognition();
 
           if (parsed.mode) {
             newTx.subAccount = ""; newTx.paymentAcc = ""; newTx.fromAcc = ""; newTx.toAcc = ""; newTx.mainCategory = "";
@@ -2820,12 +2879,13 @@ trackDeletion(id);
           } else if (event.error === "no-speech") {
             errorMsg = "未偵測到聲音，請再按一次麥克風。";
           }
-          alert("⚠️ " + errorMsg);
-          isListening.value = false;
+          stopVoiceRecognition();
+          if (event.error !== "aborted") alert("⚠️ " + errorMsg);
         };
 
         recognition.onend = () => {
-          isListening.value = false;
+          if (activeRecognition === recognition) stopVoiceRecognition();
+          else isListening.value = false;
         };
 
         recognition.start();
@@ -2912,6 +2972,8 @@ trackDeletion(id);
     };
 
     const changeTab = (tab) => {
+      stopVoiceRecognition();
+      resetAllSwipeRowsSoon();
       if (activeTab.value !== tab) {
         try { window.history.pushState({ kaduTab: tab }, "", window.location.pathname + window.location.search); } catch (e) {}
       }
@@ -4544,7 +4606,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.71");
+      reportWorker = new Worker("./worker.js?v=1.1.72");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -6410,7 +6472,9 @@ tx.scope = editingTx.scope;
           if (/main|wide|主|廣角/.test(label)) score += 15;
           if (/ultra|0\.5|超廣角/.test(label)) score -= 50;
           if (/tele|zoom|望遠|長焦/.test(label)) score -= 35;
-          if (/macro|微距/.test(label)) score -= 25;
+          if (/macro|微距/.test(label)) score -= 80;
+          if (/camera\s*0\b|相機\s*0/.test(label)) score += 25;
+          if (/camera\s*[123]\b/.test(label)) score -= 20;
           if (/front|user|前|自拍/.test(label)) score -= 60;
           // 標籤空白時不猜 deviceId，交給 facingMode 選後置鏡頭。
           if (!label) score = -100;
@@ -6468,7 +6532,7 @@ tx.scope = editingTx.scope;
         if (caps.whiteBalanceMode && caps.whiteBalanceMode.indexOf && caps.whiteBalanceMode.indexOf("continuous") >= 0)
           advanced.push({ whiteBalanceMode: "continuous" });
         if (scannerZoomSupported.value && scannerZoomMax.value >= 1.4) {
-          scannerZoom.value = Math.min(scannerZoomMax.value, Math.max(scannerZoomMin.value, 1.8));
+          scannerZoom.value = Math.min(scannerZoomMax.value, Math.max(scannerZoomMin.value, 1.2));
           advanced.push({ zoom: Number(scannerZoom.value) });
         }
       } catch (e) {}
@@ -6589,7 +6653,7 @@ tx.scope = editingTx.scope;
       const attempts = [];
       const sizes = [[1920,1080],[2560,1440],[1280,720],[1920,1920]];
       sizes.forEach((size) => {
-        const video = { width: { ideal: size[0] }, height: { ideal: size[1] }, aspectRatio: { ideal: size[0] / size[1] }, frameRate: { ideal: 30, max: 30 } };
+        const video = { width: { ideal: size[0] }, height: { ideal: size[1] }, frameRate: { ideal: 30, max: 30 } };
         if (cameraId) attempts.push({ video: Object.assign({ deviceId: { exact: cameraId } }, video), audio: false });
         attempts.push({ video: Object.assign({ facingMode: { ideal: "environment" } }, video), audio: false });
       });
@@ -6745,12 +6809,8 @@ tx.scope = editingTx.scope;
       };
       let nativeRefocusTick = 0;
       nativeScannerTimer = setInterval(async () => {
-        // Samsung 等機型連續對焦易糊：每約 4 秒回中心重新對焦一次。
-        if (++nativeRefocusTick % 18 === 0 && nativeScannerTrack && nativeScannerTrack.applyConstraints) {
-          nativeScannerTrack.applyConstraints({ advanced: [{ focusMode: "single-shot", pointsOfInterest: [{ x: 0.5, y: 0.5 }] }] })
-            .then(() => setTimeout(() => { if (nativeScannerTrack) nativeScannerTrack.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {}); }, 700))
-            .catch(() => {});
-        }
+        // 不做週期 single-shot 重對焦：Samsung 上會反覆糊焦；維持 continuous。
+        nativeRefocusTick++;
         if (
           nativeDetectBusy ||
           scannerSnapshotBusy ||
@@ -7313,6 +7373,7 @@ tx.scope = editingTx.scope;
       }
     };
 
+    const replaceExactHashtag = (desc, oldTag, newTag) => String(desc || "").replace(/#([^\s#]+)/g, (m, tag) => tag === oldTag ? "#" + newTag : m);
     const submitProjectBudget = () => {
       // 1. 寬鬆驗證：只強制要求名稱與金額上限
       projectBudgetForm.name = String(projectBudgetForm.name || "").trim();
@@ -7351,7 +7412,7 @@ tx.scope = editingTx.scope;
               if (!tx) return;
               let changed = false;
               if (Array.isArray(tx.tags)) tx.tags = tx.tags.map((t) => { const c = String(t).replace(/#/g, "").trim(); if (c === oldTag) { changed = true; return tagClean; } return t; });
-              if (tx.desc && tx.desc.includes("#" + oldTag)) { tx.desc = tx.desc.split("#" + oldTag).join("#" + tagClean); changed = true; }
+              if (tx.desc && tx.desc.includes("#" + oldTag)) { tx.desc = replaceExactHashtag(tx.desc, oldTag, tagClean); changed = true; }
               if (changed) tx.updated_at = Date.now();
             });
             const renameTagList = (list) => Array.from(new Set((list || []).map((t)=>String(t).replace(/#/g,"").trim()===oldTag ? tagClean : t)));
@@ -7365,16 +7426,17 @@ tx.scope = editingTx.scope;
             (data.quick_entries || []).forEach((q) => {
               if (!q) return;
               let changed = false;
-              if (q.desc && q.desc.includes("#" + oldTag)) { q.desc = q.desc.split("#" + oldTag).join("#" + tagClean); changed = true; }
+              if (q.desc && q.desc.includes("#" + oldTag)) { q.desc = replaceExactHashtag(q.desc, oldTag, tagClean); changed = true; }
               if (changed) q.updated_at = Date.now();
             });
-            if (newTx.desc && newTx.desc.includes("#" + oldTag)) newTx.desc = newTx.desc.split("#" + oldTag).join("#" + tagClean);
+            if (newTx.desc && newTx.desc.includes("#" + oldTag)) newTx.desc = replaceExactHashtag(newTx.desc, oldTag, tagClean);
             if (Array.isArray(newTx.tags)) newTx.tags = newTx.tags.map((t)=>String(t).replace(/#/g,"").trim()===oldTag ? tagClean : t);
             if (typeof trackDeletedKey === "function") { trackDeletedKey("qtag:" + oldTag); trackDeletedKey("ctag:" + oldTag); }
             if (typeof clearDeletedKey === "function") { clearDeletedKey("qtag:" + tagClean); clearDeletedKey("ctag:" + tagClean); }
           }
           p.name = projectBudgetForm.name;
           p.tag = tagClean;
+          p.updated_at = Date.now();
           p.limit = projectBudgetForm.limit;
           p.startDate = sDate;
           p.endDate = eDate;
@@ -7382,6 +7444,7 @@ tx.scope = editingTx.scope;
       } else {
         // 4. 寫入資料庫 (新增)
         data.project_budgets.push({
+          updated_at: Date.now(),
           id: makeUniqueId("proj_"),
           name: projectBudgetForm.name,
           tag: tagClean,
@@ -8353,7 +8416,7 @@ tx.scope = editingTx.scope;
       return true;
     };
 
-        let googleSilentTried = false;
+        let googleSilentLastTry = 0; let googleSilentInFlight = false;
     const initGoogleAuth = async () => {
       settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
       // 舊使用者遷移：曾同步/有雲端檔綁定即視為已連結，不因 token 不保存而變未連結。
@@ -8364,8 +8427,9 @@ tx.scope = editingTx.scope;
       const ready = await SyncService.ready();
       if (!ready) return;
       SyncService.init(settings.googleClientId, (res) => {
+        googleSilentInFlight = false;
         if (!res || res.error) {
-          if (res && res.silent) return;
+          if (res && res.silent) return; // 靜默失敗不清除 googleLinked，之後可再試
           const code = res && res.error ? String(res.error) : "";
           return alert(
             code === "access_denied"
@@ -8387,11 +8451,15 @@ tx.scope = editingTx.scope;
         alert("⚠️ Google 登入元件尚未載入，請稍候幾秒再試。");
       }
     };
-    const trySilentGoogleReauth = async () => {
-      if (googleSilentTried || settings.googleToken || !settings.googleLinked) return;
-      googleSilentTried = true;
+    const trySilentGoogleReauth = async (force) => {
+      if (googleSilentInFlight || settings.googleToken || !settings.googleLinked) return;
+      if (!force && Date.now() - googleSilentLastTry < 60000) return;
+      googleSilentLastTry = Date.now();
+      googleSilentInFlight = true;
       await initGoogleAuth();
       if (SyncService.tokenClient) SyncService.login(true);
+      else googleSilentInFlight = false;
+      setTimeout(() => { googleSilentInFlight = false; }, 15000);
     };
 
     const handleGoogleSignout = () => {
@@ -10813,7 +10881,12 @@ tx.scope = editingTx.scope;
       try{showAddAccountModal.value=false}catch(e){}; try{showAddFixedAssetModal.value=false}catch(e){}; try{showAddGoalModal.value=false}catch(e){}; try{showAddLoanModal.value=false}catch(e){}; try{showDeleteTxModal.value=false}catch(e){}; try{showDisposalModal.value=false}catch(e){}; try{showDividendSyncModal.value=false}catch(e){}; try{showEditAccountModal.value=false}catch(e){}; try{showEditBookModal.value=false}catch(e){}; try{showEditFAModal.value=false}catch(e){}; try{showGroupSettleLedgerModal.value=false}catch(e){}; try{showGroupSplitProjectModal.value=false}catch(e){}; try{showGroupSplitRecordModal.value=false}catch(e){}; try{showHistoryFilterPanel.value=false}catch(e){}; try{showImportModeModal.value=false}catch(e){}; try{showInitialStockModal.value=false}catch(e){}; try{showInstallBanner.value=false}catch(e){}; try{showInstallmentModal.value=false}catch(e){}; try{showManualStockModal.value=false}catch(e){}; try{showNewBookModal.value=false}catch(e){}; try{showOnboardingModal.value=false}catch(e){}; try{showPinRecoverySetup.value=false}catch(e){}; try{showProjectBudgetModal.value=false}catch(e){}; try{showQAModal.value=false}catch(e){}; try{showRateModal.value=false}catch(e){}; try{showRecoveryUnlock.value=false}catch(e){}; try{showRefundModal.value=false}catch(e){}; try{showReimburseModal.value=false}catch(e){}; try{showResetModal.value=false}catch(e){}; try{showRolloverModal.value=false}catch(e){}; try{showScannerModal.value=false}catch(e){}; try{showShareOptionsModal.value=false}catch(e){}; try{showSharedSettlementModal.value=false}catch(e){}; try{showUpdateGoalModal.value=false}catch(e){};
       try { window.history.replaceState({ kaduTab: activeTab.value }, "", window.location.pathname + window.location.search); } catch (e) {}
       forceRemoveReceiptPreview();
-      window.addEventListener("pageshow", () => { forceRemoveReceiptPreview(); });
+      window.addEventListener("pageshow", () => { forceRemoveReceiptPreview(); resetAllSwipeRowsSoon(); trySilentGoogleReauth(); });
+      document.addEventListener("visibilitychange", () => { if (document.hidden) stopVoiceRecognition(); else { resetAllSwipeRowsSoon(); trySilentGoogleReauth(); } });
+      window.addEventListener("pagehide", stopVoiceRecognition);
+      window.addEventListener("beforeunload", stopVoiceRecognition);
+      window.addEventListener("online", () => trySilentGoogleReauth(true));
+      window.addEventListener("focus", () => trySilentGoogleReauth());
       window.addEventListener("keydown", (event) => {
         if (event.key === "Escape" && previewImageUrl.value) closeImagePreview();
       });
@@ -11034,6 +11107,8 @@ getGoalStatus,
       hasGroupSettlementTx,
       activeSplitRecords,
       activeSplitBalances,
+      activeSplitMemberSummaries,
+      mySplitCategorySummary,
       activeSplitSettlements,
       openGroupSplitCenter,
       viewGroupSplitProject,

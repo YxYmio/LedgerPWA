@@ -709,7 +709,21 @@ const parseVoiceCommand = (text, accounts = [], investments = []) => {
     if (typeof STOCK_DICTIONARY !== "undefined") knownSymbols.push(...Object.keys(STOCK_DICTIONARY));
     const uniqueKnown = Array.from(new Set(knownSymbols)).sort((a,b)=>b.length-a.length);
     // 代號+股數黏連：009291000股 / 9291000股 / 2330100股
-    const glued = working.match(/(\d{7,11})\s*股/);
+    // 實機變體：009291張（代號+1張）、9291000股、009291000股、00929一張。
+    const gluedLot = working.match(/(\d{5,6})\s*張/);
+    if (gluedLot) {
+      const digits = gluedLot[1];
+      for (const known of uniqueKnown) {
+        if (digits.startsWith(known) && /^\d+$/.test(digits.slice(known.length))) {
+          symbol = known; shares = Number(digits.slice(known.length)) * 1000; break;
+        }
+        const bare = known.replace(/^0+/, "");
+        if (bare && digits.startsWith(bare) && /^0/.test(known) && /^\d+$/.test(digits.slice(bare.length))) {
+          symbol = known; shares = Number(digits.slice(bare.length)) * 1000; break;
+        }
+      }
+    }
+    const glued = working.match(/(\d{6,11})\s*股/);
     if (glued) {
       const digits = glued[1];
       for (const known of uniqueKnown) {
@@ -721,7 +735,7 @@ const parseVoiceCommand = (text, accounts = [], investments = []) => {
           symbol = known; shares = Number(digits.slice(bare.length)); break;
         }
       }
-      if (!symbol && digits.length >= 8) {
+      if (!symbol && digits.length >= 7) {
         // 未知代號：前 5 碼視為 ETF 代號、其餘為股數（00929+1000）。
         symbol = digits.slice(0, 5); shares = Number(digits.slice(5));
       }
@@ -729,6 +743,10 @@ const parseVoiceCommand = (text, accounts = [], investments = []) => {
     if (!symbol) {
       const cnSymbol = working.match(/[零〇一二兩三四五六七八九]{4,6}(?=\s*(?:一|二|兩|三|四|五|六|七|八|九|十|\d+)\s*(?:張|股)|成交|價格|每股|單價)/);
       if (cnSymbol) symbol = cnSymbol[0].split("").map((ch)=>cnDigitMap[ch] || "").join("");
+    }
+    if (!symbol) {
+      const knownInText = uniqueKnown.find((known) => working.includes(known) || working.includes(known.replace(/^0+/, "")));
+      if (knownInText) symbol = knownInText;
     }
     if (!symbol) {
       const symMatch = working.match(/(?:^|[^\d])(\d{3,6}[A-Za-z]?)(?=$|[^\d])/);
@@ -757,9 +775,21 @@ const parseVoiceCommand = (text, accounts = [], investments = []) => {
         if (lotMatch) shares = (parseCnQty(lotMatch[1]) || 1) * 1000;
         else if (shareMatch) shares = parseCnQty(shareMatch[1]);
       }
+      // 股數若把代號黏進來（9291000），拆回 1000；代號若多黏一位張數（009291）也修正。
+      if (symbol && shares && shares >= 100000) {
+        const shareText = String(Math.round(shares));
+        const bare = symbol.replace(/^0+/, "");
+        if (shareText.startsWith(symbol)) shares = Number(shareText.slice(symbol.length)) || shares;
+        else if (bare && shareText.startsWith(bare)) shares = Number(shareText.slice(bare.length)) || shares;
+      }
+      if (symbol && symbol.length === 6 && !uniqueKnown.includes(symbol)) {
+        const prefix = uniqueKnown.find((known) => symbol.startsWith(known));
+        if (prefix) { if (!shares) shares = Number(symbol.slice(prefix.length)) * 1000; symbol = prefix; }
+      }
       let price = null;
-      const priceMatch = working.match(/(?:成交價|價格|每股|單價|價錢|價)\s*(\d+(?:\.\d+)?|[一二兩三四五六七八九十百千萬點]+)\s*(?:元|塊|圓)?/)
-        || working.match(/(\d+(?:\.\d+)?|[一二兩三四五六七八九十百千萬]+)\s*(?:元|塊|圓)\s*$/);
+      const priceMatch = working.match(/(?:成交價|成交價格|價格|價位|每股|單價|價錢|以|@|＠)\s*(\d+(?:\.\d+)?|[一二兩三四五六七八九十百千萬點]+)\s*(?:元|塊錢|塊|圓)?/)
+        || working.match(/(\d+(?:\.\d+)?|[一二兩三四五六七八九十百千萬點]+)\s*(?:元|塊錢|塊|圓)(?:成交)?\s*$/)
+        || working.match(/(?:張|股)\D{0,4}(\d+(?:\.\d+)?)\s*$/);
       if (priceMatch) price = parseCnQty(priceMatch[1]);
       result.mode = "invest";
       result.investAction = isSell ? "sell" : "buy";
