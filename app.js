@@ -1,5 +1,5 @@
-// v1.1.75 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.75";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1")}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.76 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.76";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1")}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -19,7 +19,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.75"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.76"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -157,9 +157,10 @@ if (deadline) return { pct: pct, label: "進行中", overdue: false};
 return { pct: pct, label: "未設期限", overdue: false};
 };
     const syncStatusText = computed(() => {
+      if (!isOnline.value) return "離線";
       if (isSyncing.value) return "同步中";
       if (syncStatus.value === "ok") return "已同步";
-      if (syncStatus.value === "offline") return "離線";
+      if (syncStatus.value === "offline") return "待同步";
       if (syncStatus.value === "warning") return "同步警告，請立即同步";
       return "同步失敗";
     });
@@ -962,7 +963,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 緊急停用：收據全螢幕預覽（v1.1.75）---
+    // --- 緊急停用：收據全螢幕預覽（v1.1.76）---
     // 預覽曾在還原頁面/舊快取下卡住黑屏；先完全停用，縮圖只顯示不可點。
     const previewImageUrl = ref("");
     const previewImageError = ref(false);
@@ -1074,6 +1075,7 @@ data.fixed_assets = data.fixed_assets.filter(
 
     // --- Phase 4: 分享結算報告彈窗 ---
     const showSharedSettlementModal = ref(false);
+    const shareFirstVisitor = ref(false);
     const sharedData = ref(null);
     const closeSharedSettlementModal = () => {
       showSharedSettlementModal.value = false;
@@ -1082,7 +1084,8 @@ data.fixed_assets = data.fixed_assets.filter(
       // LINE 分享連結首次訪客：關閉分帳明細後接歡迎/首次登入引導；老使用者直接回 App。
       try {
         const hasTx = data && data.transactions && data.transactions.length > 0;
-        if (!settings.hasSeenOnboarding && !hasTx) showOnboardingModal.value = true;
+        if (shareFirstVisitor.value || (!settings.hasSeenOnboarding && !hasTx)) showOnboardingModal.value = true;
+        shareFirstVisitor.value = false;
       } catch (e) {}
     };
 
@@ -2301,7 +2304,7 @@ trackDeletion(id);
       const memberSummaries = activeSplitMemberSummaries.value || [];
       const width = 1080;
       const rowHeight = 150;
-      const memberRowHeight = 104;
+      const memberRowHeight = 132;
       const height =
         956 +
         Math.max(1, visibleSettlements.length) * rowHeight +
@@ -2461,21 +2464,21 @@ trackDeletion(id);
       } else {
         memberSummaries.forEach((row) => {
           ctx.fillStyle = "#FFFFFF";
-          roundRect(72, y, 936, 88, 28);
+          roundRect(72, y, 936, 116, 28);
           ctx.fill();
           ctx.strokeStyle = "#E2E2DF";
           ctx.stroke();
           ctx.fillStyle = "#2C2C29";
           ctx.font = font(40, true);
-          ctx.fillText(String(row.name || ""), 108, y + 58, 220);
+          ctx.fillText(String(row.name || ""), 108, y + 52, 520);
           ctx.fillStyle = "#4C4C47";
           ctx.font = font(34, false);
-          ctx.fillText("總消費 $" + formatNumber(row.consumption) + "・已付 $" + formatNumber(row.paid), 340, y + 58);
+          ctx.fillText("總消費 $" + formatNumber(row.consumption) + "・已付 $" + formatNumber(row.paid), 108, y + 96, 840);
           const balText = row.balance > 0 ? "應收 $" + formatNumber(row.balance)
             : row.balance < 0 ? "應付 $" + formatNumber(-row.balance) : "已結清";
           ctx.fillStyle = row.balance > 0 ? "#3E7C4F" : row.balance < 0 ? "#B3402E" : "#8A8A84";
           ctx.font = font(40, true);
-          ctx.fillText(balText, 972 - ctx.measureText(balText).width, y + 58);
+          ctx.fillText(balText, 972 - ctx.measureText(balText).width, y + 52);
           y += memberRowHeight;
         });
       }
@@ -2592,7 +2595,16 @@ trackDeletion(id);
             if (sp && memberSummaries[sp[0]]) memberSummaries[sp[0]].consumption += Math.round(Number(sp[1]) || 0);
           });
         });
-        memberSummaries.forEach((row) => { row.balance = row.paid - row.consumption; });
+        // 舊連結可能沒有 splits：用轉帳指示反推 balance，再推回消費，避免每人消費整區消失。
+        if (memberSummaries.every((row) => !row.consumption) && settlements.length) {
+          settlements.forEach((stl) => {
+            if (stl && memberSummaries[stl[0]]) memberSummaries[stl[0]].balance -= Math.round(Number(stl[2]) || 0);
+            if (stl && memberSummaries[stl[1]]) memberSummaries[stl[1]].balance += Math.round(Number(stl[2]) || 0);
+          });
+          memberSummaries.forEach((row) => { row.consumption = row.paid - row.balance; });
+        } else {
+          memberSummaries.forEach((row) => { row.balance = row.paid - row.consumption; });
+        }
         return {
           n: parsed[1] || "",
           memberSummaries: memberSummaries,
@@ -2617,8 +2629,17 @@ trackDeletion(id);
       if (Array.isArray(parsed)) {
         const records = Array.isArray(parsed[1]) ? parsed[1] : [];
         const settlements = Array.isArray(parsed[2]) ? parsed[2] : [];
+        const legacySummaries = {};
+        const legacyRow = (name) => legacySummaries[name] || (legacySummaries[name] = { name: name, consumption: 0, paid: 0, balance: 0 });
+        records.forEach((rec) => { if (rec && rec[1]) legacyRow(rec[1]).paid += Math.round(Number(rec[2]) || 0); });
+        settlements.forEach((stl) => {
+          if (stl && stl[0]) legacyRow(stl[0]).balance -= Math.round(Number(stl[2]) || 0);
+          if (stl && stl[1]) legacyRow(stl[1]).balance += Math.round(Number(stl[2]) || 0);
+        });
+        Object.values(legacySummaries).forEach((row) => { row.consumption = row.paid - row.balance; });
         return {
           n: parsed[0] || "",
+          memberSummaries: Object.values(legacySummaries),
           r: records.map((rec) => ({
             d: rec && rec[0] ? rec[0] : "",
             p: rec && rec[1] ? rec[1] : "",
@@ -2648,6 +2669,7 @@ trackDeletion(id);
         return;
       }
       if (!sharedObj) return;
+      try { shareFirstVisitor.value = !settings.hasSeenOnboarding && !(data && data.transactions && data.transactions.length > 0); } catch (e) { shareFirstVisitor.value = false; }
 
       try {
         const parsed =
@@ -2869,17 +2891,11 @@ trackDeletion(id);
       activeRecognition = null;
       isListening.value = false;
       if (rec) {
-        // iPad Safari：結果後立即 abort 有時反而讓橘色麥克風指示殘留。
-        // 正常結束只 stop 讓系統釋放；取消/逾時/離頁才 stop 後延遲 abort。
+        // iPad Safari 橘色麥克風指示：abort 後再 stop、或延遲 abort 都可能讓指示殘留。
+        // 正常結束只呼叫 stop() 一次並等 onend 釋放；取消/逾時/離頁只 abort() 一次。
         rec.onresult = null; rec.onerror = null; rec.onstart = null;
-        rec.onend = () => { try { rec.abort(); } catch (e) {} };
-        try { rec.stop(); } catch (e) {}
-        if (forceAbort) {
-          setTimeout(() => { try { rec.abort(); } catch (e) {} }, 150);
-          setTimeout(() => { try { rec.abort(); } catch (e) {} }, 600);
-        } else {
-          setTimeout(() => { try { rec.abort(); } catch (e) {} }, 1200);
-        }
+        rec.onend = () => { rec.onend = null; };
+        try { if (forceAbort) rec.abort(); else rec.stop(); } catch (e) {}
       }
     };
     const startVoiceRecognition = () => {
@@ -4727,7 +4743,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.75");
+      reportWorker = new Worker("./worker.js?v=1.1.76");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -8777,6 +8793,7 @@ tx.scope = editingTx.scope;
           );
         }
         googleAuthCancelledOnce = false;
+        window.__kaduSilentTried = 0;
         settings.googleToken = res.access_token;
         settings.googleLinked = true;
         persistGoogleTokenToSession(res.access_token, res.expires_in);
@@ -8801,9 +8818,9 @@ tx.scope = editingTx.scope;
       // 不在開 App/回前景時自動跳 Google 視窗（prompt:none 在手機仍會閃帳號畫面，
       // 看起來像被登出）。只在使用者已互動過、且本工作階段尚未靜默嘗試時試一次。
       if (!force && !window.__kaduUserInteracted) return;
-      if (window.__kaduSilentTried) return;
+      if ((window.__kaduSilentTried || 0) >= 3) return;
       if (!force && Date.now() - googleSilentLastTry < 60000) return;
-      window.__kaduSilentTried = true;
+      window.__kaduSilentTried = (window.__kaduSilentTried || 0) + 1;
       googleSilentLastTry = Date.now();
       googleSilentInFlight = true;
       await initGoogleAuth();
@@ -11247,7 +11264,7 @@ tx.scope = editingTx.scope;
       window.addEventListener("pagehide", () => stopVoiceRecognition(true));
       window.addEventListener("beforeunload", () => stopVoiceRecognition(true));
       window.addEventListener("blur", () => stopVoiceRecognition(true));
-      ["pointerdown", "keydown", "touchstart"].forEach((ev) => window.addEventListener(ev, () => { window.__kaduUserInteracted = true; }, { once: true, passive: true }));
+      ["pointerdown", "keydown", "touchstart"].forEach((ev) => window.addEventListener(ev, () => { if (!window.__kaduUserInteracted) { window.__kaduUserInteracted = true; trySilentGoogleReauth(); } }, { passive: true }));
       window.addEventListener("online", () => trySilentGoogleReauth(true));
       window.addEventListener("focus", () => trySilentGoogleReauth());
       window.addEventListener("keydown", (event) => {
@@ -11461,6 +11478,7 @@ getGoalStatus,
       downloadBackupForRollover,
       executeRollover,
       showSharedSettlementModal,
+      shareFirstVisitor,
       sharedData,
       closeSharedSettlementModal,
       activeSplitProjectId,
