@@ -55,6 +55,11 @@ const SyncService = {
   // 安全合併：墓碑雙向套用；同 ID 衝突以 updated_at 較新者為準，
   // 無時間戳的舊資料衝突保留雲端版並計入 conflicts，絕不靜默以舊本機覆蓋雲端。
   mergeData(data, cloudData) {
+    if (cloudData && typeof cloudData === "object") {
+      if (cloudData._kaduBookName && data && typeof data === "object") data._kaduBookName = cloudData._kaduBookName;
+      delete cloudData._kaduBookId; delete cloudData._kaduBookName;
+    }
+    if (data && typeof data === "object") { delete data._kaduBookId; }
     const mergeStrArray = (a, b) => Array.from(new Set([...(a || []), ...(b || [])]));
     const deleted = new Set(mergeStrArray(data.deleted_ids, cloudData.deleted_ids));
     data.deleted_ids = Array.from(deleted);
@@ -312,6 +317,34 @@ const SyncService = {
         if (deletedKeys.has(prefix + name)) delete data[key][name];
       });
     });
+    // 分類去重：兩台裝置各自建立同名子分類（不同 id）同步後會重複出現（如午餐兩次）。
+    // 保留第一個 id，其餘 id 的明細/分帳/範本引用改指向保留 id，再移除重複科目。
+    {
+      const seenAcc = {};
+      const remap = {};
+      (data.accounts || []).forEach((a) => {
+        if (!a || !a.id || (a.type !== "Expense" && a.type !== "Income")) return;
+        const key = a.type + "|" + String(a.category || "") + "|" + String(a.name || "").trim();
+        if (seenAcc[key] && seenAcc[key] !== a.id) remap[a.id] = seenAcc[key];
+        else seenAcc[key] = a.id;
+      });
+      if (Object.keys(remap).length) {
+        const fixId = (id) => remap[id] || id;
+        (data.transactions || []).forEach((tx) => {
+          ["debits", "credits"].forEach((side) => (tx[side] || []).forEach((e) => { if (e) e.account_id = fixId(e.account_id); }));
+        });
+        (data.split_records || []).forEach((r) => { if (r) r.expenseAcc = fixId(r.expenseAcc); });
+        (data.quick_entries || []).forEach((q) => { if (q) q.subAccount = fixId(q.subAccount); });
+        (data.recurring || []).forEach((r) => { if (r) r.categoryAcc = fixId(r.categoryAcc); });
+        data.accounts = (data.accounts || []).filter((a) => !(a && remap[a.id]));
+        Object.keys(remap).forEach((id) => deleted.add(id));
+        data.deleted_ids = Array.from(deleted);
+      }
+      ["Expense", "Income"].forEach((type) => {
+        if (data.main_categories && Array.isArray(data.main_categories[type]))
+          data.main_categories[type] = Array.from(new Set(data.main_categories[type].filter(Boolean)));
+      });
+    }
     data.defaults_initialized = !!(
       data.defaults_initialized ||
       cloudData.defaults_initialized ||
@@ -435,7 +468,8 @@ const SyncService = {
     };
     const buildUploadBody = async () => {
       const receiptImages = await collectReceiptImages();
-      const payload = Object.assign({}, data, { receipt_images: receiptImages });
+      const bookMeta = (settings.booksIndex || []).find((b) => b && b.id === currentBookId.value);
+      const payload = Object.assign({}, data, { receipt_images: receiptImages, _kaduBookId: String(currentBookId.value), _kaduBookName: bookMeta && bookMeta.name ? bookMeta.name : "" });
       if (!isAdvancedEncryption() && (!cloudEncrypted || allowPlainDriveMigration()))
         return JSON.stringify(payload);
       if (!hasEncryptionSession()) {
@@ -728,11 +762,11 @@ const SyncService = {
             );
             completePlainDriveMigration();
             updateCharts();
-            if (mergeResult.warnings && mergeResult.warnings.length)
+            if (mergeResult.warnings && mergeResult.warnings.length && !(context && context.suppressAlerts))
               alert("⚠️ " + mergeResult.warnings.join("\n"));
-            else if (mergeResult.conflicts > 0)
+            else if (mergeResult.conflicts > 0 && !(context && context.suppressAlerts))
               alert("⚠️ 同步發現 " + mergeResult.conflicts + " 筆同 ID 衝突，已保留較新／雲端版本，避免舊資料覆蓋。請檢查最近編輯內容。");
-            else if (isManual)
+            else if (isManual && !(context && context.suppressAlerts))
               alert("✅ 多裝置資料已自動智慧合併，並同步至最新狀態！");
         }
         syncStatus.value = "ok";
@@ -771,7 +805,7 @@ const SyncService = {
         rememberFileId(result.id);
         completePlainDriveMigration();
         syncStatus.value = "ok";
-        if (isManual) alert("雲端備份已建立");
+        if (isManual && !(context && context.suppressAlerts)) alert("雲端備份已建立");
       }
     } catch (e) {
       if (e && e.status === 404 && !context._drive404Retried) {
