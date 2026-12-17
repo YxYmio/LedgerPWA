@@ -1007,9 +1007,7 @@ const parseVoiceCommand = (text, accounts = [], investments = []) => {
 const INVOICE_SELLER_CATEGORY = {
   // 常見連鎖賣方統編（QR 左側含賣方統編）；查無時改用歷史同賣方分類學習。
   "22555003": { main: "飲食", subs: ["飲料點心", "餐飲", "飲食"] },
-  "23060284": { main: "飲食", subs: ["飲料點心", "餐飲", "飲食"] },
-  "86395357": { main: "生活", subs: ["日用品", "雜貨", "生活用品"] },
-  "20828393": { main: "生活", subs: ["日用品", "雜貨", "生活用品"] },
+  "23060248": { main: "飲食", subs: ["飲料點心", "餐飲", "飲食"] },
 };
 const inferInvoiceCategory = (text, accounts = []) => {
   const source = String(text || "");
