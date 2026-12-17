@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.64"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.65"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -951,11 +951,24 @@ data.fixed_assets = data.fixed_assets.filter(
     // --- [新增] 圖片全螢幕預覽狀態 ---
     const previewImageUrl = ref("");
     const previewImageError = ref(false);
-    const openImagePreview = (url) => {
+    let previewClosedAt = 0;
+    const openImagePreview = (eventOrUrl) => {
+      // 防點擊穿透重開：關閉後短時間內忽略底層縮圖的合成點擊
+      if (Date.now() - previewClosedAt < 900) return;
+      let url = "";
+      if (typeof eventOrUrl === "string") url = eventOrUrl;
+      else if (eventOrUrl && eventOrUrl.target) {
+        const img = eventOrUrl.target;
+        if (!img.complete || !img.naturalWidth) return;
+        url = img.currentSrc || img.src || "";
+      }
+      // 只接受真正的圖片資料；縮圖無 src 時 img.src 會變成頁面網址，絕不可開啟
+      if (!url || !(url.startsWith("data:image") || url.startsWith("blob:"))) return;
       previewImageError.value = false;
-      if (url) previewImageUrl.value = url;
+      previewImageUrl.value = url;
     };
     const closeImagePreview = () => {
+      previewClosedAt = Date.now();
       previewImageUrl.value = "";
       previewImageError.value = false;
     };
@@ -4445,7 +4458,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.64");
+      reportWorker = new Worker("./worker.js?v=1.1.65");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -11092,11 +11105,13 @@ app.directive("lazy-base64", {
               let dataSrc = window.__kaduDecryptReceiptImage
                 ? await window.__kaduDecryptReceiptImage(stored)
                 : stored;
-              if (dataSrc) el.src = dataSrc;
+              if (dataSrc && typeof dataSrc === "string" && dataSrc.startsWith("data:image")) el.src = dataSrc;
+              else { el.removeAttribute("src"); el.style.display = "none"; el.dataset.receiptBroken = "1"; }
             } catch (e) {
+              el.removeAttribute("src"); el.style.display = "none"; el.dataset.receiptBroken = "1";
               console.warn("圖片載入失敗", e);
             }
-          }
+          } else { el.removeAttribute("src"); el.style.display = "none"; }
           observer.disconnect();
         }
       },
