@@ -1,5 +1,5 @@
-// v1.1.73 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.73";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1")}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.74 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.74";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1")}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -19,7 +19,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.73"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.74"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -118,6 +118,7 @@ const app = createApp({
     const syncStatus = ref("offline");
     const isOnline = ref(typeof navigator === "undefined" || navigator.onLine !== false);
     const saveToast = ref("");
+    const persistentNotice = ref("");
     let saveToastTimer = null;
     const showSaveToast = (msg) => {
       saveToast.value = msg || "已儲存";
@@ -961,7 +962,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 緊急停用：收據全螢幕預覽（v1.1.73）---
+    // --- 緊急停用：收據全螢幕預覽（v1.1.74）---
     // 預覽曾在還原頁面/舊快取下卡住黑屏；先完全停用，縮圖只顯示不可點。
     const previewImageUrl = ref("");
     const previewImageError = ref(false);
@@ -1077,6 +1078,12 @@ data.fixed_assets = data.fixed_assets.filter(
     const closeSharedSettlementModal = () => {
       showSharedSettlementModal.value = false;
       sharedData.value = null;
+      try { delete window.__kaduSharedParam; } catch (e) { window.__kaduSharedParam = null; }
+      // LINE 分享連結首次訪客：關閉分帳明細後接歡迎/首次登入引導；老使用者直接回 App。
+      try {
+        const hasTx = data && data.transactions && data.transactions.length > 0;
+        if (!settings.hasSeenOnboarding && !hasTx) showOnboardingModal.value = true;
+      } catch (e) {}
     };
 
     // ------------------------------------------------------------------------
@@ -1730,7 +1737,16 @@ data.fixed_assets = data.fixed_assets.filter(
         : [];
     });
 
+    const activeSplitProjects = computed(() => (data.split_projects || []).filter((p) => p && !p.is_settled));
+    const settledSplitProjects = computed(() => (data.split_projects || []).filter((p) => p && p.is_settled));
+    const showSettledSplitHistory = ref(false);
+    const splitProjectTotal = (proj) => (data.split_records || []).filter((r) => r && proj && r.project_id === proj.id).reduce((s, r) => s + Math.round(Number(r.amount) || 0), 0);
+    const mySplitProjectBalance = (proj) => {
+      const mine = splitProjectMemberSummaries(proj).find((r) => r.name === "我");
+      return mine ? mine.balance : 0;
+    };
     const openGroupSplitCenter = () => {
+      activeSplitProjectId.value = "";
       activeTab.value = "group_split";
       isDrawerOpen.value = false;
     };
@@ -2069,6 +2085,7 @@ trackDeletion(id);
           Number(rec.amount) || 0,
           dateOffset(rec.date),
           categoryIndex(getSplitRecordCategory(rec)),
+          (rec.splits || []).map((sp) => [memberIndex(sp && sp.member), Math.round(Number(sp && sp.amount) || 0)]),
         ]),
         activeSplitSettlements.value.map((stl) => [
           memberIndex(stl.from),
@@ -2535,8 +2552,18 @@ trackDeletion(id);
             .toISOString()
             .slice(0, 10);
         };
+        const memberSummaries = members.map((name) => ({ name: name, consumption: 0, paid: 0, balance: 0 }));
+        records.forEach((rec) => {
+          if (!rec) return;
+          if (memberSummaries[rec[1]]) memberSummaries[rec[1]].paid += Math.round(Number(rec[2]) || 0);
+          (Array.isArray(rec[5]) ? rec[5] : []).forEach((sp) => {
+            if (sp && memberSummaries[sp[0]]) memberSummaries[sp[0]].consumption += Math.round(Number(sp[1]) || 0);
+          });
+        });
+        memberSummaries.forEach((row) => { row.balance = row.paid - row.consumption; });
         return {
           n: parsed[1] || "",
+          memberSummaries: memberSummaries,
           r: records.map((rec) => ({
             d: rec && rec[0] ? rec[0] : "",
             p: rec && members[rec[1]] ? members[rec[1]] : "",
@@ -2814,7 +2841,9 @@ trackDeletion(id);
         // iPad Safari：只 abort 常不釋放麥克風（橘色圖示留著）。先 stop 讓系統收尾，
         // 再延遲 abort 強制釋放；兩者都做，指示燈才會消失。
         try { rec.stop(); } catch (e) {}
+        try { rec.abort(); } catch (e) {}
         setTimeout(() => { try { rec.abort(); } catch (e) {} }, 350);
+        setTimeout(() => { try { rec.abort(); } catch (e) {} }, 1000);
       }
     };
     const startVoiceRecognition = () => {
@@ -2941,7 +2970,7 @@ trackDeletion(id);
 
         recognition.onend = () => {
           if (activeRecognition === recognition) stopVoiceRecognition();
-          else isListening.value = false;
+          else { isListening.value = false; try { recognition.abort(); } catch (e) {} }
         };
 
         recognition.start();
@@ -4662,7 +4691,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.73");
+      reportWorker = new Worker("./worker.js?v=1.1.74");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -5505,6 +5534,22 @@ hasDownloadedBackup.value = !!(await exportData());
       });
       data.deleted_ids = Array.from(deletedSet);
 
+      // 已結算分帳專案：代墊全在切帳日（含）以前者隨封存一併清除（墓碑防復活），進行中專案保留。
+      const archivedSplitIds = new Set();
+      (data.split_projects || []).forEach((proj) => {
+        if (!proj || !proj.is_settled) return;
+        const recs = (data.split_records || []).filter((r) => r && r.project_id === proj.id);
+        if (recs.every((r) => !r.date || r.date <= cutoffDate)) archivedSplitIds.add(proj.id);
+      });
+      if (archivedSplitIds.size) {
+        (data.split_records || []).forEach((r) => { if (r && archivedSplitIds.has(r.project_id) && r.id) deletedSet.add(r.id); });
+        archivedSplitIds.forEach((id) => deletedSet.add(id));
+        data.deleted_ids = Array.from(deletedSet);
+        data.split_records = (data.split_records || []).filter((r) => !(r && archivedSplitIds.has(r.project_id)));
+        data.split_projects = (data.split_projects || []).filter((p) => !(p && archivedSplitIds.has(p.id)));
+        if (archivedSplitIds.has(activeSplitProjectId.value)) activeSplitProjectId.value = "";
+      }
+
       data.transactions = rolloverTxs.concat(newTxs);
       data.transactions.sort((a, b) => {
         let d1 = a && a.date ? a.date : "";
@@ -5517,7 +5562,7 @@ hasDownloadedBackup.value = !!(await exportData());
       showRolloverModal.value = false;
       autoBackup(true, true);
       updateCharts();
-      alert(`✅ 結轉成功！已清除 ${cutoffDate} (含) 之前的 ${oldTxs.length} 筆歷史明細，並建立 ${rolloverTxs.length} 筆個人與家庭期初結轉。`);
+      alert(`✅ 結轉成功！已清除 ${cutoffDate} (含) 之前的 ${oldTxs.length} 筆歷史明細，並建立 ${rolloverTxs.length} 筆個人與家庭期初結轉。` + (archivedSplitIds.size ? `另清除 ${archivedSplitIds.size} 個已結算分帳專案。` : ""));
     };
     const submitNewAssetAccount = () => {
       const accountName = String(newAssetAcc.name || "").trim();
@@ -7483,6 +7528,55 @@ tx.scope = editingTx.scope;
       });
       return merged;
     };
+    const mergeTagSource = ref("");
+    const mergeTagTarget = ref("");
+    const allTagOptions = computed(() => {
+      const counts = {};
+      const add = (t) => { const c = String(t || "").replace(/#/g, "").trim(); if (c) counts[c] = (counts[c] || 0) + 1; };
+      (data.transactions || []).forEach((tx) => (tx && Array.isArray(tx.tags) ? tx.tags : []).forEach(add));
+      [].concat(data.quick_tags || [], data.custom_tags || []).forEach(add);
+      (data.project_budgets || []).forEach((p) => add(p && p.tag));
+      return Object.keys(counts).sort().map((name) => ({ name: name, count: counts[name] }));
+    });
+    const mergeTagsManually = () => {
+      const source = String(mergeTagSource.value || "").replace(/#/g, "").trim();
+      const target = String(mergeTagTarget.value || "").replace(/#/g, "").trim();
+      if (!source || !target) return alert("請先選擇要合併的來源標籤與目標標籤。");
+      if (source === target) return alert("來源與目標是同一個標籤，不需要合併。");
+      if (!confirm("確定把標籤「#" + source + "」全部合併到「#" + target + "」？明細、範本與快捷標籤都會一起更新，無法自動還原。")) return;
+      let changed = 0;
+      (data.transactions || []).forEach((tx) => {
+        if (!tx) return;
+        let hit = false;
+        if (Array.isArray(tx.tags) && tx.tags.some((t) => String(t).replace(/#/g, "").trim() === source)) {
+          tx.tags = Array.from(new Set(tx.tags.map((t) => String(t).replace(/#/g, "").trim() === source ? target : t)));
+          hit = true;
+        }
+        if (tx.desc && tx.desc.includes("#" + source)) { tx.desc = replaceExactHashtag(tx.desc, source, target); hit = true; }
+        if (hit) { tx.updated_at = Date.now(); changed++; }
+      });
+      const mergeList = (list) => Array.from(new Set((list || []).map((t) => String(t).replace(/#/g, "").trim() === source ? target : t)));
+      data.quick_tags = mergeList(data.quick_tags);
+      data.custom_tags = mergeList(data.custom_tags);
+      if (data.smart_tags && data.smart_tags[source] !== undefined) {
+        if (data.smart_tags[target] === undefined) data.smart_tags[target] = data.smart_tags[source];
+        delete data.smart_tags[source];
+        data.smart_tags_updated_at = Date.now();
+      }
+      (data.quick_entries || []).forEach((q) => {
+        if (q && q.desc && q.desc.includes("#" + source)) { q.desc = replaceExactHashtag(q.desc, source, target); q.updated_at = Date.now(); }
+      });
+      (data.project_budgets || []).forEach((p) => {
+        if (p && String(p.tag || "").replace(/#/g, "").trim() === source) { p.tag = target; p.updated_at = Date.now(); }
+      });
+      if (newTx.desc && newTx.desc.includes("#" + source)) newTx.desc = replaceExactHashtag(newTx.desc, source, target);
+      if (Array.isArray(newTx.tags)) newTx.tags = Array.from(new Set(newTx.tags.map((t) => String(t).replace(/#/g, "").trim() === source ? target : t)));
+      if (typeof trackDeletedKey === "function") { trackDeletedKey("qtag:" + source); trackDeletedKey("ctag:" + source); }
+      if (typeof clearDeletedKey === "function") { clearDeletedKey("qtag:" + target); clearDeletedKey("ctag:" + target); }
+      mergeTagSource.value = "";
+      autoBackup(true, true);
+      showSaveToast("已把 #" + source + " 合併到 #" + target + "（更新 " + changed + " 筆明細）");
+    };
     const submitProjectBudget = () => {
       // 1. 寬鬆驗證：只強制要求名稱與金額上限
       projectBudgetForm.name = String(projectBudgetForm.name || "").trim();
@@ -8570,7 +8664,7 @@ tx.scope = editingTx.scope;
         if (sessionStorage.getItem(key)) return;
         sessionStorage.setItem(key, "1");
         const mins = Math.max(1, Math.round((Date.now() - at) / 60000));
-        showSaveToast("⚠️ 另一台裝置約 " + mins + " 分鐘前有操作，建議先按立即同步再編輯，避免互相覆蓋");
+        persistentNotice.value = "另一台裝置約 " + mins + " 分鐘前有操作，建議先按立即同步再編輯，避免互相覆蓋。";
       } catch (e) {}
     };
     const initGoogleAuth = async () => {
@@ -11178,6 +11272,7 @@ tx.scope = editingTx.scope;
       syncStatusText,
       isOnline,
       saveToast,
+      persistentNotice,
       showSaveToast,
       setEntryDateOffset,
       isEntryDateOffset,
@@ -11297,6 +11392,11 @@ getGoalStatus,
       activeSplitBalances,
       activeSplitMemberSummaries,
       splitProjectMemberSummaries,
+      activeSplitProjects,
+      settledSplitProjects,
+      showSettledSplitHistory,
+      splitProjectTotal,
+      mySplitProjectBalance,
       cleanupLegacyStackedTags,
       mySplitCategorySummary,
       activeSplitSettlements,
@@ -11423,6 +11523,10 @@ getGoalStatus,
       activeInstallments,
       getSubAccounts,
       safeQuickTags,
+      mergeTagSource,
+      mergeTagTarget,
+      allTagOptions,
+      mergeTagsManually,
       safeInvestments,
       safeFixedAssets,
       safeLoans,
