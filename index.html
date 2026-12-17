@@ -33,10 +33,10 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.73";
-    if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener("controllerchange",function(){if(__kaduHadController&&!sessionStorage.getItem("kadu_sw_reloaded_1.1.73")){try{sessionStorage.setItem("kadu_sw_reloaded_1.1.73","1")}catch(e){}location.reload();}});}
+    <script>window.__KADU_INDEX_VERSION="1.1.74";
+    if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener("controllerchange",function(){if(__kaduHadController&&!sessionStorage.getItem("kadu_sw_reloaded_1.1.74")){try{sessionStorage.setItem("kadu_sw_reloaded_1.1.74","1")}catch(e){}location.reload();}});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.73" />
+    <link rel="manifest" href="./manifest.json?v=1.1.74" />
 
     <script>
       (function () {
@@ -51,7 +51,7 @@
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.73" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.74" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -194,7 +194,7 @@
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.73"></script>
+    <script src="./syncService.js?v=1.1.74"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -340,7 +340,7 @@
     class="bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-200 select-none"
   >
     <script>
-      // v1.1.73 緊急停用收據全螢幕預覽：還原頁面(bfcache)或舊 DOM 殘留時立即移除。
+      // v1.1.74 緊急停用收據全螢幕預覽：還原頁面(bfcache)或舊 DOM 殘留時立即移除。
       (function () {
         var killPreview = function () {
           try {
@@ -905,6 +905,7 @@
           </div>
         </header>
         <div v-if="!isOnline" class="bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 text-xs font-bold text-center py-1.5 px-3" role="status">離線中，資料存在手機，連上網路後自動同步</div>
+        <div v-if="persistentNotice" class="fixed bottom-36 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-md bg-amber-50 dark:bg-amber-900/90 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-100 px-4 py-3 rounded-2xl shadow-xl z-[10001] text-sm font-bold flex items-start gap-3" role="alert"><span class="flex-1">⚠️ {{ persistentNotice }}</span><button @click="persistentNotice = ''" class="shrink-0 bg-amber-600 text-white px-3 py-1.5 rounded-lg font-bold" aria-label="確認多裝置提醒">知道了</button></div>
         <div v-if="saveToast" class="fixed bottom-24 left-1/2 -translate-x-1/2 bg-slate-800/95 dark:bg-slate-100 text-white dark:text-slate-800 px-5 py-2.5 rounded-full shadow-lg z-[10000] text-sm font-bold" role="status">{{ saveToast }}</div>
         <!-- [新增] 背景資料加密/處理中提示 (防呆遮罩) -->
         <div
@@ -2594,9 +2595,9 @@
                 ></div>
 
                 <!-- 左半部：資訊區塊 -->
-                <div class="pl-2 flex-1 pr-2">
+                <div class="pl-2 flex-1 min-w-0 pr-2">
                   <div
-                    class="font-bold text-[15px] truncate text-slate-800 dark:text-white flex flex-wrap items-center gap-1"
+                    class="font-bold text-[15px] break-words text-slate-800 dark:text-white flex flex-wrap items-center gap-1"
                   >
                     <span
                       v-if="tx && tx.is_refunded"
@@ -2674,7 +2675,7 @@
                 <div
                   class="flex flex-col items-end justify-center gap-1 shrink-0"
                 >
-                  <div class="font-black text-lg" :class="getTxAmountColor(tx)">
+                  <div class="font-black text-lg whitespace-nowrap" :class="getTxAmountColor(tx)">
                     ${{ displayAmount(getDebitAmount(tx)) }}
                   </div>
 
@@ -2936,14 +2937,14 @@
                 群組結算專案
               </h3>
               <div
-                v-if="data.split_projects && data.split_projects.length === 0"
+                v-if="activeSplitProjects.length === 0"
                 class="text-center text-slate-400 text-xs py-4 border border-dashed rounded-lg dark:border-slate-700"
               >
-                目前無群組專案
+                目前無進行中的群組專案
               </div>
               <div class="space-y-3">
                 <div
-                  v-for="proj in data.split_projects"
+                  v-for="proj in activeSplitProjects"
                   :key="proj && proj.id ? proj.id : ''"
                   @click="viewGroupSplitProject(proj && proj.id ? proj.id : '')"
                   class="p-4 bg-white dark:bg-slate-800 border dark:border-slate-700 rounded-xl shadow-sm cursor-pointer hover:border-indigo-400 transition relative"
@@ -3008,14 +3009,11 @@
                     >
                   </div>
 
-                  <div v-if="splitProjectMemberSummaries(proj).length" class="mt-2 pt-2 border-t dark:border-slate-700 space-y-1">
-                    <div v-for="row in splitProjectMemberSummaries(proj)" :key="row.name" class="flex flex-wrap justify-between gap-2 text-xs">
-                      <span class="font-bold text-slate-700 dark:text-slate-200">{{ row.name }}</span>
-                      <span class="text-slate-500 dark:text-slate-400">總消費 ${{ displayAmount(row.consumption) }}・已付 ${{ displayAmount(row.paid) }}</span>
-                      <span v-if="row.balance > 0" class="font-bold text-green-600 dark:text-green-400">應收 ${{ displayAmount(row.balance) }}</span>
-                      <span v-else-if="row.balance < 0" class="font-bold text-red-500">應付 ${{ displayAmount(-row.balance) }}</span>
-                      <span v-else class="font-bold text-slate-400">已結清</span>
-                    </div>
+                  <div class="mt-2 pt-2 border-t dark:border-slate-700 flex flex-wrap justify-between gap-2 text-sm">
+                    <span class="text-slate-500 dark:text-slate-400">總支出 <b class="text-slate-700 dark:text-slate-200">${{ displayAmount(splitProjectTotal(proj)) }}</b></span>
+                    <span v-if="mySplitProjectBalance(proj) > 0" class="font-bold text-green-600 dark:text-green-400">我應收 ${{ displayAmount(mySplitProjectBalance(proj)) }}</span>
+                    <span v-else-if="mySplitProjectBalance(proj) < 0" class="font-bold text-red-500">我應付 ${{ displayAmount(-mySplitProjectBalance(proj)) }}</span>
+                    <span v-else class="font-bold text-slate-400">我已結清</span>
                   </div>
 
                   <!-- 狀態標籤與明細按鈕整齊放在底部 -->
@@ -3041,6 +3039,24 @@
                       查看結帳明細
                     </button>
                   </div>
+                </div>
+              </div>
+
+              <div v-if="settledSplitProjects.length" class="mt-4">
+                <button type="button" @click="showSettledSplitHistory = !showSettledSplitHistory" class="w-full flex justify-between items-center text-sm font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 border dark:border-slate-700 rounded-xl px-4 py-3" :aria-expanded="showSettledSplitHistory ? 'true' : 'false'">
+                  <span>歷史群組紀錄（已結算 {{ settledSplitProjects.length }} 個）</span>
+                  <span>{{ showSettledSplitHistory ? '收起' : '展開' }}</span>
+                </button>
+                <div v-if="showSettledSplitHistory" class="space-y-2 mt-2">
+                  <div v-for="proj in settledSplitProjects" :key="proj && proj.id ? proj.id : ''" @click="viewGroupSplitProject(proj && proj.id ? proj.id : '')" class="p-3.5 bg-white dark:bg-slate-800 border dark:border-slate-700 rounded-xl shadow-sm cursor-pointer flex flex-wrap justify-between gap-2 items-center">
+                    <span class="font-bold text-slate-800 dark:text-white">{{ proj && proj.name ? proj.name : '' }}</span>
+                    <span class="text-xs text-slate-500 dark:text-slate-400">總支出 ${{ displayAmount(splitProjectTotal(proj)) }}</span>
+                    <span v-if="mySplitProjectBalance(proj) > 0" class="text-sm font-bold text-green-600 dark:text-green-400">我應收 ${{ displayAmount(mySplitProjectBalance(proj)) }}</span>
+                    <span v-else-if="mySplitProjectBalance(proj) < 0" class="text-sm font-bold text-red-500">我應付 ${{ displayAmount(-mySplitProjectBalance(proj)) }}</span>
+                    <span v-else class="text-sm font-bold text-slate-400">我已結清</span>
+                    <span class="text-[0.6875rem] bg-green-100 text-green-700 px-2 py-1 rounded font-bold">已結帳</span>
+                  </div>
+                  <p class="text-xs text-slate-400 px-1">已結算專案保留在歷史紀錄；執行「封存舊資料」時，代墊都在切帳日以前的已結算專案會一併清除。</p>
                 </div>
               </div>
 
@@ -5422,6 +5438,22 @@
                     </button>
                   </span>
                 </div>
+                <div class="mt-4 pt-3 border-t dark:border-slate-700">
+                  <h4 class="text-sm font-bold mb-1 text-slate-800 dark:text-white">標籤合併清理</h4>
+                  <p class="text-xs text-slate-500 dark:text-slate-400 mb-2">舊標籤打錯或疊加（例如 #烏拉嘎嘎嘎嘎）時，選來源與目標一次合併，明細、範本、快捷標籤一起更新。</p>
+                  <div class="flex flex-wrap gap-2 items-center">
+                    <select v-model="mergeTagSource" class="border p-2.5 rounded-lg flex-1 min-w-[8rem] dark:bg-slate-700 outline-none text-sm bg-white dark:text-white" aria-label="來源標籤">
+                      <option value="">來源標籤</option>
+                      <option v-for="t in allTagOptions" :key="'src-' + t.name" :value="t.name">#{{ t.name }}（{{ t.count }}）</option>
+                    </select>
+                    <span class="font-bold text-slate-400">→</span>
+                    <select v-model="mergeTagTarget" class="border p-2.5 rounded-lg flex-1 min-w-[8rem] dark:bg-slate-700 outline-none text-sm bg-white dark:text-white" aria-label="目標標籤">
+                      <option value="">目標標籤</option>
+                      <option v-for="t in allTagOptions" :key="'dst-' + t.name" :value="t.name">#{{ t.name }}（{{ t.count }}）</option>
+                    </select>
+                    <button @click="mergeTagsManually" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-lg font-bold text-sm shadow-sm">合併標籤</button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -5798,10 +5830,10 @@
                     登出
                   </button>
                 </div>
-                <label class="flex items-start gap-2 mt-3 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
-                  <input type="checkbox" v-model="settings.isPrimaryDevice" @change="saveSettings(false)" class="mt-0.5" />
-                  <span><b>本裝置為主要裝置</b>：多裝置使用時，另一台最近有操作會提醒先同步（近似判斷、非即時鎖，不會阻擋編輯）；主要裝置不跳此提醒。</span>
-                </label>
+                <div class="flex items-center gap-3 mt-3">
+                  <button type="button" role="switch" :aria-checked="settings.isPrimaryDevice ? 'true' : 'false'" aria-label="本裝置為主要裝置" @click="settings.isPrimaryDevice = !settings.isPrimaryDevice; saveSettings(false)" class="shrink-0 w-14 h-8 rounded-full p-1 transition-colors" :class="settings.isPrimaryDevice ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'"><span class="block w-6 h-6 rounded-full bg-white shadow transition-transform" :class="settings.isPrimaryDevice ? 'translate-x-6' : 'translate-x-0'"></span></button>
+                  <span class="text-xs text-slate-600 dark:text-slate-300"><b>本裝置為主要裝置</b>（點開關切換）：多裝置使用時，另一台最近有操作會提醒先同步（近似判斷、非即時鎖，不會阻擋編輯）；主要裝置不跳此提醒。</span>
+                </div>
                 <button
                   v-if="settings.googleToken"
                   @click="syncWithGoogleDrive(true)"
@@ -9426,6 +9458,19 @@
                 </div>
               </div>
 
+              <div v-if="sharedData && sharedData.memberSummaries && sharedData.memberSummaries.length">
+                <h4 class="font-bold flex items-center gap-2 mb-3 border-b dark:border-slate-700 pb-2 text-slate-800 dark:text-white">每人消費與分帳結果</h4>
+                <div class="space-y-2">
+                  <div v-for="row in sharedData.memberSummaries" :key="row.name" class="flex flex-wrap justify-between gap-2 p-3 bg-slate-50 dark:bg-slate-900/50 rounded-xl border dark:border-slate-700 text-sm">
+                    <span class="font-bold text-slate-800 dark:text-white">{{ row.name }}</span>
+                    <span class="text-slate-500 dark:text-slate-400">總消費 ${{ displayAmount(row.consumption) }}・已付 ${{ displayAmount(row.paid) }}</span>
+                    <span v-if="row.balance > 0" class="font-bold text-green-600 dark:text-green-400">應收 ${{ displayAmount(row.balance) }}</span>
+                    <span v-else-if="row.balance < 0" class="font-bold text-red-500">應付 ${{ displayAmount(-row.balance) }}</span>
+                    <span v-else class="font-bold text-slate-400">已結清</span>
+                  </div>
+                </div>
+              </div>
+
               <!-- 原始代墊清單 -->
               <div>
                 <h4
@@ -9489,7 +9534,7 @@
               <div
                 class="text-[0.6875rem] text-slate-400 font-bold tracking-wider uppercase"
               >
-                Generated by LedgerPWA
+                卡度記帳
               </div>
             </div>
           </div>
@@ -9625,10 +9670,10 @@
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.73"></script>
-    <script src="./helpers.js?v=1.1.73"></script>
-    <script src="./reports.js?v=1.1.73"></script>
-    <script src="./charts.js?v=1.1.73"></script>
-    <script src="./app.js?v=1.1.73"></script>
+    <script src="./constants.js?v=1.1.74"></script>
+    <script src="./helpers.js?v=1.1.74"></script>
+    <script src="./reports.js?v=1.1.74"></script>
+    <script src="./charts.js?v=1.1.74"></script>
+    <script src="./app.js?v=1.1.74"></script>
   </body>
 </html>
