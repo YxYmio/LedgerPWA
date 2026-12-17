@@ -32,7 +32,7 @@
     <link rel="preconnect" href="https://api.finmindtrade.com" />
 
     <!-- PWA Manifest 實體綁定 -->
-    <link rel="manifest" href="./manifest.json?v=1.1.63" />
+    <link rel="manifest" href="./manifest.json?v=1.1.64" />
 
     <script>
       (function () {
@@ -47,7 +47,7 @@
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.63" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.64" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -190,7 +190,7 @@
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.63"></script>
+    <script src="./syncService.js?v=1.1.64"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -9501,49 +9501,34 @@
             點擊背景關閉
           </div>
         </div>
-        <!-- [新增] 收據/明細照片全螢幕預覽彈窗 -->
+        <!-- 收據/明細照片全螢幕預覽：任何點擊、Esc、返回皆可關閉，狀態不持久化 -->
         <div
           v-if="previewImageUrl"
-          class="fixed inset-0 bg-black/90 z-[999999] flex flex-col items-center justify-center p-4 backdrop-blur-sm transition-opacity"
-          @click="previewImageUrl = ''"
-         role="dialog" aria-modal="true" aria-label="圖片預覽">
-          <!-- 關閉按鈕 -->
+          class="fixed inset-0 bg-black/90 z-[999999] flex flex-col items-center justify-center p-4 backdrop-blur-sm"
+          style="pointer-events:auto;touch-action:manipulation"
+          @click="closeImagePreview"
+          role="dialog" aria-modal="true" aria-label="圖片預覽">
           <button
-            class="absolute top-4 right-4 text-white bg-slate-800/60 hover:bg-slate-700 p-2 rounded-full transition shadow-lg z-50"
-            @click.stop="previewImageUrl = ''"
-           aria-label="關閉圖片預覽">
-            <svg
-              class="w-6 h-6"
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
+            type="button"
+            class="absolute top-4 right-4 text-white bg-slate-800/80 hover:bg-slate-700 p-3 rounded-full shadow-lg z-[1000000]"
+            style="pointer-events:auto;touch-action:manipulation"
+            @click.stop="closeImagePreview"
+            aria-label="關閉圖片預覽">
+            <svg class="w-6 h-6" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
           </button>
-
-          <!-- 圖片本體 (點擊圖片本身不關閉) -->
-          <div
-            class="relative max-w-full max-h-full flex items-center justify-center overflow-hidden"
-          >
-            <img
-              :src="previewImageUrl"
-              alt="收據照片放大預覽"
-              class="max-w-full max-h-[90vh] object-contain rounded-xl shadow-2xl transition-transform"
-              @click.stop
-            />
+          <div v-if="previewImageError" class="bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-3xl p-8 text-center max-w-sm shadow-2xl">
+            <div class="text-4xl mb-3">🖼️</div>
+            <div class="font-bold mb-2">收據照片無法載入</div>
+            <div class="text-sm opacity-80">照片可能已損壞或尚未同步。點任何地方即可關閉。</div>
           </div>
-
-          <div
-            class="absolute bottom-6 text-slate-400 text-sm font-bold tracking-widest pointer-events-none"
-          >
-            點擊背景關閉
-          </div>
+          <img
+            v-else
+            :src="previewImageUrl"
+            alt="收據照片放大預覽"
+            class="max-w-full max-h-[90vh] object-contain rounded-xl shadow-2xl"
+            @error="onPreviewImageError"
+          />
+          <div class="absolute bottom-6 text-slate-300 text-sm font-bold tracking-widest pointer-events-none">點擊任何地方關閉</div>
         </div>
       </div>
     </div>
@@ -9609,10 +9594,10 @@
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.63"></script>
-    <script src="./helpers.js?v=1.1.63"></script>
-    <script src="./reports.js?v=1.1.63"></script>
-    <script src="./charts.js?v=1.1.63"></script>
-    <script src="./app.js?v=1.1.63"></script>
+    <script src="./constants.js?v=1.1.64"></script>
+    <script src="./helpers.js?v=1.1.64"></script>
+    <script src="./reports.js?v=1.1.64"></script>
+    <script src="./charts.js?v=1.1.64"></script>
+    <script src="./app.js?v=1.1.64"></script>
   </body>
 </html>
