@@ -35,7 +35,13 @@ const SyncService = {
   login(silent) {
     if (!this.tokenClient) return false;
     this._silentLogin = !!silent;
-    this.tokenClient.requestAccessToken({ prompt: silent ? "none" : "consent" });
+    // 手動登入不用 prompt:"consent"（每次強制帳號/同意畫面，看起來像被登出）；
+    // 空 prompt 會沿用既有 Google 工作階段與已授權範圍，只在需要時才跳畫面。
+    try {
+      this.tokenClient.requestAccessToken({ prompt: silent ? "none" : "" });
+    } catch (e) {
+      return false;
+    }
     return true;
   },
 
@@ -43,6 +49,7 @@ const SyncService = {
     const token = context.settings.googleToken;
     context.settings.googleToken = "";
     context.settings.googleLinked = false;
+    try { sessionStorage.removeItem("kadu_google_token"); } catch (e) {}
     context.saveSettings(false);
     // 撤銷 Google 授權（best effort）：登出不只清本機 token
     try {
@@ -60,6 +67,12 @@ const SyncService = {
       delete cloudData._kaduBookId; delete cloudData._kaduBookName;
     }
     if (data && typeof data === "object") { delete data._kaduBookId; }
+    // 多裝置 heartbeat：雲端是別台裝置操作時記下，供 App 提醒先同步（近似、非鎖）。
+    if (cloudData && cloudData._kaduHeartbeat && cloudData._kaduHeartbeat.deviceId &&
+        (!data._kaduHeartbeat || cloudData._kaduHeartbeat.deviceId !== data._kaduHeartbeat.deviceId)) {
+      data._kaduRemoteHeartbeat = cloudData._kaduHeartbeat;
+    }
+    if (cloudData) delete cloudData._kaduHeartbeat;
     const mergeStrArray = (a, b) => Array.from(new Set([...(a || []), ...(b || [])]));
     const deleted = new Set(mergeStrArray(data.deleted_ids, cloudData.deleted_ids));
     const deletedIdTimes = {};
@@ -566,6 +579,8 @@ const SyncService = {
       const receiptImages = await collectReceiptImages();
       const bookMeta = (settings.booksIndex || []).find((b) => b && b.id === currentBookId.value);
       const payload = Object.assign({}, data, { receipt_images: receiptImages, _kaduBookId: String(currentBookId.value), _kaduBookName: bookMeta && bookMeta.name ? bookMeta.name : "" });
+      delete payload._kaduRemoteHeartbeat;
+      payload._kaduHeartbeat = { deviceId: settings.deviceId || "", lastOpAt: Date.now(), primary: !!settings.isPrimaryDevice };
       if (!isAdvancedEncryption() && (!cloudEncrypted || allowPlainDriveMigration()))
         return JSON.stringify(payload);
       if (!hasEncryptionSession()) {

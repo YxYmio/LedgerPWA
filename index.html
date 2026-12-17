@@ -33,10 +33,10 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.72";
-    if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener("controllerchange",function(){if(__kaduHadController&&!sessionStorage.getItem("kadu_sw_reloaded_1.1.72")){try{sessionStorage.setItem("kadu_sw_reloaded_1.1.72","1")}catch(e){}location.reload();}});}
+    <script>window.__KADU_INDEX_VERSION="1.1.73";
+    if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener("controllerchange",function(){if(__kaduHadController&&!sessionStorage.getItem("kadu_sw_reloaded_1.1.73")){try{sessionStorage.setItem("kadu_sw_reloaded_1.1.73","1")}catch(e){}location.reload();}});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.72" />
+    <link rel="manifest" href="./manifest.json?v=1.1.73" />
 
     <script>
       (function () {
@@ -51,7 +51,7 @@
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.72" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.73" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -194,7 +194,7 @@
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.72"></script>
+    <script src="./syncService.js?v=1.1.73"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -340,7 +340,7 @@
     class="bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-200 select-none"
   >
     <script>
-      // v1.1.72 緊急停用收據全螢幕預覽：還原頁面(bfcache)或舊 DOM 殘留時立即移除。
+      // v1.1.73 緊急停用收據全螢幕預覽：還原頁面(bfcache)或舊 DOM 殘留時立即移除。
       (function () {
         var killPreview = function () {
           try {
@@ -3006,6 +3006,16 @@
                       >{{ m.name
                       }}{{ idx < proj.members.length - 1 ? '、 ' : '' }}</span
                     >
+                  </div>
+
+                  <div v-if="splitProjectMemberSummaries(proj).length" class="mt-2 pt-2 border-t dark:border-slate-700 space-y-1">
+                    <div v-for="row in splitProjectMemberSummaries(proj)" :key="row.name" class="flex flex-wrap justify-between gap-2 text-xs">
+                      <span class="font-bold text-slate-700 dark:text-slate-200">{{ row.name }}</span>
+                      <span class="text-slate-500 dark:text-slate-400">總消費 ${{ displayAmount(row.consumption) }}・已付 ${{ displayAmount(row.paid) }}</span>
+                      <span v-if="row.balance > 0" class="font-bold text-green-600 dark:text-green-400">應收 ${{ displayAmount(row.balance) }}</span>
+                      <span v-else-if="row.balance < 0" class="font-bold text-red-500">應付 ${{ displayAmount(-row.balance) }}</span>
+                      <span v-else class="font-bold text-slate-400">已結清</span>
+                    </div>
                   </div>
 
                   <!-- 狀態標籤與明細按鈕整齊放在底部 -->
@@ -5770,7 +5780,7 @@
                         <line x1="15" y1="9" x2="9" y2="15" />
                         <line x1="9" y1="9" x2="15" y2="15" />
                       </svg>
-                      {{ settings.googleToken ? '已連線｜' + syncStatusText : (settings.googleLinked ? '已連結｜請重新登入以同步' : '未連線｜資料只存在這台裝置') }}
+                      {{ settings.googleToken ? '已連線｜' + syncStatusText : (settings.googleLinked ? '未登入｜點此登入同步' : '未登入｜資料只存在這台裝置') }}
                     </div>
                   </div>
                   <button
@@ -5788,6 +5798,10 @@
                     登出
                   </button>
                 </div>
+                <label class="flex items-start gap-2 mt-3 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                  <input type="checkbox" v-model="settings.isPrimaryDevice" @change="saveSettings(false)" class="mt-0.5" />
+                  <span><b>本裝置為主要裝置</b>：多裝置使用時，另一台最近有操作會提醒先同步（近似判斷、非即時鎖，不會阻擋編輯）；主要裝置不跳此提醒。</span>
+                </label>
                 <button
                   v-if="settings.googleToken"
                   @click="syncWithGoogleDrive(true)"
@@ -9611,10 +9625,10 @@
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.72"></script>
-    <script src="./helpers.js?v=1.1.72"></script>
-    <script src="./reports.js?v=1.1.72"></script>
-    <script src="./charts.js?v=1.1.72"></script>
-    <script src="./app.js?v=1.1.72"></script>
+    <script src="./constants.js?v=1.1.73"></script>
+    <script src="./helpers.js?v=1.1.73"></script>
+    <script src="./reports.js?v=1.1.73"></script>
+    <script src="./charts.js?v=1.1.73"></script>
+    <script src="./app.js?v=1.1.73"></script>
   </body>
 </html>
