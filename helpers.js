@@ -957,6 +957,44 @@ const parseVoiceCommand = (text, accounts = [], investments = []) => {
   return result;
 };
 
+
+// 發票分類推測：QR 本身通常不含店名，只在摘要/解碼文字出現明確商家關鍵字時才帶入；
+// 找不到帳本既有子分類就只給主分類或不猜，避免把消費分錯類。
+const inferInvoiceCategory = (text, accounts = []) => {
+  const source = String(text || "");
+  if (!source) return null;
+  const rules = [
+    { pattern: /(加油站|中油|台塑石油|汽油|柴油)/, main: "交通", subs: ["油錢", "交通"] },
+    { pattern: /(停車場|停車費|捷運|高鐵|台鐵|客運|計程車|Uber)/i, main: "交通", subs: ["大眾運輸", "交通", "停車"] },
+    { pattern: /(星巴克|路易莎|咖啡|手搖|奶茶|茶飲|飲料店)/, main: "飲食", subs: ["飲料點心", "飲料", "咖啡"] },
+    { pattern: /(早餐店|早午餐|早餐)/, main: "飲食", subs: ["早餐"] },
+    { pattern: /(午餐|便當|自助餐)/, main: "飲食", subs: ["午餐", "餐飲"] },
+    { pattern: /(晚餐|火鍋|燒肉|拉麵|餐廳|小吃|麥當勞|肯德基|摩斯|漢堡王|必勝客|達美樂)/, main: "飲食", subs: ["晚餐", "餐飲", "外食"] },
+    { pattern: /(藥局|藥妝|屈臣氏|康是美|診所|醫院)/, main: "醫療", subs: ["藥品", "醫療", "保健"] },
+    { pattern: /(7\s*[-－]?\s*11|7-ELEVEN|全家便利|萊爾富|OK超商|便利商店|超商)/i, main: "飲食", subs: ["飲料點心", "餐飲", "飲食"] },
+    { pattern: /(全聯|家樂福|好市多|Costco|超市|量販)/i, main: "生活", subs: ["日用品", "雜貨", "生活用品"] },
+    { pattern: /(書店|誠品|文具|電影|影城)/, main: "娛樂", subs: ["娛樂", "書籍", "電影"] },
+  ];
+  const rule = rules.find((item) => item.pattern.test(source));
+  if (!rule) return null;
+  const expenseAccounts = (accounts || []).filter((a) => a && a.type === "Expense" && a.name);
+  let subAcc = null;
+  for (const name of rule.subs) {
+    subAcc = expenseAccounts.find((a) => a.name === name)
+      || expenseAccounts.find((a) => String(a.name).includes(name));
+    if (subAcc) break;
+  }
+  if (subAcc) {
+    return {
+      mainCategory: subAcc.category || rule.main,
+      subAccount: subAcc.id,
+      categoryName: subAcc.name,
+    };
+  }
+  const mainExists = expenseAccounts.some((a) => (a.category || "") === rule.main);
+  return mainExists ? { mainCategory: rule.main, subAccount: "", categoryName: "" } : null;
+};
+
 // 共用邏輯：圖示修補與回溯相容
 const patchAccountIcons = (accountsList) => {
   for (let i = 0; i < (accountsList || []).length; i++) {
