@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.61"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.62"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -3020,7 +3020,7 @@ trackDeletion(id);
       }
       fxUpdateInFlight = true;
       try {
-        const res = await fetchWithTimeout("https://api.exchangerate-api.com/v4/latest/TWD", {}, 6000);
+        const res = await fetchWithTimeout("https://api.exchangerate-api.com/v4/latest/TWD", {}, 12000);
         if (!res || !res.ok) throw new Error("FX_HTTP_" + (res ? res.status : 0));
         const apiData = await res.json();
         if (!apiData || apiData.base !== "TWD" || !apiData.rates || typeof apiData.rates !== "object") throw new Error("FX_INVALID_DATA");
@@ -4415,7 +4415,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.61");
+      reportWorker = new Worker("./worker.js?v=1.1.62");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -8673,7 +8673,7 @@ tx.scope = editingTx.scope;
         const res = await fetchWithTimeout(
           "https://api.exchangerate-api.com/v4/latest/USD",
           {},
-          3000,
+          8000,
         );
         if (!res || !res.ok) return;
         const fx = await res.json();
