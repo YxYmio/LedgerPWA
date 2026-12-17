@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.66"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.67"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -948,36 +948,24 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- [新增] 圖片全螢幕預覽狀態 ---
+    // --- 緊急停用：收據全螢幕預覽（v1.1.67）---
+    // 預覽曾在還原頁面/舊快取下卡住黑屏；先完全停用，縮圖只顯示不可點。
     const previewImageUrl = ref("");
     const previewImageError = ref(false);
-    let previewClosedAt = 0;
-    const openImagePreview = (eventOrUrl) => {
-      if (Date.now() - previewClosedAt < 1200) return;
-      let url = "";
-      if (typeof eventOrUrl === "string") url = eventOrUrl;
-      else if (eventOrUrl && eventOrUrl.currentTarget) {
-        const img = eventOrUrl.currentTarget;
-        if (img.dataset.receiptReady !== "1" || !img.complete || !img.naturalWidth) return;
-        url = img.currentSrc || img.getAttribute("src") || "";
-      }
-      if (!url || !(url.startsWith("data:image") || url.startsWith("blob:"))) return;
-      // 先在離屏 Image 驗證可解碼，成功才顯示預覽；壞圖永遠不開啟全螢幕層。
-      const probe = new Image();
-      probe.onload = () => {
-        if (!probe.naturalWidth || Date.now() - previewClosedAt < 1200) return;
-        previewImageError.value = false;
-        previewImageUrl.value = url;
-      };
-      probe.onerror = () => { previewImageUrl.value = ""; previewImageError.value = false; };
-      probe.src = url;
-    };
-    const closeImagePreview = () => {
-      previewClosedAt = Date.now();
+    const forceRemoveReceiptPreview = () => {
       previewImageUrl.value = "";
       previewImageError.value = false;
+      try {
+        document.querySelectorAll('[data-kadu-receipt-preview], [aria-label="圖片預覽"], [aria-label="關閉圖片預覽"]').forEach((el) => {
+          const layer = el.closest && el.closest('[role="dialog"]');
+          (layer || el).remove();
+        });
+      } catch (e) {}
+      try { ["previewImageUrl","receiptPreview","imagePreview","kaduPreview"].forEach((k) => { localStorage.removeItem(k); sessionStorage.removeItem(k); }); } catch (e) {}
     };
-    const onPreviewImageError = () => { closeImagePreview(); };
+    const openImagePreview = () => { forceRemoveReceiptPreview(); };
+    const closeImagePreview = () => { forceRemoveReceiptPreview(); };
+    const onPreviewImageError = () => { forceRemoveReceiptPreview(); };
     // --- 全新：常見 Q&A 彈窗狀態與摺疊邏輯 ---
     const showQAModal = ref(false);
     const activeQaIndex = ref(null);
@@ -4463,7 +4451,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.66");
+      reportWorker = new Worker("./worker.js?v=1.1.67");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -10560,9 +10548,8 @@ tx.scope = editingTx.scope;
     // 加入以下初始化邏輯：
     onMounted(() => {
       try { window.history.replaceState({ kaduTab: activeTab.value }, "", window.location.pathname + window.location.search); } catch (e) {}
-      previewImageUrl.value = "";
-      previewImageError.value = false;
-      try { ["previewImageUrl","receiptPreview","imagePreview","kaduPreview"].forEach((k) => { localStorage.removeItem(k); sessionStorage.removeItem(k); }); } catch (e) {}
+      forceRemoveReceiptPreview();
+      window.addEventListener("pageshow", () => { forceRemoveReceiptPreview(); });
       window.addEventListener("keydown", (event) => {
         if (event.key === "Escape" && previewImageUrl.value) closeImagePreview();
       });
@@ -10766,6 +10753,7 @@ getGoalStatus,
       openImagePreview,
       closeImagePreview,
       onPreviewImageError,
+      forceRemoveReceiptPreview,
       openRolloverModal,
       downloadBackupForRollover,
       executeRollover,
@@ -11104,7 +11092,7 @@ app.directive("lazy-base64", {
       async (entries) => {
         if (entries[0].isIntersecting) {
           if (tx.receipt_image && tx.receipt_image.startsWith("data:image")) {
-            el.onload = () => { if (el.naturalWidth) { el.dataset.receiptReady = "1"; el.style.display = ""; el.style.pointerEvents = "auto"; } };
+            el.onload = () => { if (el.naturalWidth) { el.dataset.receiptReady = "1"; el.style.display = ""; el.style.pointerEvents = "none"; } };
             el.onerror = () => { el.dataset.receiptBroken = "1"; el.style.display = "none"; el.style.pointerEvents = "none"; };
             el.src = tx.receipt_image;
           } else if (tx.receipt_image_id) {
@@ -11114,7 +11102,7 @@ app.directive("lazy-base64", {
                 ? await window.__kaduDecryptReceiptImage(stored)
                 : stored;
               if (dataSrc && typeof dataSrc === "string" && dataSrc.startsWith("data:image")) {
-                el.onload = () => { if (el.naturalWidth) { el.dataset.receiptReady = "1"; el.style.display = ""; el.style.pointerEvents = "auto"; } };
+                el.onload = () => { if (el.naturalWidth) { el.dataset.receiptReady = "1"; el.style.display = ""; el.style.pointerEvents = "none"; } };
                 el.onerror = () => { el.dataset.receiptBroken = "1"; el.style.display = "none"; el.style.pointerEvents = "none"; };
                 el.src = dataSrc;
               } else { el.removeAttribute("src"); el.style.display = "none"; el.style.pointerEvents = "none"; el.dataset.receiptBroken = "1"; }

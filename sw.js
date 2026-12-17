@@ -1,18 +1,18 @@
-const CACHE_NAME = "ledger-pwa-v1.1.66"; // 升級版本號以強制更新
+const CACHE_NAME = "ledger-pwa-v1.1.67"; // 升級版本號以強制更新
 
 // 核心檔案使用版本參數，避免瀏覽器 HTTP cache 或舊 Service Worker 長期供應舊程式。
 const urlsToCache = [
   "./",
   "./index.html",
-  "./manifest.json?v=1.1.66",
-  "./styles.css?v=1.1.66",
-  "./constants.js?v=1.1.66",
-  "./helpers.js?v=1.1.66",
-  "./reports.js?v=1.1.66",
-  "./charts.js?v=1.1.66",
-  "./app.js?v=1.1.66",
-  "./syncService.js?v=1.1.66",
-  "./worker.js?v=1.1.66",
+  "./manifest.json?v=1.1.67",
+  "./styles.css?v=1.1.67",
+  "./constants.js?v=1.1.67",
+  "./helpers.js?v=1.1.67",
+  "./reports.js?v=1.1.67",
+  "./charts.js?v=1.1.67",
+  "./app.js?v=1.1.67",
+  "./syncService.js?v=1.1.67",
+  "./worker.js?v=1.1.67",
   "./logo.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
@@ -72,7 +72,9 @@ const offlineResponse = async (request) => {
 self.addEventListener("install", (event) => {
   // 緊急修復版自動接管：舊版預覽可能遮住更新確認，不能等待使用者按確認。
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(urlsToCache)).then(() => self.skipWaiting()),
+    caches.open(CACHE_NAME)
+      .then((cache) => Promise.allSettled(urlsToCache.map((url) => cache.add(url))))
+      .then(() => self.skipWaiting()),
   );
 });
 
@@ -91,10 +93,7 @@ self.addEventListener("activate", (event) => {
       .then((cacheNames) =>
         Promise.all(
           cacheNames.map((cacheName) => {
-            if (
-              cacheName !== CACHE_NAME &&
-              cacheName.indexOf("ledger-pwa-") === 0
-            ) {
+            if (cacheName !== CACHE_NAME) {
               return caches.delete(cacheName);
             }
             return undefined;
@@ -105,7 +104,7 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-// 3. 核心程式 cache-first：開啟不等待網路，背景再更新快取。
+// 3. 核心程式 network-first：先抓最新 index/app，離線才用快取，避免舊版卡死。
 // 新版部署由前端 update check 發現 waiting worker 後提示套用，不擋開啟。
 // 第三方 lib、圖示等靜態資源維持 stale-while-revalidate。
 self.addEventListener("fetch", (event) => {
@@ -127,18 +126,20 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (isCoreRequest(request)) {
-    // 核心檔案只用本版本 cache（install 時原子 precache），不再逐檔背景覆寫，
-    // 避免新舊版本檔案混用；新版由新 SW 整包接管。
+    // 緊急版：核心檔案一律 network-first，成功後更新本版本快取；失敗才 fallback。
     event.respondWith(
-      caches.open(CACHE_NAME).then(async (cache) => {
-        const cachedResponse = await cache.match(request, { ignoreSearch: true });
-        if (cachedResponse) return cachedResponse;
+      (async () => {
         try {
-          return await fetch(request, { cache: "no-cache" });
+          const networkResponse = await fetch(request, { cache: "no-cache" });
+          if (networkResponse && networkResponse.ok) {
+            const cache = await caches.open(CACHE_NAME);
+            await cache.put(request, networkResponse.clone());
+          }
+          return networkResponse;
         } catch (e) {
           return offlineResponse(request);
         }
-      }),
+      })(),
     );
     return;
   }
