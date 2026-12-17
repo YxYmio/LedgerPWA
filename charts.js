@@ -342,7 +342,7 @@ const renderNetWorthChart = (instanceRef, canvasId, histLabels, histData, masked
   return instanceRef;
 };
 
-const renderProjectChart = (chartInstance, canvasId, projectStats) => {
+const renderProjectChart = (chartInstance, canvasId, projectStats, masked) => {
   const prepared = prepareChartCanvas(chartInstance, canvasId);
   chartInstance = prepared.instanceRef;
   if (!prepared.canvas) return chartInstance;

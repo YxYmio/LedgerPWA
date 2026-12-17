@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.59"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.60"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -4392,7 +4392,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.59");
+      reportWorker = new Worker("./worker.js?v=1.1.60");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -5035,6 +5035,8 @@ hasDownloadedBackup.value = !!(await exportData());
 
     const executeRollover = () => {
       if (encryptedBackupLocked.value || !dataLoaded.value) return alert("⚠️ 本機加密備份尚未解鎖，不能執行封存。");
+      if ((data.transactions || []).some((tx) => tx && tx.rollover_overlap_conflict))
+        return alert("⚠️ 偵測到兩台裝置封存來源部分重疊，共同明細可能重複計算。已阻擋再次封存，請先匯出 JSON 備份，停用第二台裝置記帳，並以單一裝置的正確備份還原後再處理。");
       if (!hasDownloadedBackup.value) return alert("請先下載備份檔！");
       if (!rolloverDate.value) return alert("請選擇切帳基準日！");
       const cutoffDate = rolloverDate.value;
@@ -10323,6 +10325,7 @@ tx.scope = editingTx.scope;
               projectChartInstance.value,
               "projectChart",
               validProjects,
+              maskData.value,
             );
           }
         } catch (err) {

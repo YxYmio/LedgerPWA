@@ -190,7 +190,13 @@ const SyncService = {
             let overlap = source.filter((id) => keptSet.has(id)).length;
             return overlap > 0 && overlap < Math.min(source.length, keptSource.length);
           }) : null;
-          if (partial) syncWarnings.push("兩台裝置瘦身來源部分重疊，共同明細可能重複計算；已保留兩筆結轉未自動刪除，請先匯出備份並檢查餘額。");
+          if (partial) {
+            tx.rollover_overlap_conflict = true;
+            partial.rollover_overlap_conflict = true;
+            let keptSet2 = new Set(partial.rollover_source_ids || []);
+            let overlapCount = source.filter((id) => keptSet2.has(id)).length;
+            syncWarnings.push("兩台裝置封存來源部分重疊（共同明細 " + overlapCount + " 筆），共同明細可能重複計算；舊結轉缺少逐筆金額，無法安全自動修復。已標記衝突並阻擋再次封存，請立即匯出 JSON 備份、停用第二台裝置記帳，並以單一裝置的正確備份還原後再同步。");
+          }
           keptRollovers.push(tx);
         }
       });
