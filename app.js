@@ -1,3 +1,5 @@
+// v1.1.68 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.68";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1")}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -17,7 +19,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.67"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.68"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -948,7 +950,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 緊急停用：收據全螢幕預覽（v1.1.67）---
+    // --- 緊急停用：收據全螢幕預覽（v1.1.68）---
     // 預覽曾在還原頁面/舊快取下卡住黑屏；先完全停用，縮圖只顯示不可點。
     const previewImageUrl = ref("");
     const previewImageError = ref(false);
@@ -4451,7 +4453,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.67");
+      reportWorker = new Worker("./worker.js?v=1.1.68");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -10484,7 +10486,7 @@ tx.scope = editingTx.scope;
             pinError.value = unsupportedBackupLocked.value
               ? "這是本版不支援的舊版加密備份，或缺少現行金鑰資料。原備份未覆寫；請匯入 JSON 取代，或重置本機測試資料。"
               : "本機進階加密備份無法解密，原備份未覆寫。請輸入 PIN，或使用救援碼。";
-            isAppReady.value = true; window.__ledgerAppReady = true;
+            isAppReady.value = true; window.__ledgerAppReady = true; var __ka=document.getElementById('app'); if(__ka)__ka.classList.add('kadu-ready');
             if (window.hideLedgerSkeleton) window.hideLedgerSkeleton();
             if (window.hideLedgerSplash) window.hideLedgerSplash();
             return;
@@ -10510,7 +10512,7 @@ tx.scope = editingTx.scope;
         pinError.value = unsupportedBackupLocked.value
           ? "本機舊版／異常備份無法讀取，原備份未覆寫。請匯入 JSON 取代，或重置本機測試資料。"
           : "本機進階加密備份讀取失敗，原備份未覆寫。請輸入 PIN，或使用救援碼。";
-        isAppReady.value = true; window.__ledgerAppReady = true;
+        isAppReady.value = true; window.__ledgerAppReady = true; var __ka=document.getElementById('app'); if(__ka)__ka.classList.add('kadu-ready');
         if (window.hideLedgerSkeleton) window.hideLedgerSkeleton();
         if (window.hideLedgerSplash) window.hideLedgerSplash();
         return;
@@ -10523,7 +10525,7 @@ tx.scope = editingTx.scope;
       setHistoryToCurrentMonth();
       // 匯率改背景更新，不擋總覽顯示；失敗保留原匯率（fetchExchangeRate 內部已 catch）。
       fetchExchangeRate();
-      isAppReady.value = true; window.__ledgerAppReady = true;
+      isAppReady.value = true; window.__ledgerAppReady = true; var __ka=document.getElementById('app'); if(__ka)__ka.classList.add('kadu-ready');
       if (window.hideLedgerSkeleton) window.hideLedgerSkeleton();
       if (window.hideLedgerSplash) window.hideLedgerSplash();
       initGoogleAuth().then(() => trySilentGoogleReauth());
@@ -10547,6 +10549,8 @@ tx.scope = editingTx.scope;
 
     // 加入以下初始化邏輯：
     onMounted(() => {
+      // 啟動強制關閉殘留 modal，避免還原頁面卡白畫面
+      try{showAddAccountModal.value=false}catch(e){}; try{showAddFixedAssetModal.value=false}catch(e){}; try{showAddGoalModal.value=false}catch(e){}; try{showAddLoanModal.value=false}catch(e){}; try{showDeleteTxModal.value=false}catch(e){}; try{showDisposalModal.value=false}catch(e){}; try{showDividendSyncModal.value=false}catch(e){}; try{showEditAccountModal.value=false}catch(e){}; try{showEditBookModal.value=false}catch(e){}; try{showEditFAModal.value=false}catch(e){}; try{showGroupSettleLedgerModal.value=false}catch(e){}; try{showGroupSplitProjectModal.value=false}catch(e){}; try{showGroupSplitRecordModal.value=false}catch(e){}; try{showHistoryFilterPanel.value=false}catch(e){}; try{showImportModeModal.value=false}catch(e){}; try{showInitialStockModal.value=false}catch(e){}; try{showInstallBanner.value=false}catch(e){}; try{showInstallmentModal.value=false}catch(e){}; try{showManualStockModal.value=false}catch(e){}; try{showNewBookModal.value=false}catch(e){}; try{showOnboardingModal.value=false}catch(e){}; try{showPinRecoverySetup.value=false}catch(e){}; try{showProjectBudgetModal.value=false}catch(e){}; try{showQAModal.value=false}catch(e){}; try{showRateModal.value=false}catch(e){}; try{showRecoveryUnlock.value=false}catch(e){}; try{showRefundModal.value=false}catch(e){}; try{showReimburseModal.value=false}catch(e){}; try{showResetModal.value=false}catch(e){}; try{showRolloverModal.value=false}catch(e){}; try{showScannerModal.value=false}catch(e){}; try{showShareOptionsModal.value=false}catch(e){}; try{showSharedSettlementModal.value=false}catch(e){}; try{showUpdateGoalModal.value=false}catch(e){};
       try { window.history.replaceState({ kaduTab: activeTab.value }, "", window.location.pathname + window.location.search); } catch (e) {}
       forceRemoveReceiptPreview();
       window.addEventListener("pageshow", () => { forceRemoveReceiptPreview(); });
@@ -10615,7 +10619,7 @@ tx.scope = editingTx.scope;
       // 2. 依據 PIN 碼狀態決定啟動流程
       if (settings.pinEnabled) {
         // PIN 鎖定畫面直接接 splash，不顯示骨架、不露出總覽。
-        isAppReady.value = true; window.__ledgerAppReady = true;
+        isAppReady.value = true; window.__ledgerAppReady = true; var __ka=document.getElementById('app'); if(__ka)__ka.classList.add('kadu-ready');
         if (window.hideLedgerSplash) window.hideLedgerSplash();
       } else {
         // 先以總覽骨架承接 splash，資料就緒或加密鎖定時由 initData 收掉。
