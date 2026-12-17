@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.56"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.57"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -899,6 +899,24 @@ data.fixed_assets = data.fixed_assets.filter(
     // 刪除確認改用 App 內彈窗，避免手機 PWA 原生 confirm 無反應。
     const showDeleteTxModal = ref(false);
     const pendingDeleteTx = ref(null);
+    const showImportModeModal = ref(false);
+    const importOverwriteConfirm = ref(false);
+    let importModeResolve = null;
+    const askImportMode = () => new Promise((resolve) => {
+      importModeResolve = resolve;
+      importOverwriteConfirm.value = false;
+      showImportModeModal.value = true;
+    });
+    const chooseImportMode = (mode) => {
+      if (mode === "overwrite" && !importOverwriteConfirm.value) {
+        importOverwriteConfirm.value = true;
+        return;
+      }
+      showImportModeModal.value = false;
+      importOverwriteConfirm.value = false;
+      if (importModeResolve) importModeResolve(mode);
+      importModeResolve = null;
+    };
 
     const openDeleteTxModal = (tx) => {
       if (!tx || !tx.id) return;
@@ -974,7 +992,7 @@ data.fixed_assets = data.fixed_assets.filter(
       },
       {
         q: "Q7：「個人」與「家庭」的帳務歸屬有何差異？",
-        a: "這方便您將「私人花費」與「家用支出」分開。在「總覽」和「財務三大報表」的頂部都有 Scope 過濾器，切換後即可瞬間分離出純個人或純家庭的財務狀況，不會互相混淆。",
+        a: "這方便您將「私人花費」與「家用支出」分開。在「總覽」和「財務三大報表」的頂部都有 帳務歸屬篩選（全部／個人／家庭），切換後即可瞬間分離出純個人或純家庭的財務狀況，不會互相混淆。",
       },
       {
         q: "Q8：如何使用「多帳本」功能？",
@@ -1060,6 +1078,7 @@ data.fixed_assets = data.fixed_assets.filter(
       billingStartDay: 1,
       lastJsonExportAt: null,
       lastGoogleSyncAt: null,
+      googleLinked: false,
       theme: "system", // 新增深淺色模式設定
       appearanceTheme: "c",
     });
@@ -1386,10 +1405,10 @@ data.fixed_assets = data.fixed_assets.filter(
       if (newQuickEntry.type !== "transfer") {
         const categoryAcc = (data.accounts || []).find((a) => a && a.id === newQuickEntry.subAccount);
         const expectedType = newQuickEntry.type === "income" ? "Income" : "Expense";
-        if (!categoryAcc || categoryAcc.type !== expectedType)
+        if (newQuickEntry.subAccount && (!categoryAcc || categoryAcc.type !== expectedType))
           return alert("範本分類不存在或類型不符，請重新選擇分類");
         const paymentAcc = (data.accounts || []).find((a) => a && a.id === newQuickEntry.paymentAcc);
-        if (!paymentAcc || (paymentAcc.type !== "Asset" && paymentAcc.type !== "Liability"))
+        if (newQuickEntry.paymentAcc && (!paymentAcc || (paymentAcc.type !== "Asset" && paymentAcc.type !== "Liability")))
           return alert("範本付款／入帳帳戶不存在，請重新選擇帳戶");
       }
       // [新增] 轉帳模式防呆
@@ -1410,6 +1429,10 @@ data.fixed_assets = data.fixed_assets.filter(
         toAcc: newQuickEntry.toAcc,
         subAccount: newQuickEntry.subAccount,
         paymentAcc: newQuickEntry.paymentAcc,
+        subAccountName: ((data.accounts || []).find((x) => x && x.id === newQuickEntry.subAccount) || {}).name || "",
+        paymentAccName: ((data.accounts || []).find((x) => x && x.id === newQuickEntry.paymentAcc) || {}).name || "",
+        fromAccName: ((data.accounts || []).find((x) => x && x.id === newQuickEntry.fromAcc) || {}).name || "",
+        toAccName: ((data.accounts || []).find((x) => x && x.id === newQuickEntry.toAcc) || {}).name || "",
         currency: newQuickEntry.currency || "TWD",
       });
       newQuickEntry.name = "";
@@ -1438,36 +1461,53 @@ data.fixed_assets = data.fixed_assets.filter(
 
     const applyQuickEntry = (entry) => {
       if (!entry) return;
+      const findByIdOrName = (id, name, types) => {
+        let acc = (data.accounts || []).find((x) => x && x.id === id && (!types || types.indexOf(x.type) >= 0));
+        if (acc) return acc;
+        if (name) acc = (data.accounts || []).find((x) => x && x.name === name && (!types || types.indexOf(x.type) >= 0));
+        return acc || null;
+      };
+      const keywordCategory = () => {
+        const text = String(entry.name || "") + " " + String(entry.desc || "");
+        const rules = [
+          [/咖啡|飲料|奶茶|手搖/, "飲料點心"], [/客運|通勤|公車|捷運|交通/, "大眾運輸"],
+          [/房租/, "房租"], [/早餐/, "早餐"], [/午餐/, "午餐"], [/晚餐/, "晚餐"], [/加油|油錢/, "油錢"],
+        ];
+        for (const rule of rules) {
+          if (rule[0].test(text)) {
+            const acc = (data.accounts || []).find((x) => x && x.type === "Expense" && String(x.name || "").indexOf(rule[1]) >= 0);
+            if (acc) return acc;
+          }
+        }
+        return null;
+      };
+      let repaired = false;
       if (entry.type === "transfer") {
-        const fromAcc = (data.accounts || []).find((a) => a && a.id === entry.fromAcc);
-        const toAcc = (data.accounts || []).find((a) => a && a.id === entry.toAcc);
-        if (!fromAcc || !toAcc) return alert("此範本的轉出或轉入帳戶已被刪除，請刪除或重建範本，避免產生孤兒明細");
+        const fromAcc = findByIdOrName(entry.fromAcc, entry.fromAccName, ["Asset", "Liability"]);
+        const toAcc = findByIdOrName(entry.toAcc, entry.toAccName, ["Asset", "Liability"]);
+        if (fromAcc && entry.fromAcc !== fromAcc.id) { entry.fromAcc = fromAcc.id; entry.fromAccName = fromAcc.name; repaired = true; }
+        if (toAcc && entry.toAcc !== toAcc.id) { entry.toAcc = toAcc.id; entry.toAccName = toAcc.name; repaired = true; }
+        newTx.fromAcc = fromAcc ? fromAcc.id : "";
+        newTx.toAcc = toAcc ? toAcc.id : "";
+        newTx.subAccount = ""; newTx.paymentAcc = ""; newTx.mainCategory = "";
       } else {
-        const categoryAcc = (data.accounts || []).find((a) => a && a.id === entry.subAccount);
-        const paymentAcc = (data.accounts || []).find((a) => a && a.id === entry.paymentAcc);
         const expectedType = entry.type === "income" ? "Income" : "Expense";
-        if (!categoryAcc || categoryAcc.type !== expectedType || !paymentAcc)
-          return alert("此範本引用的分類或帳戶已被刪除，請刪除或重建範本，避免產生孤兒明細");
+        let categoryAcc = findByIdOrName(entry.subAccount, entry.subAccountName, [expectedType]);
+        if (!categoryAcc && expectedType === "Expense") categoryAcc = keywordCategory();
+        let paymentAcc = findByIdOrName(entry.paymentAcc, entry.paymentAccName, ["Asset", "Liability"]);
+        if (categoryAcc && entry.subAccount !== categoryAcc.id) { entry.subAccount = categoryAcc.id; entry.subAccountName = categoryAcc.name; repaired = true; }
+        if (paymentAcc && entry.paymentAcc !== paymentAcc.id) { entry.paymentAcc = paymentAcc.id; entry.paymentAccName = paymentAcc.name; repaired = true; }
+        newTx.subAccount = categoryAcc ? categoryAcc.id : "";
+        newTx.mainCategory = categoryAcc ? categoryAcc.category || "" : "";
+        newTx.paymentAcc = paymentAcc ? paymentAcc.id : "";
+        newTx.fromAcc = ""; newTx.toAcc = "";
       }
       entryMode.value = entry.type || "expense";
       newTx.amount = entry.amount || null;
       newTx.currency = entry.currency || "TWD";
-      newTx.desc = entry.desc || "";
-      newTx.date =
-        typeof getLocalISODate === "function"
-          ? getLocalISODate()
-          : new Date().toISOString().split("T")[0];
-
-      // [新增] 若為轉帳模式，精準帶入關聯帳戶
-      if (entry.type === "transfer") {
-        newTx.fromAcc = entry.fromAcc || "";
-        newTx.toAcc = entry.toAcc || "";
-      } else {
-        newTx.subAccount = entry.subAccount || "";
-        newTx.paymentAcc = entry.paymentAcc || "";
-        let categoryAcc = (data.accounts || []).find((a) => a && a.id === newTx.subAccount);
-        newTx.mainCategory = categoryAcc ? categoryAcc.category || "" : "";
-      }
+      newTx.desc = entry.desc || entry.name || "";
+      newTx.date = typeof getLocalISODate === "function" ? getLocalISODate() : new Date().toISOString().split("T")[0];
+      if (repaired) autoBackup(true, true);
     };
 
     const initGoal = reactive({
@@ -1546,6 +1586,7 @@ data.fixed_assets = data.fixed_assets.filter(
       amountMin: "",
       amountMax: "",
     });
+    const showHistoryFilterPanel = ref(false);
     const clearHistoryFilters = () => {
       historyFilter.keyword = "";
       historyFilter.accountId = "";
@@ -2275,23 +2316,22 @@ trackDeletion(id);
         url: magicLink,
         files: [file],
       };
-      if (
-        navigator.share &&
-        navigator.canShare &&
-        navigator.canShare(sharePayload)
-      ) {
+      const payloadVariants = [
+        sharePayload,
+        { title: activeSplitProject.value.name, text: text, files: [file] },
+        { title: activeSplitProject.value.name, files: [file] },
+      ];
+      for (const payload of payloadVariants) {
+        if (!navigator.share || !navigator.canShare || !navigator.canShare(payload)) continue;
         try {
-          await navigator.share(sharePayload);
-          if (copied) {
-            alert(
-              "✅ 結算圖已分享，明細連結也已複製。若對話裡只出現圖片，請再貼上連結。",
-            );
-          }
+          await navigator.share(payload);
+          if (copied) alert("✅ 結算圖已直接分享（未存相簿），明細連結也已複製。若對話裡只出現圖片，請再貼上連結。");
           return;
         } catch (e) {
           if (e && e.name === "AbortError") return;
         }
       }
+      if (!confirm("此裝置不支援直接分享圖片。明細連結已複製。\n要改為下載結算圖到相簿／下載資料夾嗎？按取消則不下載。")) return;
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -2594,12 +2634,34 @@ trackDeletion(id);
           const transcript = event.results[0][0].transcript;
           let parsed =
             typeof parseVoiceCommand === "function"
-              ? parseVoiceCommand(transcript, data.accounts)
+              ? parseVoiceCommand(transcript, data.accounts, data.investments)
               : { amount: null, desc: transcript, tags: [], paymentAcc: "" };
 
+          if (parsed.mode) {
+            newTx.subAccount = ""; newTx.paymentAcc = ""; newTx.fromAcc = ""; newTx.toAcc = ""; newTx.mainCategory = "";
+          }
           if (parsed.amount !== null && parsed.amount !== undefined) newTx.amount = parsed.amount;
           if (parsed.paymentAcc) newTx.paymentAcc = parsed.paymentAcc;
-          if (parsed.subAccount) {
+          if (parsed.mode === "transfer") {
+            entryMode.value = "transfer";
+            if (parsed.fromAcc) newTx.fromAcc = parsed.fromAcc;
+            if (parsed.toAcc) newTx.toAcc = parsed.toAcc;
+          } else if (parsed.mode === "invest" && parsed.investAction === "dividend") {
+            entryMode.value = "invest";
+            newTx.investAction = "dividend";
+            if (parsed.dividendSymbol) {
+              newTx.investDividendSymbol = parsed.dividendSymbol;
+              newTx.symbol = parsed.dividendSymbol;
+            }
+            if (parsed.dividendName) {
+              newTx.stockName = parsed.dividendName;
+              if (!parsed.dividendSymbol) { newTx.investDividendSymbol = "manual"; newTx.manualName = parsed.dividendName; }
+            }
+          } else if (parsed.mode === "income") {
+            entryMode.value = "income";
+            if (parsed.mainCategory) newTx.mainCategory = parsed.mainCategory;
+            if (parsed.subAccount) newTx.subAccount = parsed.subAccount;
+          } else if (parsed.subAccount) {
             entryMode.value = "expense";
             newTx.mainCategory = parsed.mainCategory || "飲食";
             newTx.subAccount = parsed.subAccount;
@@ -4303,7 +4365,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.56");
+      reportWorker = new Worker("./worker.js?v=1.1.57");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -5147,7 +5209,7 @@ hasDownloadedBackup.value = !!(await exportData());
       showRolloverModal.value = false;
       autoBackup(true, true);
       updateCharts();
-      alert(`✅ 結轉成功！已清除 ${cutoffDate} (含) 之前的 ${oldTxs.length} 筆歷史明細，並建立 ${rolloverTxs.length} 筆分 scope 期初結轉。`);
+      alert(`✅ 結轉成功！已清除 ${cutoffDate} (含) 之前的 ${oldTxs.length} 筆歷史明細，並建立 ${rolloverTxs.length} 筆個人與家庭期初結轉。`);
     };
     const submitNewAssetAccount = () => {
       const accountName = String(newAssetAcc.name || "").trim();
@@ -6123,8 +6185,13 @@ tx.scope = editingTx.scope;
 
     const chooseRearCameraId = async () => {
       try {
-        if (!Html5Qrcode.getCameras) return "";
-        const cameras = await Html5Qrcode.getCameras();
+        let cameras = [];
+        if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          cameras = devices.filter((d) => d.kind === "videoinput").map((d) => ({ id: d.deviceId, label: d.label }));
+        }
+        if ((!cameras || cameras.length === 0) && typeof Html5Qrcode !== "undefined" && Html5Qrcode.getCameras)
+          cameras = await Html5Qrcode.getCameras();
         if (!cameras || cameras.length === 0) return "";
         const scored = cameras.map((camera, index) => {
           const label = String(camera.label || "").toLowerCase();
@@ -6186,7 +6253,7 @@ tx.scope = editingTx.scope;
         if (caps.whiteBalanceMode && caps.whiteBalanceMode.indexOf && caps.whiteBalanceMode.indexOf("continuous") >= 0)
           advanced.push({ whiteBalanceMode: "continuous" });
         if (scannerZoomSupported.value && scannerZoomMax.value >= 1.4) {
-          scannerZoom.value = Math.min(scannerZoomMax.value, Math.max(scannerZoomMin.value, 1.6));
+          scannerZoom.value = Math.min(scannerZoomMax.value, Math.max(scannerZoomMin.value, 2));
           advanced.push({ zoom: Number(scannerZoom.value) });
         }
       } catch (e) {}
@@ -6424,7 +6491,7 @@ tx.scope = editingTx.scope;
       } catch (e) {
         return false;
       }
-      const stream = await getScannerCameraStream("");
+      const stream = await getScannerCameraStream(await chooseRearCameraId());
       if (generation !== scannerGeneration || !showScannerModal.value) {
         stopScannerStream(stream, null);
         return true;
@@ -6442,14 +6509,14 @@ tx.scope = editingTx.scope;
       await applyInitialScannerEnhancements();
       attachScannerTapFocus(video);
       await video.play();
-      setScannerStatus("掃描中：左側 QR 填滿方框。", "info");
+      setScannerStatus("掃描中：發票距鏡頭約 15–20 公分，左側 QR 對準方框；太近會模糊。", "info");
       nativeScannerCanvas = document.createElement("canvas");
       nativeScannerCycle = 0;
       const detectNativeFrame = async () => {
-        const cycle = nativeScannerCycle++ % 4;
-        if (cycle === 3) return detector.detect(nativeScannerVideo);
+        const cycle = nativeScannerCycle++ % 5;
+        if (cycle === 4) return detector.detect(nativeScannerVideo);
         const mode = cycle === 1 ? "threshold" : "normal";
-        const expand = cycle === 2 ? 1.18 : 1;
+        const expand = cycle === 2 ? 0.72 : cycle === 3 ? 0.85 : 1;
         if (!drawScannerCrop(nativeScannerVideo, nativeScannerCanvas, expand, mode)) return [];
         return detector.detect(nativeScannerCanvas);
       };
@@ -6546,10 +6613,10 @@ tx.scope = editingTx.scope;
       await applyInitialScannerEnhancements();
       attachScannerTapFocus(video);
       await video.play();
-      setScannerStatus("備援掃描中：左側 QR 填滿方框。", "info");
+      setScannerStatus("備援掃描中：發票距鏡頭約 15–20 公分，左側 QR 對準方框；太近會模糊。", "info");
       fallbackScannerCanvas = document.createElement("canvas");
       fallbackScannerCycle = 0;
-      const modes = ["normal", "threshold", "flip", "expanded"];
+      const modes = ["normal", "tight", "threshold", "tighter", "flip", "expanded"];
       fallbackScannerTimer = setInterval(async () => {
         if (
           fallbackDetectBusy ||
@@ -6566,8 +6633,8 @@ tx.scope = editingTx.scope;
           const drawn = drawScannerCrop(
             fallbackScannerVideo,
             fallbackScannerCanvas,
-            mode === "expanded" ? 1.18 : 1,
-            mode === "expanded" ? "normal" : mode,
+            mode === "expanded" ? 1.18 : mode === "tight" ? 0.85 : mode === "tighter" ? 0.72 : 1,
+            mode === "expanded" || mode === "tight" || mode === "tighter" ? "normal" : mode,
           );
           if (!drawn) return;
           const file = await canvasToScannerFile(fallbackScannerCanvas, "invoice-frame.png");
@@ -7938,6 +8005,7 @@ tx.scope = editingTx.scope;
           );
         }
         settings.googleToken = res.access_token;
+        settings.googleLinked = true;
         saveSettings(false);
         syncWithGoogleDrive(false);
       });
@@ -8144,10 +8212,10 @@ tx.scope = editingTx.scope;
         return;
       }
       const lastUpdate = localStorage.getItem("ledger_stock_last_update");
-      if (lastUpdate && Date.now() - Number(lastUpdate) < 4 * 60 * 60 * 1000) {
+      if (lastUpdate && Date.now() - Number(lastUpdate) < 30 * 60 * 1000) {
         if (isSilent) return;
-        let hours = (4 - (Date.now() - Number(lastUpdate)) / 3600000).toFixed(1);
-        if (!confirm(`⏱️ 為防 API 遭阻擋，系統已啟動 4 小時快取保護。\n距離下次開放還需約 ${hours} 小時。\n\n要跳過自動連線，直接進入「手動更新模式」嗎？`)) return;
+        let mins = Math.max(1, Math.ceil((30 * 60 * 1000 - (Date.now() - Number(lastUpdate))) / 60000));
+        if (!confirm(`⏱️ FinMind 報價 30 分鐘內已更新，使用快取即可。\n距離下次自動更新還需約 ${mins} 分鐘。\n\n要跳過自動連線，直接進入「手動更新模式」嗎？`)) return;
         openManualStockModal();
         return;
       }
@@ -9525,9 +9593,9 @@ tx.scope = editingTx.scope;
             // ==========================================
             // 匯入前自動快照目前帳本（IndexedDB），誤操作可由支援流程還原
             try { await StorageDB.set("ledger_preimport_snapshot_" + currentBookId.value, JSON.stringify({ savedAt: new Date().toISOString(), data: data })); } catch (e) {}
-            const doMerge = confirm(
-              "📂 發現有效帳本備份檔！\n\n您的「自訂帳戶與分類」已安全保留。\n針對「交易明細」，您想要【合併新增】還是【完全覆蓋】？\n\n👉 點擊「確定」智慧合併：保留現有明細，僅補入新明細 (防重複)\n👉 點擊「取消」進入完全覆蓋選項",
-            );
+            const importMode = await askImportMode();
+            if (importMode === "cancel") return alert("已取消匯入，您的資料未受影響。");
+            const doMerge = importMode === "merge";
 
             let successCount = 0;
             let duplicateCount = 0;
@@ -9584,9 +9652,7 @@ tx.scope = editingTx.scope;
               data.transactions = localTxs;
             } else {
               // --- 完全覆蓋明細 ---
-              const doOverwrite = confirm(
-                "⚠️ 嚴重警告：這將會清空當前帳本的「所有歷史明細」，替換為檔案內的紀錄！\n(您的自訂帳戶與分類設定不會被刪除)\n\n確定要繼續嗎？",
-              );
+              const doOverwrite = true; // 已在匯入對話框第二步確認完全覆蓋
 
               if (doOverwrite) {
                 mergeBaseData();
@@ -10420,6 +10486,9 @@ getGoalStatus,
       isActionSheetOpen,
       activeActionTx,
       showDeleteTxModal,
+      showImportModeModal,
+      importOverwriteConfirm,
+      chooseImportMode,
       pendingDeleteTx,
       isPinSettingOpen,
       openActionSheet,
@@ -10498,6 +10567,7 @@ getGoalStatus,
       txError,
       newTxBaseAmount,
       historyFilter,
+      showHistoryFilterPanel,
       settingCategoryMode,
       newPreset,
       newMainCat,

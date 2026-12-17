@@ -28,6 +28,7 @@ const SyncService = {
   logout(context) {
     const token = context.settings.googleToken;
     context.settings.googleToken = "";
+    context.settings.googleLinked = false;
     context.saveSettings(false);
     // 撤銷 Google 授權（best effort）：登出不只清本機 token
     try {
@@ -481,7 +482,35 @@ const SyncService = {
           : "⚠️ Google 同步元件尚未載入，請稍候幾秒再試。");
       return;
     }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      syncStatus.value = "offline";
+      if (isManual) alert("⚠️ 目前離線，Google 連結保留，恢復網路後會自動同步。");
+      return;
+    }
     isSyncing.value = true;
+    const withTimeout = (promise, ms, action) => Promise.race([
+      promise,
+      new Promise((resolve, reject) => setTimeout(() => {
+        const err = new Error(action + "逾時，請確認網路後再按一次同步");
+        err.isSyncTimeout = true;
+        reject(err);
+      }, ms)),
+    ]);
+    const gapiRequest = (req, action) => withTimeout(gapi.client.request(req), 20000, action || "Google Drive 請求");
+    const fetchWithTimeout = async (url, options, action) => {
+      const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 30000) : null;
+      try {
+        return await fetch(url, controller ? Object.assign({}, options, { signal: controller.signal }) : options);
+      } catch (e) {
+        if (e && e.name === "AbortError") {
+          const err = new Error((action || "Google Drive 上傳") + "逾時，請確認網路後再按一次同步");
+          err.isSyncTimeout = true;
+          throw err;
+        }
+        throw e;
+      } finally { if (timer) clearTimeout(timer); }
+    };
     const assertFetchOk = async (res, action) => {
       if (!res || !res.ok) {
         const error = new Error(
@@ -518,7 +547,7 @@ const SyncService = {
           settings.fileIds[currentBookId.value] = settings.fileId;
         } else if (!settings.fileIdBookId) {
           try {
-            let meta = await gapi.client.request({
+            let meta = await gapiRequest({
               path: `https://www.googleapis.com/drive/v3/files/${settings.fileId}`,
               method: "GET",
               params: { fields: "id,name,trashed" },
@@ -542,7 +571,7 @@ const SyncService = {
       };
 
       if (!fileId) {
-        let query = await gapi.client.request({
+        let query = await gapiRequest({
           path: "https://www.googleapis.com/drive/v3/files",
           method: "GET",
           params: {
@@ -554,13 +583,26 @@ const SyncService = {
         const queryResult = assertGapiResult(query, "查詢雲端備份");
         if (queryResult.files && queryResult.files.length > 0) {
           fileId = queryResult.files[0].id;
+        } else {
+          // 第二台裝置探索備援：以 appProperties.kaduBookId 再找一次，避免誤建重複帳本檔。
+          let byProp = await gapiRequest({
+            path: "https://www.googleapis.com/drive/v3/files",
+            method: "GET",
+            params: {
+              q: "appProperties has { key='kaduBookId' and value='" + String(currentBookId.value).replace(/'/g, "") + "' } and trashed=false",
+              orderBy: "modifiedTime desc",
+              fields: "files(id,name,modifiedTime,trashed,appProperties)",
+            },
+          }, "查詢雲端備份");
+          const byPropResult = assertGapiResult(byProp, "查詢雲端備份");
+          if (byPropResult.files && byPropResult.files.length > 0) fileId = byPropResult.files[0].id;
         }
       }
 
       if (fileId) {
         rememberFileId(fileId);
         const getRevision = async () => {
-          const meta = await gapi.client.request({
+          const meta = await gapiRequest({
             path: `https://www.googleapis.com/drive/v3/files/${fileId}`,
             method: "GET",
             params: { fields: "id,headRevisionId,version,modifiedTime,appProperties" },
@@ -572,7 +614,7 @@ const SyncService = {
         {
           // 不論手動、登入或自動備份：永遠先下載合併再上傳，
           // 新裝置本機空白也不會覆寫雲端獨有資料。
-          let fileRes = await gapi.client.request({
+          let fileRes = await gapiRequest({
             path: `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`,
             method: "GET",
           });
@@ -608,7 +650,7 @@ const SyncService = {
               throw conflict;
             }
             await assertFetchOk(
-              await fetch(`https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media`, {
+              await fetchWithTimeout(`https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media`, {
                 method: "PATCH",
                 headers: { Authorization: `Bearer ${settings.googleToken}`, "Content-Type": "application/json" },
                 body: await buildUploadBody(),
@@ -649,7 +691,7 @@ const SyncService = {
           "file",
           new Blob([await buildUploadBody()], { type: "application/json" }),
         );
-        let res = await fetch(
+        let res = await fetchWithTimeout(
           "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart",
           {
             method: "POST",
@@ -685,7 +727,7 @@ const SyncService = {
       }
       syncStatus.value = e && (e.isInvalidCloudData || e.isPinLocked || e.isSyncConflict) ? "warning" : "error";
       console.warn("GDrive Sync Error", e);
-      if (e.status === 401) {
+      if (e.status === 401 && !(typeof navigator !== "undefined" && navigator.onLine === false)) {
         settings.googleToken = "";
         saveSettings(false);
         if (isManual) alert("權限過期，請重新登入");
@@ -701,6 +743,8 @@ const SyncService = {
                 ? "⚠️ 雲端備份剛被其他裝置更新，已停止上傳避免覆蓋。請再按一次同步，系統會重新合併。"
               : e && e.isPinLocked
                 ? "⚠️ PIN 尚未解鎖，已停止同步，未上傳明文資料。"
+              : e && e.isSyncTimeout
+                ? "⚠️ 同步逾時已停止，本機資料已保留，Google 連結未取消。請確認網路後再按一次立即同步。"
                 : "⚠️ Google Drive 同步失敗，本機資料已保留，請稍後再試。",
         );
       }
