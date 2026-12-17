@@ -278,6 +278,7 @@ const renderNetWorthChart = (instanceRef, canvasId, histLabels, histData, masked
 
   const values = (histData || []).map((value) => Number(value) || 0);
   const minValue = values.length ? Math.min.apply(null, values) : 0;
+  const allZero = values.every((value) => value === 0);
   instanceRef = new Chart(prepared.ctx, {
     type: "line",
     data: {
@@ -312,12 +313,15 @@ const renderNetWorthChart = (instanceRef, canvasId, histLabels, histData, masked
       },
       scales: {
         y: {
+          min: minValue < 0 ? undefined : 0,
           suggestedMin: minValue < 0 ? minValue * 1.15 : undefined,
+          suggestedMax: allZero ? 1 : undefined,
           ticks: {
             color: "#62625C",
-            maxTicksLimit: 6,
+            maxTicksLimit: allZero ? 2 : 6,
             callback: (value) => {
               if (masked) return "";
+              if (allZero && Number(value) !== 0) return "";
               const amount = Number(value) || 0;
               if (Math.abs(amount) >= 10000) {
                 return "$" + Math.round(amount / 1000) + "k";
@@ -346,7 +350,8 @@ const renderProjectChart = (chartInstance, canvasId, projectStats, masked) => {
   const prepared = prepareChartCanvas(chartInstance, canvasId);
   chartInstance = prepared.instanceRef;
   if (!prepared.canvas) return chartInstance;
-  if (!projectStats || projectStats.length === 0) {
+  projectStats = (projectStats || []).filter((p) => p && Number(p.spent) > 0);
+  if (projectStats.length === 0) {
     drawChartEmptyState(prepared.canvas, prepared.ctx, "目前沒有專案支出");
     return chartInstance;
   }

@@ -32,7 +32,7 @@
     <link rel="preconnect" href="https://api.finmindtrade.com" />
 
     <!-- PWA Manifest 實體綁定 -->
-    <link rel="manifest" href="./manifest.json?v=1.1.60" />
+    <link rel="manifest" href="./manifest.json?v=1.1.61" />
 
     <script>
       (function () {
@@ -47,7 +47,7 @@
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.60" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.61" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -190,7 +190,7 @@
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.60"></script>
+    <script src="./syncService.js?v=1.1.61"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -1216,7 +1216,8 @@
               <h3 class="font-bold text-sm text-slate-800 dark:text-white">支出分類</h3>
               <input type="month" v-model="dashboardMonth" @change="updateCharts" class="border border-slate-200 dark:border-slate-700 dark:bg-slate-900 rounded px-1.5 py-0.5 text-xs outline-none font-mono" aria-label="總覽月份" />
             </div>
-            <div class="relative h-[160px]"><canvas id="expenseChart" role="img" aria-label="支出分類圖表，詳細金額見下方分類清單"></canvas></div>
+            <div v-if="expenseChartHasData" class="relative h-[160px]"><canvas id="expenseChart" role="img" aria-label="支出分類圖表，詳細金額見下方分類清單"></canvas></div>
+            <div v-else class="py-3 text-center text-xs text-slate-400 dark:text-slate-500">本月尚無支出，記一筆後會顯示分類佔比</div>
           </div>
         <!-- 總覽：淨資產 -->
         <div class="theme-gradient rounded-2xl p-4 text-white shadow-lg relative overflow-hidden border border-blue-500/20 dark:border-slate-700">
@@ -1236,7 +1237,7 @@
         <div class="bg-white dark:bg-slate-800 p-4 rounded-xl shadow-sm border dark:border-slate-700">
           <h3 class="font-bold text-sm text-slate-800 dark:text-white mb-2">資產配置</h3>
           <div v-if="assetAllocationHasData" class="relative h-[150px]"><canvas id="assetChart" role="img" aria-label="資產配置圖表，詳細比例見右側圖例"></canvas></div>
-          <div v-else class="py-4 text-center text-xs text-slate-400 dark:text-slate-500">目前沒有可顯示的資產配置</div>
+          <div v-else class="py-3 text-center text-xs text-slate-400 dark:text-slate-500">目前沒有可顯示的資產配置</div>
         </div>
 
         <!-- 總覽：投資摘要（點進投資總覽） -->
@@ -1394,7 +1395,7 @@
                   <select
                     v-model="newTx.mainCategory"
                     @change="newTx.subAccount = ''"
-                    class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
+                    class="border p-2 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
                    aria-label="主分類">
                     <option value="">全部顯示</option>
                     <option
@@ -1407,7 +1408,7 @@
                   </select>
                   <select
                     v-model="newTx.subAccount"
-                    class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
+                    class="border p-2 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
                    aria-label="子類別">
                     <option value="" disabled>直接選擇子類別</option>
                     <!-- [關鍵修復] 改用 template + v-if，解決手機版無法隱藏選項的 Bug -->
@@ -1460,7 +1461,7 @@
                   <select
                     v-model="newTx.mainCategory"
                     @change="newTx.subAccount = ''"
-                    class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
+                    class="border p-2 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
                    aria-label="主分類">
                     <option value="">全部顯示</option>
                     <option
@@ -1473,7 +1474,7 @@
                   </select>
                   <select
                     v-model="newTx.subAccount"
-                    class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
+                    class="border p-2 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
                    aria-label="子類別">
                     <option value="" disabled>直接選擇子類別</option>
                     <!-- [關鍵修復] 套用與支出相同的 optgroup 分組與防呆邏輯 -->
@@ -1518,7 +1519,7 @@
                 >
                   <select
                     v-model="newTx.fromAcc"
-                    class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm w-1/2 bg-white dark:text-white"
+                    class="border p-2 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm w-1/2 bg-white dark:text-white"
                    aria-label="轉出帳戶">
                     <option value="" disabled>轉出</option>
                     <option
@@ -1545,7 +1546,7 @@
                   </svg>
                   <select
                     v-model="newTx.toAcc"
-                    class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm w-1/2 bg-white dark:text-white"
+                    class="border p-2 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm w-1/2 bg-white dark:text-white"
                    aria-label="轉入帳戶">
                     <option value="" disabled>轉入</option>
                     <option
@@ -1753,7 +1754,7 @@
                       type="text"
                       v-model="newTx.stockName"
                       placeholder="名稱(如 台積電)"
-                      class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
+                      class="border p-2 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
                      aria-label="名稱(如 台積電)" />
                   </div>
 
@@ -1765,7 +1766,7 @@
                       pattern="[0-9]*"
                       v-model.number="newTx.shares"
                       :placeholder="newTx.investAction === 'stock_dividend' ? '配發股數' : '成交股數'"
-                      class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
+                      class="border p-2 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
                       :class="newTx.investAction === 'stock_dividend' ? 'text-teal-600 font-bold font-mono text-lg' : ''"
                      aria-label="newTx.investAction === &#x27;stock_dividend&#x27; ? &#x27;配發股數&#x27; : &#x27;成交股數&#x27;" />
                     <input
@@ -1775,7 +1776,7 @@
                       step="0.01"
                       v-model.number="newTx.price"
                       placeholder="成交單價"
-                      class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
+                      class="border p-2 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
                      aria-label="成交單價" />
                   </div>
                   <div v-if="newTx.investAction !== 'stock_dividend'" class="flex items-center gap-2">
@@ -1795,14 +1796,14 @@
                       inputmode="decimal"
                       v-model.number="newTx.fee"
                       placeholder="手續費(選填)"
-                      class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
+                      class="border p-2 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
                      aria-label="手續費(選填)" />
                     <input
                       type="number"
                       inputmode="decimal"
                       v-model.number="newTx.tax"
                       placeholder="證交稅(選填)"
-                      class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
+                      class="border p-2 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
                       v-if="newTx.investAction==='sell'"
                      aria-label="證交稅(選填)" />
                   </div>
@@ -1869,7 +1870,7 @@
                       type="text"
                       v-model="newTx.manualName"
                       placeholder="名稱"
-                      class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
+                      class="border p-2 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
                      aria-label="名稱" />
                   </div>
                   <div>
@@ -2120,8 +2121,8 @@
                 <div class="flex flex-nowrap gap-2 overflow-x-auto pb-1" style="scrollbar-width:none">
                   <button v-if="entryMode === 'expense' && lastExpenseTx" @click="applyRecentTx(lastExpenseTx)" class="shrink-0 bg-blue-600 text-white border border-blue-600 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm">重複上一筆</button>
                   <button v-if="entryMode === 'expense' || entryMode === 'income'" @click="smartPredictEntry" class="shrink-0 bg-slate-50 text-slate-700 border border-slate-200 dark:bg-slate-700 dark:text-slate-200 dark:border-slate-600 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm">快填</button>
-                  <button v-for="qe in currentModeQuickEntries" :key="qe && qe.id ? qe.id : ''" @click="applyQuickEntry(qe)" class="shrink-0 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 border border-indigo-100 dark:border-indigo-800 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm">{{ qe && qe.name ? qe.name : '' }}</button>
-                  <button v-if="entryMode === 'expense'" v-for="rtx in recentCommonExpenses" :key="rtx && rtx.id ? rtx.id : ''" @click="applyRecentTx(rtx)" class="shrink-0 bg-slate-50 dark:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-600 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm">{{ getRecentTxLabel(rtx) }} ${{ displayAmount(getDebitAmount(rtx)) }}</button>
+                  <button v-for="qe in currentModeQuickEntries" :key="qe && qe.id ? qe.id : ''" @click="applyQuickEntry(qe)" class="shrink-0 max-w-[220px] truncate bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 border border-indigo-100 dark:border-indigo-800 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm">{{ qe && qe.name ? qe.name : '' }}</button>
+                  <button v-if="entryMode === 'expense'" v-for="rtx in recentCommonExpenses" :key="rtx && rtx.id ? rtx.id : ''" @click="applyRecentTx(rtx)" class="shrink-0 max-w-[220px] truncate bg-slate-50 dark:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-600 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm">{{ getRecentTxLabel(rtx) }} ${{ displayAmount(getDebitAmount(rtx)) }}</button>
                   <button @click="changeTab('quick_entries')" class="shrink-0 bg-white dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-600 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm">更多範本 ›</button>
                 </div>
 
@@ -2461,7 +2462,7 @@
                   type="text"
                   v-model="historyFilter.keyword"
                   placeholder="搜尋摘要、科目或 #標籤..."
-                  class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
+                  class="border p-2 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
                  aria-label="搜尋摘要、科目或 #標籤..." />
                 <button type="button" @click="showHistoryFilterPanel = !showHistoryFilterPanel" :class="showHistoryFilterPanel ? 'bg-blue-600 text-white border-blue-600' : 'bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-600'" class="px-3 py-2 rounded-lg border text-xs font-bold whitespace-nowrap">篩選</button>
               </div>
@@ -2479,34 +2480,34 @@
                   <option value="personal">僅個人</option>
                   <option value="family">僅家庭</option>
                 </select>
-              <div class="flex gap-2 items-center text-sm">
+              <div class="flex flex-wrap gap-2 items-center text-sm">
                 <input
                   type="date"
                   v-model="historyFilter.dateFrom"
-                  class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none font-mono bg-slate-50 dark:text-white"
+                  class="border p-2 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none font-mono bg-slate-50 dark:text-white"
                  aria-label="起始日期" />
                 <span class="text-slate-400 font-bold">至</span>
                 <input
                   type="date"
                   v-model="historyFilter.dateTo"
-                  class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none font-mono bg-slate-50 dark:text-white"
+                  class="border p-2 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none font-mono bg-slate-50 dark:text-white"
                  aria-label="結束日期" />
               </div>
-              <div class="flex gap-2">
-                <select v-model="historyFilter.category" class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white" aria-label="分類篩選">
+              <div class="flex flex-wrap gap-2">
+                <select v-model="historyFilter.category" class="border p-2 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white" aria-label="分類篩選">
                   <option value="">全部分類</option>
                   <option v-for="cat in expenseCategories" :key="'exp-' + cat" :value="cat">{{ cat }}</option>
                   <option v-for="cat in incomeCategories" :key="'inc-' + cat" :value="cat">{{ cat }}</option>
                 </select>
-                <select v-model="historyFilter.filterAccountId" class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white" aria-label="帳戶篩選">
+                <select v-model="historyFilter.filterAccountId" class="border p-2 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white" aria-label="帳戶篩選">
                   <option value="">全部帳戶</option>
                   <option v-for="acc in paymentAccounts" :key="acc && acc.id ? acc.id : ''" :value="acc && acc.id ? acc.id : ''">{{ acc && acc.name ? acc.name : '' }}</option>
                 </select>
               </div>
-              <div class="flex gap-2 items-center text-sm">
-                <input type="number" inputmode="decimal" v-model="historyFilter.amountMin" placeholder="金額下限" class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none font-mono bg-slate-50 dark:text-white" aria-label="金額下限" />
+              <div class="flex flex-wrap gap-2 items-center text-sm">
+                <input type="number" inputmode="decimal" v-model="historyFilter.amountMin" placeholder="金額下限" class="border p-2 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none font-mono bg-slate-50 dark:text-white" aria-label="金額下限" />
                 <span class="text-slate-400 font-bold">至</span>
-                <input type="number" inputmode="decimal" v-model="historyFilter.amountMax" placeholder="金額上限" class="border p-2 rounded-lg flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none font-mono bg-slate-50 dark:text-white" aria-label="金額上限" />
+                <input type="number" inputmode="decimal" v-model="historyFilter.amountMax" placeholder="金額上限" class="border p-2 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none font-mono bg-slate-50 dark:text-white" aria-label="金額上限" />
                 <button type="button" @click="clearHistoryFilters" class="px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold whitespace-nowrap">清除篩選</button>
               </div>
               </div>
@@ -2971,12 +2972,12 @@
                     {{ proj && proj.name ? proj.name : '' }}
                   </div>
                   <div class="text-xs text-slate-500 mb-2">
-                    成員:
+                    成員：
                     <span
                       v-for="(m, idx) in (proj && proj.members ? proj.members : [])"
                       :key="m.name"
                       >{{ m.name
-                      }}{{ idx < proj.members.length - 1 ? '、' : '' }}</span
+                      }}{{ idx < proj.members.length - 1 ? '、 ' : '' }}</span
                     >
                   </div>
 
@@ -3147,9 +3148,10 @@
                   </svg>
                   個人專案開銷佔比分析
                 </h3>
-                <div class="relative w-full h-48">
+                <div v-if="projectChartHasData" class="relative w-full h-48">
                   <canvas id="projectChart" role="img" aria-label="分帳專案圖表"></canvas>
                 </div>
+                <div v-else class="py-3 text-center text-xs text-slate-400 dark:text-slate-500">建立專案支出後，這裡會顯示各專案佔比</div>
               </div>
             </div>
 
@@ -4120,7 +4122,7 @@
             <!-- 投資組合與個股卡片區塊 -->
             <div>
               <div class="mt-5 mb-3">
-                <div class="flex justify-between items-end mb-2">
+                <div class="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-2 mb-2">
                   <h3
                     class="text-sm font-bold flex items-center gap-1 text-slate-800 dark:text-white"
                   >
@@ -4130,7 +4132,7 @@
                     </svg>
                     股票投資總覽
                   </h3>
-                  <div class="flex flex-wrap items-center gap-2">
+                  <div class="flex flex-wrap items-center gap-2 max-w-full">
                     <button
                       @click="updateStockPrices()"
                       class="text-xs text-indigo-500 font-bold bg-indigo-50 dark:bg-indigo-900/30 px-2 py-1 rounded border border-indigo-100 dark:border-indigo-800 shadow-sm flex items-center gap-1 transition hover:bg-indigo-100"
@@ -5141,7 +5143,7 @@
                   type="text"
                   v-model="newMainCat"
                   placeholder="新增主類別"
-                  class="border p-2 rounded-lg flex-1 dark:bg-slate-700 outline-none text-sm bg-white dark:text-white"
+                  class="border p-2 rounded-lg flex-1 min-w-0 dark:bg-slate-700 outline-none text-sm bg-white dark:text-white"
                  aria-label="新增主類別" />
                 <button
                   @click="addMainCategory"
@@ -5185,14 +5187,14 @@
                   <span class="text-xs text-slate-500 font-bold ml-1 w-12"
                     >圖示:</span
                   >
-                  <div class="flex-1 grid grid-cols-8 gap-1">
+                  <div class="flex-1 grid grid-cols-6 sm:grid-cols-8 gap-1.5 min-w-0">
                     <!-- 替換這一行 -->
                     <button
                       v-for="emoji in ['🍽️','🚗','🏠','🎉','👗','🏥','🛒','🎮','☕','🚆','💡','🎬','📱','💊','🛍️','🎧','🍔','✈️','🧻','📚','💼','🐶','🧾','💰']"
                       :key="emoji"
                       @click="newSubCat.icon = emoji"
                       :class="newSubCat.icon === emoji ? 'bg-blue-200 dark:bg-blue-800 border-blue-400 scale-110 shadow-sm' : 'bg-white dark:bg-slate-800 border-transparent hover:bg-slate-100 dark:hover:bg-slate-700'"
-                      class="text-base h-8 rounded border transition flex items-center justify-center"
+                      class="text-lg h-9 rounded border transition flex items-center justify-center min-w-0"
                      aria-label="選擇分類圖示">
                       {{ emoji }}
                     </button>
@@ -6055,7 +6057,7 @@
             </section>
           <!-- [新增] 系統版本號顯示區塊 -->
             <div class="text-center text-xs text-slate-400 dark:text-slate-500 mt-8 mb-2 font-mono font-bold tracking-widest">
-              Core v{{ data.version }} | SW Version {{ swVersion || '未載入' }}
+              App {{ swVersion || '未載入' }}｜資料格式 v{{ data.version }}
             </div>
 
           </div>
@@ -9600,10 +9602,10 @@
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.60"></script>
-    <script src="./helpers.js?v=1.1.60"></script>
-    <script src="./reports.js?v=1.1.60"></script>
-    <script src="./charts.js?v=1.1.60"></script>
-    <script src="./app.js?v=1.1.60"></script>
+    <script src="./constants.js?v=1.1.61"></script>
+    <script src="./helpers.js?v=1.1.61"></script>
+    <script src="./reports.js?v=1.1.61"></script>
+    <script src="./charts.js?v=1.1.61"></script>
+    <script src="./app.js?v=1.1.61"></script>
   </body>
 </html>

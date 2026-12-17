@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.60"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.61"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -137,7 +137,7 @@ const app = createApp({
     const isProcessingLocal = ref(false);
      const maskData = ref(false);
 const displayAmount = (value) =>
-maskData.value
+maskData.value && Number(value)
 ? "****"
 : typeof formatNumber === "function"
 ? formatNumber(value)
@@ -3651,6 +3651,29 @@ trackDeletion(id);
       return liquid > 0 || stock > 0 || fixed > 0 || receivable > 0;
     });
 
+    const expenseChartHasData = computed(() => {
+      const month = dashboardMonth.value || "";
+      const period = activeBillingPeriod.value;
+      const txById = {};
+      (data.transactions || []).forEach((tx) => { if (tx && tx.id) txById[tx.id] = tx; });
+      let total = 0;
+      (data.transactions || []).forEach((tx) => {
+        if (!tx || !tx.date) return;
+        const inPeriod = period && period.startDate && period.endDate ? tx.date >= period.startDate && tx.date <= period.endDate : tx.date.substring(0, 7) === month.substring(0, 7);
+        if (!inPeriod) return;
+        if (dashboardScope.value !== "all" && tx.scope !== dashboardScope.value) return;
+        if (tx.is_refunded) return;
+        const original = tx.is_refund && tx.ref_tx_id ? txById[tx.ref_tx_id] : null;
+        if (tx.is_refund && ((tx.ref_tx_id && !original) || (original && original.is_refunded))) return;
+        const entries = tx.is_refund ? tx.credits || [] : tx.debits || [];
+        entries.forEach((entry) => {
+          const account = (data.accounts || []).find((a) => a && a.id === entry.account_id);
+          if (account && account.type === "Expense") total += (tx.is_refund ? -1 : 1) * (Number(entry.amount) || 0);
+        });
+      });
+      return total > 0;
+    });
+
     const enrichedInvestments = computed(() => {
       return (safeInvestments.value || [])
         .filter((i) => i && i.shares > 0)
@@ -4392,7 +4415,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.60");
+      reportWorker = new Worker("./worker.js?v=1.1.61");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -7241,6 +7264,10 @@ tx.scope = editingTx.scope;
         })
         .filter(Boolean);
     });
+
+    const projectChartHasData = computed(() =>
+      (projectBudgetStats.value || []).some((p) => p && Number(p.spent) > 0),
+    );
 
     const submitInitialStock = () => {
       initStock.symbol = normalizeStockSymbol(initStock.symbol);
@@ -10755,6 +10782,7 @@ getGoalStatus,
       submitProjectBudget,
       deleteProjectBudget,
       projectBudgetStats,
+      projectChartHasData,
       viewProjectDetails,
       changeTab,
       unlockApp,
@@ -10815,6 +10843,7 @@ getGoalStatus,
       liabilityAccountsWithBalance,
       totalLiquidAssets,
       assetAllocationHasData,
+      expenseChartHasData,
       portfolioStats,
       upcomingBillsTotal,
       cashflowWarning,
