@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.63"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.64"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -950,13 +950,16 @@ data.fixed_assets = data.fixed_assets.filter(
     const hasDownloadedBackup = ref(false);
     // --- [新增] 圖片全螢幕預覽狀態 ---
     const previewImageUrl = ref("");
+    const previewImageError = ref(false);
     const openImagePreview = (url) => {
+      previewImageError.value = false;
       if (url) previewImageUrl.value = url;
     };
-    // [新增] 關閉圖片預覽的函式
     const closeImagePreview = () => {
       previewImageUrl.value = "";
+      previewImageError.value = false;
     };
+    const onPreviewImageError = () => { previewImageError.value = true; };
     // --- 全新：常見 Q&A 彈窗狀態與摺疊邏輯 ---
     const showQAModal = ref(false);
     const activeQaIndex = ref(null);
@@ -4442,7 +4445,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.63");
+      reportWorker = new Worker("./worker.js?v=1.1.64");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -10539,7 +10542,13 @@ tx.scope = editingTx.scope;
     // 加入以下初始化邏輯：
     onMounted(() => {
       try { window.history.replaceState({ kaduTab: activeTab.value }, "", window.location.pathname + window.location.search); } catch (e) {}
+      previewImageUrl.value = "";
+      previewImageError.value = false;
+      window.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && previewImageUrl.value) closeImagePreview();
+      });
       window.addEventListener("popstate", (event) => {
+        if (previewImageUrl.value) { closeImagePreview(); try { window.history.pushState({ kaduTab: activeTab.value }, "", window.location.pathname + window.location.search); } catch (e) {} return; }
         if (isDrawerOpen.value) { isDrawerOpen.value = false; try { window.history.pushState({ kaduTab: activeTab.value }, "", window.location.pathname + window.location.search); } catch (e) {} return; }
         if (activeSplitProjectId.value) { activeSplitProjectId.value = ""; try { window.history.pushState({ kaduTab: activeTab.value }, "", window.location.pathname + window.location.search); } catch (e) {} return; }
         const tab = event.state && event.state.kaduTab;
@@ -10734,8 +10743,10 @@ getGoalStatus,
       rolloverPreview,
       hasDownloadedBackup,
       previewImageUrl,
+      previewImageError,
       openImagePreview,
       closeImagePreview,
+      onPreviewImageError,
       openRolloverModal,
       downloadBackupForRollover,
       executeRollover,
