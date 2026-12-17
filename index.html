@@ -32,7 +32,7 @@
     <link rel="preconnect" href="https://api.finmindtrade.com" />
 
     <!-- PWA Manifest 實體綁定 -->
-    <link rel="manifest" href="./manifest.json?v=1.1.65" />
+    <link rel="manifest" href="./manifest.json?v=1.1.66" />
 
     <script>
       (function () {
@@ -47,7 +47,7 @@
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.65" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.66" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -190,7 +190,7 @@
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.65"></script>
+    <script src="./syncService.js?v=1.1.66"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -2638,7 +2638,7 @@
                       v-lazy-base64="tx"
                       alt="明細收據照片，點擊放大查看"
                       @click.stop="openImagePreview($event)"
-                      class="h-14 w-14 object-cover rounded-lg border dark:border-slate-600 shadow-sm cursor-zoom-in"
+                      class="h-14 w-14 object-cover rounded-lg border dark:border-slate-600 shadow-sm cursor-zoom-in" style="display:none;pointer-events:none"
                       title="點擊放大查看"
                     />
                   </div>
@@ -9516,19 +9516,13 @@
             aria-label="關閉圖片預覽">
             <svg class="w-6 h-6" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
           </button>
-          <div v-if="previewImageError" class="bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-3xl p-8 text-center max-w-sm shadow-2xl">
-            <div class="text-4xl mb-3">🖼️</div>
-            <div class="font-bold mb-2">收據照片無法載入</div>
-            <div class="text-sm opacity-80 mb-4">照片可能已損壞或尚未同步。</div><button type="button" class="bg-slate-800 text-white px-6 py-2.5 rounded-full font-bold" @click.prevent.stop="closeImagePreview">關閉</button>
-          </div>
           <img
-            v-else
             :src="previewImageUrl"
             alt="收據照片放大預覽"
             class="max-w-full max-h-[90vh] object-contain rounded-xl shadow-2xl"
             @error="onPreviewImageError"
           />
-          <div class="absolute bottom-6 text-slate-300 text-sm font-bold tracking-widest pointer-events-none">點擊任何地方關閉</div>
+          <button type="button" class="absolute bottom-6 bg-white text-slate-900 px-8 py-3 rounded-full font-bold shadow-lg" @click.prevent.stop="closeImagePreview">關閉</button>
         </div>
       </div>
     </div>
@@ -9594,10 +9588,10 @@
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.65"></script>
-    <script src="./helpers.js?v=1.1.65"></script>
-    <script src="./reports.js?v=1.1.65"></script>
-    <script src="./charts.js?v=1.1.65"></script>
-    <script src="./app.js?v=1.1.65"></script>
+    <script src="./constants.js?v=1.1.66"></script>
+    <script src="./helpers.js?v=1.1.66"></script>
+    <script src="./reports.js?v=1.1.66"></script>
+    <script src="./charts.js?v=1.1.66"></script>
+    <script src="./app.js?v=1.1.66"></script>
   </body>
 </html>

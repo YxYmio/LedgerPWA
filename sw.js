@@ -1,18 +1,18 @@
-const CACHE_NAME = "ledger-pwa-v1.1.65"; // 升級版本號以強制更新
+const CACHE_NAME = "ledger-pwa-v1.1.66"; // 升級版本號以強制更新
 
 // 核心檔案使用版本參數，避免瀏覽器 HTTP cache 或舊 Service Worker 長期供應舊程式。
 const urlsToCache = [
   "./",
   "./index.html",
-  "./manifest.json?v=1.1.65",
-  "./styles.css?v=1.1.65",
-  "./constants.js?v=1.1.65",
-  "./helpers.js?v=1.1.65",
-  "./reports.js?v=1.1.65",
-  "./charts.js?v=1.1.65",
-  "./app.js?v=1.1.65",
-  "./syncService.js?v=1.1.65",
-  "./worker.js?v=1.1.65",
+  "./manifest.json?v=1.1.66",
+  "./styles.css?v=1.1.66",
+  "./constants.js?v=1.1.66",
+  "./helpers.js?v=1.1.66",
+  "./reports.js?v=1.1.66",
+  "./charts.js?v=1.1.66",
+  "./app.js?v=1.1.66",
+  "./syncService.js?v=1.1.66",
+  "./worker.js?v=1.1.66",
   "./logo.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
@@ -70,8 +70,9 @@ const offlineResponse = async (request) => {
 
 // 1. 安裝階段：將靜態資源寫入快取；等待前端確認後才接管。
 self.addEventListener("install", (event) => {
+  // 緊急修復版自動接管：舊版預覽可能遮住更新確認，不能等待使用者按確認。
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(urlsToCache)),
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(urlsToCache)).then(() => self.skipWaiting()),
   );
 });
 
