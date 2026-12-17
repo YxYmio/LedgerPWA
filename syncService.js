@@ -2,13 +2,33 @@
 const SyncService = {
   tokenClient: null,
   _syncPromise: null,
+  _queuedManual: null,
+  _readyPromise: null,
+
+  ready(timeoutMs) {
+    if (typeof google !== "undefined" && google.accounts && typeof gapi !== "undefined" && gapi.load)
+      return Promise.resolve(true);
+    if (this._readyPromise) return this._readyPromise;
+    const limit = Number(timeoutMs) || 10000;
+    this._readyPromise = new Promise((resolve) => {
+      const started = Date.now();
+      const check = () => {
+        if (typeof google !== "undefined" && google.accounts && typeof gapi !== "undefined" && gapi.load) return resolve(true);
+        if (Date.now() - started > limit) { this._readyPromise = null; return resolve(false); }
+        setTimeout(check, 200);
+      };
+      check();
+    });
+    return this._readyPromise;
+  },
 
   init(clientId, onSuccessCallback) {
     if (!clientId || typeof google === "undefined") return;
     this.tokenClient = google.accounts.oauth2.initTokenClient({
       client_id: clientId,
       scope: "https://www.googleapis.com/auth/drive.file",
-      callback: onSuccessCallback,
+      callback: (res) => onSuccessCallback(Object.assign({}, res, { silent: !!this._silentLogin })),
+      error_callback: (err) => { if (!this._silentLogin) onSuccessCallback({ error: (err && err.type) || "popup_failed" }); },
     });
     if (typeof gapi !== "undefined") {
       gapi.load("client", () => {
@@ -19,9 +39,10 @@ const SyncService = {
     }
   },
 
-  login() {
+  login(silent) {
     if (!this.tokenClient) return false;
-    this.tokenClient.requestAccessToken({ prompt: "consent" });
+    this._silentLogin = !!silent;
+    this.tokenClient.requestAccessToken({ prompt: silent ? "" : "consent" });
     return true;
   },
 
@@ -309,12 +330,25 @@ const SyncService = {
   syncWithDrive(context, isManual = false) {
     // Single-flight：並發呼叫共用同一次同步，避免重複下載／合併／PATCH。
     // 404 內部重試帶 _drive404Retried，必須繞過 guard 才能真正重跑。
-    if (this._syncPromise && !(context && context._drive404Retried))
+    if (this._syncPromise && !(context && context._drive404Retried)) {
+      if (isManual) {
+        this._queuedManual = context;
+        if (context && typeof context.onSyncQueued === "function") context.onSyncQueued();
+        else if (typeof alert !== "undefined") alert("同步進行中，已排入完成後再同步一次。");
+      }
       return this._syncPromise;
+    }
     const run = this._syncWithDriveOnce(context, isManual);
     if (!(context && context._drive404Retried)) {
       this._syncPromise = run;
-      const clear = () => { if (this._syncPromise === run) this._syncPromise = null; };
+      const clear = () => {
+        if (this._syncPromise === run) this._syncPromise = null;
+        if (this._queuedManual) {
+          const queued = this._queuedManual;
+          this._queuedManual = null;
+          setTimeout(() => this.syncWithDrive(queued, true), 0);
+        }
+      };
       run.then(clear, clear);
     }
     return run;
@@ -570,36 +604,50 @@ const SyncService = {
         saveSettings(false);
       };
 
-      if (!fileId) {
-        let query = await gapiRequest({
+      // 多個同名備份檔：全部探索，逐檔下載合併，避免空白重複檔遮蔽真帳本。
+      const candidateMap = new Map();
+      if (fileId) candidateMap.set(fileId, { id: fileId, modifiedTime: "" });
+      const listCandidates = async (q) => {
+        const res = await gapiRequest({
           path: "https://www.googleapis.com/drive/v3/files",
           method: "GET",
-          params: {
-            q: `name='${currentFileName}' and trashed=false`,
-            orderBy: "modifiedTime desc",
-            fields: "files(id,name,modifiedTime,trashed)",
-          },
-        });
-        const queryResult = assertGapiResult(query, "查詢雲端備份");
-        if (queryResult.files && queryResult.files.length > 0) {
-          fileId = queryResult.files[0].id;
-        } else {
-          // 第二台裝置探索備援：以 appProperties.kaduBookId 再找一次，避免誤建重複帳本檔。
-          let byProp = await gapiRequest({
-            path: "https://www.googleapis.com/drive/v3/files",
-            method: "GET",
-            params: {
-              q: "appProperties has { key='kaduBookId' and value='" + String(currentBookId.value).replace(/'/g, "") + "' } and trashed=false",
-              orderBy: "modifiedTime desc",
-              fields: "files(id,name,modifiedTime,trashed,appProperties)",
-            },
-          }, "查詢雲端備份");
-          const byPropResult = assertGapiResult(byProp, "查詢雲端備份");
-          if (byPropResult.files && byPropResult.files.length > 0) fileId = byPropResult.files[0].id;
+          params: { q: q, orderBy: "modifiedTime desc", pageSize: 20, fields: "files(id,name,modifiedTime,trashed,appProperties)" },
+        }, "查詢雲端備份");
+        const result = assertGapiResult(res, "查詢雲端備份");
+        (result.files || []).forEach((f) => { if (f && f.id && !f.trashed) candidateMap.set(f.id, f); });
+      };
+      await listCandidates(`name='${currentFileName}' and trashed=false`);
+      await listCandidates("appProperties has { key='kaduBookId' and value='" + String(currentBookId.value).replace(/'/g, "") + "' } and trashed=false");
+      const candidates = Array.from(candidateMap.values()).slice(0, 10);
+      let duplicateWarning = candidates.length > 1
+        ? "偵測到 " + candidates.length + " 個同名雲端備份，已逐檔合併並保留其他檔案未刪除；建議確認後在 Drive 清理重複檔。"
+        : "";
+      if (candidates.length > 0) {
+        const downloaded = [];
+        for (const candidate of candidates) {
+          try {
+            const fileRes = await gapiRequest({
+              path: `https://www.googleapis.com/drive/v3/files/${candidate.id}?alt=media`,
+              method: "GET",
+            });
+            const cloudRaw = assertGapiResult(fileRes, "下載雲端備份");
+            const cloudData = await decodeCloudData(cloudRaw);
+            if (cloudData && typeof cloudData === "object" && (cloudData.accounts || cloudData.transactions)) {
+              const richness = (cloudData.transactions || []).length * 10 + (cloudData.accounts || []).length;
+              downloaded.push({ id: candidate.id, modifiedTime: candidate.modifiedTime || "", data: cloudData, richness: richness });
+            }
+          } catch (e) {
+            if (e && (e.isPinLocked || e.isUnsupportedCloudBackup || e.isCloudRecoveryNeeded)) throw e;
+            if (candidates.length === 1) throw e;
+          }
         }
-      }
-
-      if (fileId) {
+        if (!downloaded.length) {
+          const invalidError = new Error("雲端資料無效，已保留本機資料防止覆蓋");
+          invalidError.isInvalidCloudData = true;
+          throw invalidError;
+        }
+        downloaded.sort((a, b) => b.richness - a.richness || String(b.modifiedTime).localeCompare(String(a.modifiedTime)));
+        fileId = downloaded[0].id;
         rememberFileId(fileId);
         const getRevision = async () => {
           const meta = await gapiRequest({
@@ -612,21 +660,14 @@ const SyncService = {
         };
         const revisionBefore = await getRevision();
         {
-          // 不論手動、登入或自動備份：永遠先下載合併再上傳，
-          // 新裝置本機空白也不會覆寫雲端獨有資料。
-          let fileRes = await gapiRequest({
-            path: `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`,
-            method: "GET",
-          });
-          let cloudRaw = assertGapiResult(fileRes, "下載雲端備份");
-          let cloudData = await decodeCloudData(cloudRaw);
-          if (
-            cloudData &&
-            typeof cloudData === "object" &&
-            (cloudData.accounts || cloudData.transactions)
-          ) {
-            await restoreReceiptImages(cloudData);
-            let mergeResult = this.mergeData(data, cloudData);
+          let cloudData = downloaded[0].data;
+            let mergeResult = { conflicts: 0, warnings: duplicateWarning ? [duplicateWarning] : [] };
+            for (const item of downloaded) {
+              await restoreReceiptImages(item.data);
+              const one = this.mergeData(data, item.data);
+              mergeResult.conflicts += one.conflicts || 0;
+              mergeResult.warnings = mergeResult.warnings.concat(one.warnings || []);
+            }
             if (typeof setupDefaultData === "function")
               setupDefaultData(data, typeof DEFAULT_CATEGORIES !== "undefined" ? DEFAULT_CATEGORIES : {});
             runAutoTasks();
@@ -665,11 +706,6 @@ const SyncService = {
               alert("⚠️ 同步發現 " + mergeResult.conflicts + " 筆同 ID 衝突，已保留較新／雲端版本，避免舊資料覆蓋。請檢查最近編輯內容。");
             else if (isManual)
               alert("✅ 多裝置資料已自動智慧合併，並同步至最新狀態！");
-          } else {
-            const invalidError = new Error("雲端資料無效，已保留本機資料防止覆蓋");
-            invalidError.isInvalidCloudData = true;
-            throw invalidError;
-          }
         }
         syncStatus.value = "ok";
       } else {

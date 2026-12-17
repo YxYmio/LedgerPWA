@@ -32,7 +32,7 @@
     <link rel="preconnect" href="https://api.finmindtrade.com" />
 
     <!-- PWA Manifest 實體綁定 -->
-    <link rel="manifest" href="./manifest.json?v=1.1.57" />
+    <link rel="manifest" href="./manifest.json?v=1.1.58" />
 
     <script>
       (function () {
@@ -47,7 +47,7 @@
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.57" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.58" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -190,7 +190,7 @@
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.57"></script>
+    <script src="./syncService.js?v=1.1.58"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -2287,7 +2287,7 @@
                   '更換圖片' : '附上照片/收據') }}
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif"
                     @change="handleReceiptUpload"
                     class="hidden"
                    aria-label="選擇檔案" />
@@ -6386,15 +6386,15 @@
                 class="mt-4 block w-full text-center bg-blue-600 hover:bg-blue-700 text-white p-3 rounded-xl font-bold transition cursor-pointer"
                 :class="scannerBusy ? 'opacity-60 pointer-events-none' : ''"
               >
-                {{ scannerBusy ? '照片辨識中…' : '從相簿選發票照片' }}
-                <input type="file" accept="image/*" class="hidden" :disabled="scannerBusy" @change="handleScannerPhoto"  aria-label="選擇檔案" />
+                {{ scannerBusy ? '照片辨識中…' : '從裝置選發票照片（檔案／相簿）' }}
+                <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" class="hidden" :disabled="scannerBusy" @change="handleScannerPhoto" aria-label="從裝置選擇發票照片" />
               </label>
               <label
                 class="mt-3 block w-full text-center bg-blue-50 hover:bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-100 p-3 rounded-xl font-bold transition cursor-pointer"
                 :class="scannerBusy ? 'opacity-60 pointer-events-none' : ''"
               >
                 用相機拍發票照片
-                <input type="file" accept="image/*" capture="environment" class="hidden" :disabled="scannerBusy" @change="handleScannerPhoto"  aria-label="選擇檔案" />
+                <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" capture="environment" class="hidden" :disabled="scannerBusy" @change="handleScannerPhoto" aria-label="用相機拍發票照片" />
               </label>
               <button
                 @click="switchScannerEngine"
@@ -9588,10 +9588,10 @@
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.57"></script>
-    <script src="./helpers.js?v=1.1.57"></script>
-    <script src="./reports.js?v=1.1.57"></script>
-    <script src="./charts.js?v=1.1.57"></script>
-    <script src="./app.js?v=1.1.57"></script>
+    <script src="./constants.js?v=1.1.58"></script>
+    <script src="./helpers.js?v=1.1.58"></script>
+    <script src="./reports.js?v=1.1.58"></script>
+    <script src="./charts.js?v=1.1.58"></script>
+    <script src="./app.js?v=1.1.58"></script>
   </body>
 </html>

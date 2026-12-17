@@ -199,9 +199,22 @@ const StockApiUtils = (() => {
         ? opts.fetchFn : (route) => fetchWithTimeout(route, { headers: opts.headers || {} }, opts.timeout || 6000);
       const ttlMs = Math.max(0, Number(opts.ttlMs) || 0);
       const cache = readJson(storage, cacheKey, {});
-      const cached = cache[url] && typeof cache[url] === "object" ? cache[url] : null;
       const startNow = nowFn();
-      if (cached && ttlMs > 0 && startNow - (Number(cached.at) || 0) < ttlMs) {
+      // 修剪：7 天以上或超過 200 筆的舊條目移除，避免快取無限成長。
+      let pruned = false;
+      Object.keys(cache).forEach((key) => {
+        const entry = cache[key];
+        if (!entry || typeof entry !== "object" || startNow - (Number(entry.at) || 0) > 7 * 24 * 60 * 60 * 1000) { delete cache[key]; pruned = true; }
+      });
+      const cacheKeys = Object.keys(cache).sort((a, b) => (Number(cache[a].at) || 0) - (Number(cache[b].at) || 0));
+      while (cacheKeys.length > 200) { delete cache[cacheKeys.shift()]; pruned = true; }
+      if (pruned) writeJson(storage, cacheKey, cache);
+      const cached = cache[url] && typeof cache[url] === "object" ? cache[url] : null;
+      const negativeTtlMs = Math.max(0, Number(opts.negativeTtlMs) || 5 * 60 * 1000);
+      if (cached && cached.negative && negativeTtlMs > 0 && startNow - (Number(cached.at) || 0) < negativeTtlMs) {
+        return { ok: false, error: "unavailable", data: cached.data, cached: true, stale: false, negative: true, status: 200, retryAfterMs: 0 };
+      }
+      if (cached && !cached.negative && ttlMs > 0 && startNow - (Number(cached.at) || 0) < ttlMs) {
         return { ok: true, data: cached.data, cached: true, stale: false, status: 200 };
       }
       const cooldowns = readJson(storage, cooldownKey, {});
@@ -242,15 +255,23 @@ const StockApiUtils = (() => {
             continue;
           }
           let data = await response.json();
+          const rawEmpty = !data || (Array.isArray(data.data) && data.data.length === 0) || (Array.isArray(data) && data.length === 0);
           if (typeof opts.transform === "function") data = opts.transform(data);
-          if (typeof opts.validate === "function" && !opts.validate(data)) continue;
-          cache[url] = { at: nowFn(), data: data };
+          if (typeof opts.validate === "function" && !opts.validate(data)) {
+            if (rawEmpty) {
+              cache[url] = { at: nowFn(), data: data, negative: true };
+              writeJson(storage, cacheKey, cache);
+            }
+            continue;
+          }
+          const isEmptyData = rawEmpty || (data && data.found === false);
+          cache[url] = { at: nowFn(), data: data, negative: isEmptyData };
           writeJson(storage, cacheKey, cache);
           if (cooldowns[scope]) {
             delete cooldowns[scope];
             writeJson(storage, cooldownKey, cooldowns);
           }
-          return { ok: true, data: data, cached: false, stale: false, status: lastStatus || 200 };
+          return { ok: !isEmptyData, error: isEmptyData ? "unavailable" : undefined, negative: isEmptyData, data: data, cached: false, stale: false, status: lastStatus || 200 };
         } catch (e) {
           // 網路/CORS/JSON 失敗只換下一條有限路線，並在迴圈開頭退避。
         }
@@ -262,7 +283,7 @@ const StockApiUtils = (() => {
         writeJson(storage, cooldownKey, cooldowns);
       }
       return {
-        ok: false, error: sawNotFound ? "not_found" : "unavailable",
+        ok: false, error: sawNotFound ? "not_found" : "unavailable", negative: !!(cache[url] && cache[url].negative),
         status: lastStatus || 0, retryAfterMs: cooldownOnUnavailable ? 60 * 1000 : 0,
         data: cached ? cached.data : null, cached: !!cached, stale: !!cached,
       };
