@@ -33,10 +33,10 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.71";
-    if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener("controllerchange",function(){if(__kaduHadController&&!sessionStorage.getItem("kadu_sw_reloaded_1.1.71")){try{sessionStorage.setItem("kadu_sw_reloaded_1.1.71","1")}catch(e){}location.reload();}});}
+    <script>window.__KADU_INDEX_VERSION="1.1.72";
+    if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener("controllerchange",function(){if(__kaduHadController&&!sessionStorage.getItem("kadu_sw_reloaded_1.1.72")){try{sessionStorage.setItem("kadu_sw_reloaded_1.1.72","1")}catch(e){}location.reload();}});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.71" />
+    <link rel="manifest" href="./manifest.json?v=1.1.72" />
 
     <script>
       (function () {
@@ -51,7 +51,7 @@
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.71" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.72" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -194,7 +194,7 @@
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.71"></script>
+    <script src="./syncService.js?v=1.1.72"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -340,7 +340,7 @@
     class="bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-200 select-none"
   >
     <script>
-      // v1.1.71 緊急停用收據全螢幕預覽：還原頁面(bfcache)或舊 DOM 殘留時立即移除。
+      // v1.1.72 緊急停用收據全螢幕預覽：還原頁面(bfcache)或舊 DOM 殘留時立即移除。
       (function () {
         var killPreview = function () {
           try {
@@ -2580,13 +2580,13 @@
               v-for="tx in group.transactions"
               :key="tx && tx.id ? tx.id : ''"
               @scroll.passive="handleSwipeScroll" @touchstart.passive="markSwipeTouched" @pointerdown.passive="markSwipeTouched"
-              class="swipe-container mb-3 flex overflow-x-auto snap-x snap-proximity rounded-xl border dark:border-slate-700 shadow-sm bg-slate-50 dark:bg-slate-900 transition-all hover:border-blue-300"
-              style="content-visibility: auto; contain-intrinsic-size: auto 100px;"
+              class="swipe-container mb-3 flex overflow-x-auto rounded-xl border dark:border-slate-700 shadow-sm bg-slate-50 dark:bg-slate-900 transition-all hover:border-blue-300"
+              
               :class="{'opacity-60': tx && (tx.is_refunded || tx.is_refund || tx.is_reimbursed)}"
             >
               <!-- 1. 前景明細卡片 (100% 寬度，強制貼齊起點) -->
               <div
-                class="w-full flex-shrink-0 snap-start p-3.5 flex justify-between items-center bg-white dark:bg-slate-800 relative"
+                class="w-full flex-shrink-0 p-3.5 flex justify-between items-center bg-white dark:bg-slate-800 relative"
               >
                 <div
                   class="absolute left-0 top-0 bottom-0 w-1.5"
@@ -3317,6 +3317,23 @@
                       >${{ displayAmount(activeSplitBalances['我'] || 0) }}</b
                     ></span
                   >
+                </div>
+              </div>
+
+                            <div v-if="activeSplitMemberSummaries && activeSplitMemberSummaries.length" class="bg-white dark:bg-slate-800 border dark:border-slate-700 rounded-xl p-4 mb-4 shadow-sm">
+                <h3 class="font-bold text-slate-800 dark:text-white mb-3">每人消費與分帳結果</h3>
+                <div class="space-y-2">
+                  <div v-for="row in activeSplitMemberSummaries" :key="row.name" class="flex flex-wrap justify-between gap-2 text-sm border-b last:border-0 dark:border-slate-700 pb-2">
+                    <span class="font-bold text-slate-800 dark:text-white">{{ row.name }}</span>
+                    <span class="text-slate-600 dark:text-slate-300">總消費 ${{ displayAmount(row.consumption) }}・已付 ${{ displayAmount(row.paid) }}</span>
+                    <span v-if="row.balance > 0" class="font-bold text-green-600 dark:text-green-400">應收 ${{ displayAmount(row.balance) }}</span>
+                    <span v-else-if="row.balance < 0" class="font-bold text-red-500">應付 ${{ displayAmount(-row.balance) }}</span>
+                    <span v-else class="font-bold text-slate-500">已結清</span>
+                  </div>
+                </div>
+                <div v-if="mySplitCategorySummary && mySplitCategorySummary.length" class="mt-3 pt-3 border-t dark:border-slate-700 text-sm text-slate-600 dark:text-slate-300">
+                  <span class="font-bold text-slate-800 dark:text-white">我的消費明細：</span>
+                  <span v-for="(cat, idx) in mySplitCategorySummary" :key="cat.name">{{ idx ? '、' : '' }}{{ cat.name }} ${{ displayAmount(cat.amount) }}</span>
                 </div>
               </div>
 
@@ -9594,10 +9611,10 @@
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.71"></script>
-    <script src="./helpers.js?v=1.1.71"></script>
-    <script src="./reports.js?v=1.1.71"></script>
-    <script src="./charts.js?v=1.1.71"></script>
-    <script src="./app.js?v=1.1.71"></script>
+    <script src="./constants.js?v=1.1.72"></script>
+    <script src="./helpers.js?v=1.1.72"></script>
+    <script src="./reports.js?v=1.1.72"></script>
+    <script src="./charts.js?v=1.1.72"></script>
+    <script src="./app.js?v=1.1.72"></script>
   </body>
 </html>

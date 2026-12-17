@@ -28,14 +28,14 @@ const SyncService = {
       client_id: clientId,
       scope: "https://www.googleapis.com/auth/drive.file",
       callback: (res) => onSuccessCallback(Object.assign({}, res, { silent: !!this._silentLogin })),
-      error_callback: (err) => { if (!this._silentLogin) onSuccessCallback({ error: (err && err.type) || "popup_failed" }); },
+      error_callback: (err) => { onSuccessCallback({ error: (err && err.type) || "popup_failed", silent: !!this._silentLogin }); },
     });
   },
 
   login(silent) {
     if (!this.tokenClient) return false;
     this._silentLogin = !!silent;
-    this.tokenClient.requestAccessToken({ prompt: silent ? "" : "consent" });
+    this.tokenClient.requestAccessToken({ prompt: silent ? "none" : "consent" });
     return true;
   },
 
