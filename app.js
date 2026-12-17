@@ -1,5 +1,5 @@
-// v1.1.68 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.68";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1")}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.69 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.69";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1")}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -19,7 +19,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.68"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.69"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -871,16 +871,26 @@ data.fixed_assets = data.fixed_assets.filter(
     const isActionSheetOpen = ref(false);
     const activeActionTx = ref(null);
 
+    let swipeResetting = false;
     const resetSwipeRows = (exceptEl) => {
+      if (swipeResetting) return;
+      swipeResetting = true;
       document.querySelectorAll(".swipe-container").forEach((el) => {
-        if (el !== exceptEl && el.scrollLeft > 0) {
-          el.scrollTo({ left: 0, behavior: "smooth" });
-        }
+        if (el !== exceptEl && el.scrollLeft > 0) el.scrollLeft = 0;
       });
+      requestAnimationFrame(() => { swipeResetting = false; });
     };
     const handleSwipeScroll = (event) => {
+      if (swipeResetting) return;
       const el = event && event.currentTarget ? event.currentTarget : null;
-      if (el && el.scrollLeft > 24) resetSwipeRows(el);
+      // 只在使用者真的橫滑（scrollLeft 明顯位移）時收起其他列；
+      // iPad Safari 的 scroll anchoring/慣性微位移不觸發，避免明細自己滑動連鎖。
+      if (el && el.scrollLeft > 48) resetSwipeRows(el);
+      else if (el && el.scrollLeft > 0 && el.scrollLeft <= 48 && !el.dataset.swipeTouched) el.scrollLeft = 0;
+    };
+    const markSwipeTouched = (event) => {
+      const el = event && event.currentTarget ? event.currentTarget : null;
+      if (el) { el.dataset.swipeTouched = "1"; setTimeout(() => { delete el.dataset.swipeTouched; }, 1200); }
     };
 
     const openActionSheet = (tx) => {
@@ -950,7 +960,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 緊急停用：收據全螢幕預覽（v1.1.68）---
+    // --- 緊急停用：收據全螢幕預覽（v1.1.69）---
     // 預覽曾在還原頁面/舊快取下卡住黑屏；先完全停用，縮圖只顯示不可點。
     const previewImageUrl = ref("");
     const previewImageError = ref(false);
@@ -2695,6 +2705,18 @@ trackDeletion(id);
             entryMode.value = "transfer";
             if (parsed.fromAcc) newTx.fromAcc = parsed.fromAcc;
             if (parsed.toAcc) newTx.toAcc = parsed.toAcc;
+          } else if (parsed.mode === "invest" && (parsed.investAction === "buy" || parsed.investAction === "sell")) {
+            entryMode.value = "invest";
+            newTx.investAction = parsed.investAction;
+            if (parsed.symbol) { newTx.symbol = parsed.symbol; newTx.investSelectedSymbol = parsed.symbol; }
+            if (parsed.stockName) newTx.stockName = parsed.stockName;
+            if (parsed.shares) newTx.shares = parsed.shares;
+            if (parsed.price) newTx.price = parsed.price;
+            if (!newTx.paymentAcc) {
+              const defAcc = (data.accounts || []).find((a) => a && a.type === "Asset" && /存款|銀行|活存/.test(a.name || "")) || (data.accounts || []).find((a) => a && a.type === "Asset" && !a.is_hidden);
+              if (defAcc) newTx.paymentAcc = defAcc.id;
+            }
+            newTx.amount = null;
           } else if (parsed.mode === "invest" && parsed.investAction === "dividend") {
             entryMode.value = "invest";
             newTx.investAction = "dividend";
@@ -3229,14 +3251,16 @@ trackDeletion(id);
     const activeInstallments = computed(() =>
       (data.installments || []).filter((i) => i && i.paid_periods < i.periods),
     );
-    const getSubAccounts = (type, mainCat, incHidden = false) =>
-      (data.accounts || []).filter(
-        (a) =>
-          a &&
-          a.type === type &&
-          (!mainCat || a.category === mainCat) &&
-          (incHidden || !a.is_hidden),
-      );
+    const getSubAccounts = (type, mainCat, incHidden = false) => {
+      const seen = {};
+      return (data.accounts || []).filter((a) => {
+        if (!a || a.type !== type || (mainCat && a.category !== mainCat) || (!incHidden && a.is_hidden)) return false;
+        const key = String(a.category || "") + "|" + String(a.name || "").trim();
+        if (seen[key]) return false;
+        seen[key] = true;
+        return true;
+      });
+    };
 
     const safeQuickTags = computed(() => data.quick_tags || []);
     const activeProjectTags = computed(() => {
@@ -4174,14 +4198,10 @@ return groups;
     });
 
     const expenseCategories = computed(() =>
-      data.main_categories && data.main_categories.Expense
-        ? data.main_categories.Expense
-        : [],
+      Array.from(new Set((data.main_categories && data.main_categories.Expense) || [])),
     );
     const incomeCategories = computed(() =>
-      data.main_categories && data.main_categories.Income
-        ? data.main_categories.Income
-        : [],
+      Array.from(new Set((data.main_categories && data.main_categories.Income) || [])),
     );
 
     // [新增] 安全過濾收入子類別，隱藏系統自動生成的處分與股利科目
@@ -4356,6 +4376,19 @@ return groups;
       };
     });
 
+    const getLoanBalanceInfo = (loan) => {
+      if (!loan) return { initial: 0, repaidPrincipal: 0, balance: 0 };
+      const balance = Math.abs(calculateBalance(loan.liability_acc_id, "all"));
+      let initial = 0;
+      (data.transactions || []).forEach((tx) => {
+        if (tx && (tx.loan_init_id === loan.id || tx.loan_account_id === loan.liability_acc_id)) {
+          (tx.credits || []).forEach((c) => { if (c && c.account_id === loan.liability_acc_id) initial += Number(c.amount) || 0; });
+        }
+      });
+      if (!initial) initial = balance;
+      return { initial: initial, repaidPrincipal: Math.max(0, initial - balance), balance: balance };
+    };
+    const selectedLoanInfo = computed(() => getLoanBalanceInfo((data.loans || []).find((l) => l && l.id === newTx.loanId)));
     const getTxColorBand = (tx) => {
       let tD = null,
         tC = null;
@@ -4453,7 +4486,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.68");
+      reportWorker = new Worker("./worker.js?v=1.1.69");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -4535,6 +4568,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
       if (newTab === "reports") updateReportsBg();
     });
 
+    watch([entryMode, () => newTx.loanId, () => newTx.paymentAcc, () => newTx.amount, () => newTx.subAccount, () => newTx.fromAcc, () => newTx.toAcc, () => newTx.symbol, () => newTx.shares, () => newTx.price], () => { txError.value = ""; });
     const submitTransaction = () => {
       if (!isValidDateString(newTx.date)) return (txError.value = "日期無效，請重新選擇日期");
       txError.value = "";
@@ -4615,6 +4649,7 @@ id: makeUniqueId("tx_"),
         credits: [],
         receipt_image_id: newTx.receiptImageId || null, // 改存 ID
         receipt_image: null, // 設為 null 徹底釋放 JSON 空間
+        invoice_seller_id: newTx.invoiceSellerId || null,
       };
 
       if (entryMode.value === "expense") {
@@ -4889,8 +4924,9 @@ id: makeUniqueId("tx_"),
           }
         }
       } else if (entryMode.value === "loan_repay") {
-        if (!newTx.loanId || !newTx.paymentAcc || !baseAmt)
-          return (txError.value = "欄位不完整");
+        if (!newTx.loanId) return (txError.value = "請選擇貸款項目");
+        if (!newTx.paymentAcc) return (txError.value = "請選擇扣款帳戶");
+        if (!baseAmt) return (txError.value = "請輸入還款金額");
         let loan = (data.loans || []).find((l) => l && l.id === newTx.loanId);
         if (!loan) return (txError.value = "貸款資料錯誤");
         let preview = loanRepayPreview.value;
@@ -6211,7 +6247,7 @@ tx.scope = editingTx.scope;
       text = String(text || "").replace(/\s+/g, "");
       if (!text || text.length < 77) return null;
       const match = String(text).match(
-        /^([A-Za-z]{2}\d{8})(\d{3})(\d{2})(\d{2})\d{4}([0-9A-Fa-f]{8})([0-9A-Fa-f]{8})\d{8}\d{8}[A-Za-z0-9+/=]{24}(:[\s\S]*)?$/,
+        /^([A-Za-z]{2}\d{8})(\d{3})(\d{2})(\d{2})\d{4}([0-9A-Fa-f]{8})([0-9A-Fa-f]{8})\d{8}(\d{8})[A-Za-z0-9+/=]{24}(:[\s\S]*)?$/,
       );
       if (!match) return null;
       const rocYear = parseInt(match[2], 10);
@@ -6236,6 +6272,7 @@ tx.scope = editingTx.scope;
         invoiceDate:
           year + "-" + String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0"),
         totalAmount: totalAmount,
+        sellerId: match[7] || "",
       };
     };
 
@@ -6248,14 +6285,26 @@ tx.scope = editingTx.scope;
         newTx.currency = "TWD";
         newTx.date = parsed.invoiceDate;
         newTx.amount = parsed.totalAmount;
-        const categorySource = [newTx.desc, decodedText].join(" ");
+        newTx.invoiceSellerId = parsed.sellerId || "";
+        const categorySource = [newTx.desc, decodedText, parsed.sellerId ? "seller:" + parsed.sellerId : ""].join(" ");
         if (!newTx.desc || newTx.desc === "無摘要") {
           newTx.desc = `發票 ${parsed.invNumber}`;
         } else if (!newTx.desc.includes(parsed.invNumber)) {
           newTx.desc += ` (發票 ${parsed.invNumber})`;
         }
         let inferredCategory = null;
-        if (!newTx.subAccount && typeof inferInvoiceCategory === "function") {
+        // 同賣方歷史學習：之前同統編發票分過的類別直接沿用。
+        if (parsed.sellerId) {
+          const prev = (data.transactions || []).find((tx) => tx && tx.invoice_seller_id === parsed.sellerId && tx.debits && tx.debits[0]);
+          if (prev) {
+            const prevAcc = (data.accounts || []).find((a) => a && a.id === prev.debits[0].account_id && a.type === "Expense");
+            if (prevAcc) inferredCategory = { mainCategory: prevAcc.category || "", subAccount: prevAcc.id, categoryName: prevAcc.name };
+          }
+        }
+        if (inferredCategory) {
+          if (inferredCategory.mainCategory) newTx.mainCategory = inferredCategory.mainCategory;
+          if (inferredCategory.subAccount) newTx.subAccount = inferredCategory.subAccount;
+        } else if (typeof inferInvoiceCategory === "function") {
           inferredCategory = inferInvoiceCategory(categorySource, data.accounts || []);
           if (inferredCategory) {
             if (inferredCategory.mainCategory) newTx.mainCategory = inferredCategory.mainCategory;
@@ -6359,7 +6408,7 @@ tx.scope = editingTx.scope;
         if (caps.whiteBalanceMode && caps.whiteBalanceMode.indexOf && caps.whiteBalanceMode.indexOf("continuous") >= 0)
           advanced.push({ whiteBalanceMode: "continuous" });
         if (scannerZoomSupported.value && scannerZoomMax.value >= 1.4) {
-          scannerZoom.value = Math.min(scannerZoomMax.value, Math.max(scannerZoomMin.value, 2));
+          scannerZoom.value = Math.min(scannerZoomMax.value, Math.max(scannerZoomMin.value, 1.4));
           advanced.push({ zoom: Number(scannerZoom.value) });
         }
       } catch (e) {}
@@ -6478,7 +6527,7 @@ tx.scope = editingTx.scope;
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
         throw new Error("camera unavailable");
       const attempts = [];
-      const sizes = [[2560,1440],[1920,1080],[1920,1920],[1280,720]];
+      const sizes = [[1920,1080],[2560,1440],[1280,720],[1920,1920]];
       sizes.forEach((size) => {
         const video = { width: { ideal: size[0] }, height: { ideal: size[1] }, frameRate: { ideal: 30, max: 30 } };
         if (cameraId) attempts.push({ video: Object.assign({ deviceId: { exact: cameraId } }, video), audio: false });
@@ -6633,7 +6682,14 @@ tx.scope = editingTx.scope;
         if (!drawScannerCrop(nativeScannerVideo, nativeScannerCanvas, expands[cycle], modes[cycle], sizes[cycle])) return [];
         return detector.detect(nativeScannerCanvas);
       };
+      let nativeRefocusTick = 0;
       nativeScannerTimer = setInterval(async () => {
+        // Samsung 等機型連續對焦易糊：每約 4 秒回中心重新對焦一次。
+        if (++nativeRefocusTick % 28 === 0 && nativeScannerTrack && nativeScannerTrack.applyConstraints) {
+          nativeScannerTrack.applyConstraints({ advanced: [{ focusMode: "single-shot", pointsOfInterest: [{ x: 0.5, y: 0.5 }] }] })
+            .then(() => setTimeout(() => { if (nativeScannerTrack) nativeScannerTrack.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {}); }, 700))
+            .catch(() => {});
+        }
         if (
           nativeDetectBusy ||
           scannerSnapshotBusy ||
@@ -6668,7 +6724,7 @@ tx.scope = editingTx.scope;
           setScannerStatus("切換備援掃描中…", "warning");
           startScannerCamera();
         }
-      }, 9000);
+      }, 6000);
       scannerTimeout = setTimeout(() => {
         if (showScannerModal.value) {
           setScannerStatus("還沒掃到：調整距離或光線，或用其他方式。", "warning");
@@ -7140,7 +7196,7 @@ tx.scope = editingTx.scope;
       scannerSnapshotTimer = setInterval(() => {
         if (generation !== scannerGeneration || !showScannerModal.value || scannerHandled) return;
         decodeScannerSnapshot(getVideo(), generation);
-      }, 2600);
+      }, 1800);
       // 第一張快照早一點，讓使用者不用等完整週期。
       setTimeout(() => {
         if (first && generation === scannerGeneration && showScannerModal.value && !scannerHandled)
@@ -8294,54 +8350,128 @@ tx.scope = editingTx.scope;
       };
     };
 
+    let lastAllBooksSyncAt = 0;
+    let allBooksSyncBusy = false;
+    const buildSyncContext = (bookId, bookData, suppressAlerts) => ({
+      settings,
+      data: bookData,
+      currentBookId: { value: bookId },
+      syncStatus,
+      isSyncing,
+      saveSettings,
+      setupDefaultData,
+      runAutoTasks: bookId === currentBookId.value ? runAutoTasks : () => {},
+      updateCharts: bookId === currentBookId.value ? updateCharts : () => {},
+      StorageDB,
+      CryptoUtils,
+      pin: sessionPin,
+      getPin: () => sessionPin,
+      suppressAlerts: !!suppressAlerts,
+      getEncryptionState: () => ({
+        pin: sessionPin,
+        dataKeyBytes: sessionDataKeyBytes,
+        keyring: settings.pinKeyring,
+        prepared: bookId === currentBookId.value ? !!cloudRecovery.prepared : false,
+        recoveryCode: bookId === currentBookId.value ? cloudRecovery.code : "",
+        newPin: bookId === currentBookId.value ? cloudRecovery.newPin : "",
+        securityMode: settings.securityMode,
+        allowPlainDriveMigration: !!(
+          settings.pendingDrivePlainMigrationBooks &&
+          settings.pendingDrivePlainMigrationBooks[bookId]
+        ),
+      }),
+      onPlainDriveMigrationComplete: () => {
+        if (!hasPendingDrivePlainMigration()) {
+          settings.pinKeyring = null;
+          sessionDataKeyBytes = null;
+        }
+        saveSettings(false);
+      },
+      recoverCloudEncryption: recoverCloudEncryption,
+      onSyncQueued: () => showSaveToast("同步進行中，完成後會再同步一次"),
+    });
+    const loadBookDataForSync = async (bookId) => {
+      const raw = await readLocalBookBackup(bookId);
+      if (!raw) return null;
+      let plaintext = raw;
+      if (CryptoUtils.isEncryptedPayload(raw)) {
+        if (!sessionDataKeyBytes) return null;
+        plaintext = await CryptoUtils.decryptEnvelope(raw, "", {
+          dataKeyBytes: sessionDataKeyBytes,
+          keyring: settings.pinKeyring,
+        });
+        if (!plaintext) return null;
+      }
+      return parseDecryptedBook(plaintext);
+    };
+    const saveBookDataAfterSync = async (bookId, bookData) => {
+      const clean = Object.assign({}, bookData);
+      delete clean._kaduBookId; delete clean._kaduBookName; delete clean.receipt_images;
+      let serialized = JSON.stringify(clean, (k, v) => (v === null ? undefined : v));
+      if (isAdvancedEncryption()) serialized = await encryptBookData(serialized);
+      await StorageDB.set("ledger_backup_" + bookId, serialized);
+    };
+    // 同步全部帳本：目前帳本以外的本機帳本（含測試帳本、範本）也上傳，
+    // 並探索雲端 ledger_data_*.json，把其他裝置建立的帳本加入索引後下載。
+    const syncOtherBooks = async (isManual) => {
+      if (allBooksSyncBusy || !settings.googleToken) return;
+      if (!isManual && Date.now() - lastAllBooksSyncAt < 5 * 60 * 1000) return;
+      allBooksSyncBusy = true;
+      try {
+        const discovered = {};
+        try {
+          const q = encodeURIComponent("name contains 'ledger_data_' and trashed=false");
+          const res = await fetch("https://www.googleapis.com/drive/v3/files?q=" + q + "&pageSize=50&fields=files(id,name,appProperties)", {
+            headers: { Authorization: "Bearer " + settings.googleToken },
+          });
+          if (res.ok) {
+            const json = await res.json();
+            (json.files || []).forEach((f) => {
+              const m = String(f.name || "").match(/^ledger_data_(.+)\.json$/);
+              const id = (f.appProperties && f.appProperties.kaduBookId) || (m ? m[1] : "");
+              if (id) discovered[id] = f.id;
+            });
+          }
+        } catch (e) {}
+        Object.keys(discovered).forEach((id) => {
+          if (!(settings.booksIndex || []).some((b) => b && b.id === id)) {
+            settings.booksIndex.push({ id: id, name: id === "default" ? "日常帳本" : "同步帳本" });
+          }
+          if (!settings.fileIds) settings.fileIds = {};
+          if (!settings.fileIds[id]) settings.fileIds[id] = discovered[id];
+        });
+        const others = (settings.booksIndex || []).map((b) => b && b.id).filter((id) => id && id !== currentBookId.value);
+        for (const bookId of others) {
+          let bookData = await loadBookDataForSync(bookId);
+          if (!bookData && !discovered[bookId]) continue;
+          if (!bookData) bookData = { version: "6.4.0", accounts: [], transactions: [], quick_entries: [] };
+          await SyncService.syncWithDrive(buildSyncContext(bookId, bookData, true), false);
+          if (bookData._kaduBookName) {
+            const meta = (settings.booksIndex || []).find((b) => b && b.id === bookId);
+            if (meta && (meta.name === "同步帳本" || !meta.name)) meta.name = bookData._kaduBookName;
+          }
+          await saveBookDataAfterSync(bookId, bookData);
+        }
+        lastAllBooksSyncAt = Date.now();
+        saveSettings(false);
+      } catch (e) {
+        console.warn("其他帳本同步失敗，目前帳本不受影響", e);
+      } finally {
+        allBooksSyncBusy = false;
+      }
+    };
     const syncWithGoogleDrive = async (isManual = false) => {
       if (encryptedBackupLocked.value || !dataLoaded.value) {
         syncStatus.value = "warning";
         if (isManual) alert("⚠️ 本機加密備份尚未解鎖，已取消同步，避免空白資料覆寫雲端或本機備份。");
         return;
       }
-      // 封裝 Context 物件，傳遞給 Service 運作
-      const context = {
-        settings,
-        data,
-        currentBookId,
-        syncStatus,
-        isSyncing,
-        saveSettings,
-        setupDefaultData,
-        runAutoTasks,
-        updateCharts,
-        StorageDB,
-        CryptoUtils,
-        pin: sessionPin,
-        getPin: () => sessionPin,
-        getEncryptionState: () => ({
-          pin: sessionPin,
-          dataKeyBytes: sessionDataKeyBytes,
-          keyring: settings.pinKeyring,
-                    prepared: !!cloudRecovery.prepared,
-          recoveryCode: cloudRecovery.code,
-          newPin: cloudRecovery.newPin,
-          securityMode: settings.securityMode,
-          allowPlainDriveMigration: !!(
-            settings.pendingDrivePlainMigrationBooks &&
-            settings.pendingDrivePlainMigrationBooks[currentBookId.value]
-          ),
-        }),
-        onPlainDriveMigrationComplete: () => {
-          if (!hasPendingDrivePlainMigration()) {
-            settings.pinKeyring = null;
-            sessionDataKeyBytes = null;
-          }
-          saveSettings(false);
-        },
-        recoverCloudEncryption: recoverCloudEncryption,
-        onSyncQueued: () => showSaveToast("同步進行中，完成後會再同步一次"),
-      };
-      await SyncService.syncWithDrive(context, isManual);
+      await SyncService.syncWithDrive(buildSyncContext(currentBookId.value, data, false), isManual);
       if (syncStatus.value === "ok") {
         settings.lastGoogleSyncAt = new Date().toISOString();
         saveSettings(false);
+        await syncOtherBooks(isManual);
+        if (isManual) showSaveToast("全部帳本已同步");
       }
     };
 
@@ -10737,6 +10867,7 @@ getGoalStatus,
       closeActionSheet,
       resetSwipeRows,
       handleSwipeScroll,
+      markSwipeTouched,
       openDeleteTxModal,
       cancelDeleteTx,
       confirmDeleteTx,
@@ -10954,6 +11085,8 @@ groupedPaginatedTransactions,
       getFABookValue,
       getAccumulatedInterest,
       loanRepayPreview,
+      getLoanBalanceInfo,
+      selectedLoanInfo,
       getTxColorBand,
       getTxAmountColor,
       applyQuickTag,

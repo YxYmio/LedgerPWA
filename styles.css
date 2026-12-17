@@ -461,8 +461,11 @@ input, select, textarea {
    [新增] 歷史明細左滑操作選單 (Swipe to Action)
 ========================================== */
 .swipe-container {
-  scrollbar-width: none; /* Firefox */
-  -ms-overflow-style: none; /* IE/Edge */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  touch-action: pan-x pan-y;
 }
 .swipe-container::-webkit-scrollbar {
   display: none; /* Chrome/Safari/Opera */

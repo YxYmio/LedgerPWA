@@ -603,6 +603,10 @@ const parseVoiceCommand = (text, accounts = [], investments = []) => {
     investAction: "",
     dividendSymbol: "",
     dividendName: "",
+    symbol: "",
+    stockName: "",
+    shares: null,
+    price: null,
   };
   if (!text) return result;
   let working = String(text)
@@ -672,6 +676,46 @@ const parseVoiceCommand = (text, accounts = [], investments = []) => {
   }
   const overlapsProtected = (start, end) =>
     protectedSpans.some((span) => start < span[1] && end > span[0]);
+
+
+  // 投資買賣：賣掉00929一張成交價20塊／買進台積電100股價格1000
+  const tradeMatch = working.match(/(賣掉|賣出|賣了|買進|買入|買了)/);
+  if (tradeMatch && !/配息|股息/.test(working)) {
+    const isSell = /^賣/.test(tradeMatch[1]);
+    let symbol = "";
+    let stockName = "";
+    const symMatch = working.match(/\b(\d{4,6}[A-Za-z]?)\b/);
+    if (symMatch) symbol = symMatch[1].toUpperCase();
+    const inv = (investments || []).find((i) => i && ((symbol && String(i.symbol || "").toUpperCase() === symbol) || (i.name && working.includes(String(i.name).replace(/^\[.*?\]\s*/, "")))));
+    if (inv) { symbol = String(inv.symbol || symbol).toUpperCase(); stockName = String(inv.name || "").replace(/^\[.*?\]\s*/, ""); }
+    else if (typeof STOCK_DICTIONARY !== "undefined") {
+      if (symbol && STOCK_DICTIONARY[symbol]) stockName = STOCK_DICTIONARY[symbol];
+      else {
+        const key = Object.keys(STOCK_DICTIONARY).find((k) => working.includes(STOCK_DICTIONARY[k]));
+        if (key) { symbol = key; stockName = STOCK_DICTIONARY[key]; }
+      }
+    }
+    if (symbol || stockName) {
+      const cnNum = { "一":1,"二":2,"兩":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10 };
+      let shares = null;
+      const lotMatch = working.match(/(\d+(?:\.\d+)?|[一二兩三四五六七八九十])\s*張/);
+      const shareMatch = working.match(/(\d+(?:\.\d+)?|[一二兩三四五六七八九十]+)\s*股/);
+      if (lotMatch) shares = (Number(lotMatch[1]) || cnNum[lotMatch[1]] || 1) * 1000;
+      else if (shareMatch) shares = Number(shareMatch[1]) || cnNum[shareMatch[1]] || null;
+      let price = null;
+      const priceMatch = working.match(/(?:成交價|價格|每股|單價|價錢|價)\s*(\d+(?:\.\d+)?)\s*(?:元|塊|圓)?/) || working.match(/(\d+(?:\.\d+)?)\s*(?:元|塊|圓)\s*$/);
+      if (priceMatch) price = Number(priceMatch[1]);
+      result.mode = "invest";
+      result.investAction = isSell ? "sell" : "buy";
+      result.symbol = symbol;
+      result.stockName = stockName;
+      result.shares = shares;
+      result.price = price;
+      result.amount = null;
+      result.desc = (isSell ? "賣出 " : "買進 ") + (stockName || symbol);
+      return result;
+    }
+  }
 
   const chineseDigits = { "零":0, "〇":0, "一":1, "二":2, "兩":2, "三":3, "四":4, "五":5, "六":6, "七":7, "八":8, "九":9 };
   const smallUnits = { "十":10, "百":100, "千":1000 };
@@ -960,6 +1004,13 @@ const parseVoiceCommand = (text, accounts = [], investments = []) => {
 
 // 發票分類推測：QR 本身通常不含店名，只在摘要/解碼文字出現明確商家關鍵字時才帶入；
 // 找不到帳本既有子分類就只給主分類或不猜，避免把消費分錯類。
+const INVOICE_SELLER_CATEGORY = {
+  // 常見連鎖賣方統編（QR 左側含賣方統編）；查無時改用歷史同賣方分類學習。
+  "22555003": { main: "飲食", subs: ["飲料點心", "餐飲", "飲食"] },
+  "23060284": { main: "飲食", subs: ["飲料點心", "餐飲", "飲食"] },
+  "86395357": { main: "生活", subs: ["日用品", "雜貨", "生活用品"] },
+  "20828393": { main: "生活", subs: ["日用品", "雜貨", "生活用品"] },
+};
 const inferInvoiceCategory = (text, accounts = []) => {
   const source = String(text || "");
   if (!source) return null;
@@ -975,7 +1026,8 @@ const inferInvoiceCategory = (text, accounts = []) => {
     { pattern: /(全聯|家樂福|好市多|Costco|超市|量販)/i, main: "生活", subs: ["日用品", "雜貨", "生活用品"] },
     { pattern: /(書店|誠品|文具|電影|影城)/, main: "娛樂", subs: ["娛樂", "書籍", "電影"] },
   ];
-  const rule = rules.find((item) => item.pattern.test(source));
+  const sellerMatch = source.match(/seller:(\d{8})/);
+  const rule = (sellerMatch && INVOICE_SELLER_CATEGORY[sellerMatch[1]]) || rules.find((item) => item.pattern.test(source));
   if (!rule) return null;
   const expenseAccounts = (accounts || []).filter((a) => a && a.type === "Expense" && a.name);
   let subAcc = null;
