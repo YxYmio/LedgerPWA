@@ -678,14 +678,69 @@ const parseVoiceCommand = (text, accounts = [], investments = []) => {
     protectedSpans.some((span) => start < span[1] && end > span[0]);
 
 
-  // 投資買賣：賣掉00929一張成交價20塊／買進台積電100股價格1000
+  // 投資買賣：賣掉00929一張成交價20塊／買進台積電100股價格1000。
+  // 語音辨識常把代號與股數黏在一起（009291000股、9291000股），
+  // 也可能把 00929 讀成 929 或零零九二九，必須先拆開再解析。
   const tradeMatch = working.match(/(賣掉|賣出|賣了|買進|買入|買了)/);
   if (tradeMatch && !/配息|股息/.test(working)) {
     const isSell = /^賣/.test(tradeMatch[1]);
+    const cnDigitMap = { "零":"0", "〇":"0", "一":"1", "二":"2", "兩":"2", "三":"3", "四":"4", "五":"5", "六":"6", "七":"7", "八":"8", "九":"9" };
+    const cnSmall = { "一":1,"二":2,"兩":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10 };
+    const parseCnQty = (raw) => {
+      const textValue = String(raw || "").trim();
+      if (/^\d+(?:\.\d+)?$/.test(textValue)) return Number(textValue);
+      if (textValue === "十") return 10;
+      let total = 0, pending = null;
+      for (const ch of textValue) {
+        if (cnSmall[ch] && ch !== "十") pending = cnSmall[ch];
+        else if (ch === "十") { total += (pending === null ? 1 : pending) * 10; pending = null; }
+        else if (ch === "百") { total += (pending === null ? 1 : pending) * 100; pending = null; }
+        else if (ch === "千") { total += (pending === null ? 1 : pending) * 1000; pending = null; }
+        else if (ch === "萬") { total = (total + (pending || 0)) * 10000; pending = null; }
+        else return null;
+      }
+      return total + (pending || 0);
+    };
     let symbol = "";
     let stockName = "";
-    const symMatch = working.match(/\b(\d{4,6}[A-Za-z]?)\b/);
-    if (symMatch) symbol = symMatch[1].toUpperCase();
+    let shares = null;
+    const knownSymbols = [];
+    (investments || []).forEach((i) => { if (i && i.symbol) knownSymbols.push(String(i.symbol).toUpperCase()); });
+    if (typeof STOCK_DICTIONARY !== "undefined") knownSymbols.push(...Object.keys(STOCK_DICTIONARY));
+    const uniqueKnown = Array.from(new Set(knownSymbols)).sort((a,b)=>b.length-a.length);
+    // 代號+股數黏連：009291000股 / 9291000股 / 2330100股
+    const glued = working.match(/(\d{7,11})\s*股/);
+    if (glued) {
+      const digits = glued[1];
+      for (const known of uniqueKnown) {
+        const bare = known.replace(/^0+/, "");
+        if (digits.startsWith(known) && digits.length > known.length) {
+          symbol = known; shares = Number(digits.slice(known.length)); break;
+        }
+        if (bare && digits.startsWith(bare) && digits.length > bare.length && /^0/.test(known)) {
+          symbol = known; shares = Number(digits.slice(bare.length)); break;
+        }
+      }
+      if (!symbol && digits.length >= 8) {
+        // 未知代號：前 5 碼視為 ETF 代號、其餘為股數（00929+1000）。
+        symbol = digits.slice(0, 5); shares = Number(digits.slice(5));
+      }
+    }
+    if (!symbol) {
+      const cnSymbol = working.match(/[零〇一二兩三四五六七八九]{4,6}(?=\s*(?:一|二|兩|三|四|五|六|七|八|九|十|\d+)\s*(?:張|股)|成交|價格|每股|單價)/);
+      if (cnSymbol) symbol = cnSymbol[0].split("").map((ch)=>cnDigitMap[ch] || "").join("");
+    }
+    if (!symbol) {
+      const symMatch = working.match(/(?:^|[^\d])(\d{3,6}[A-Za-z]?)(?=$|[^\d])/);
+      if (symMatch) {
+        symbol = symMatch[1].toUpperCase();
+        // 929 這類省略前導零的 ETF 代號，補回已知代號。
+        if (!uniqueKnown.includes(symbol)) {
+          const padded = uniqueKnown.find((known)=>known.replace(/^0+/,"") === symbol.replace(/^0+/,""));
+          if (padded) symbol = padded;
+        }
+      }
+    }
     const inv = (investments || []).find((i) => i && ((symbol && String(i.symbol || "").toUpperCase() === symbol) || (i.name && working.includes(String(i.name).replace(/^\[.*?\]\s*/, "")))));
     if (inv) { symbol = String(inv.symbol || symbol).toUpperCase(); stockName = String(inv.name || "").replace(/^\[.*?\]\s*/, ""); }
     else if (typeof STOCK_DICTIONARY !== "undefined") {
@@ -696,15 +751,16 @@ const parseVoiceCommand = (text, accounts = [], investments = []) => {
       }
     }
     if (symbol || stockName) {
-      const cnNum = { "一":1,"二":2,"兩":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10 };
-      let shares = null;
-      const lotMatch = working.match(/(\d+(?:\.\d+)?|[一二兩三四五六七八九十])\s*張/);
-      const shareMatch = working.match(/(\d+(?:\.\d+)?|[一二兩三四五六七八九十]+)\s*股/);
-      if (lotMatch) shares = (Number(lotMatch[1]) || cnNum[lotMatch[1]] || 1) * 1000;
-      else if (shareMatch) shares = Number(shareMatch[1]) || cnNum[shareMatch[1]] || null;
+      if (!shares) {
+        const lotMatch = working.match(/(\d+(?:\.\d+)?|[一二兩三四五六七八九十百千萬]+)\s*張/);
+        const shareMatch = working.match(/(\d+(?:\.\d+)?|[一二兩三四五六七八九十百千萬]+)\s*股/);
+        if (lotMatch) shares = (parseCnQty(lotMatch[1]) || 1) * 1000;
+        else if (shareMatch) shares = parseCnQty(shareMatch[1]);
+      }
       let price = null;
-      const priceMatch = working.match(/(?:成交價|價格|每股|單價|價錢|價)\s*(\d+(?:\.\d+)?)\s*(?:元|塊|圓)?/) || working.match(/(\d+(?:\.\d+)?)\s*(?:元|塊|圓)\s*$/);
-      if (priceMatch) price = Number(priceMatch[1]);
+      const priceMatch = working.match(/(?:成交價|價格|每股|單價|價錢|價)\s*(\d+(?:\.\d+)?|[一二兩三四五六七八九十百千萬點]+)\s*(?:元|塊|圓)?/)
+        || working.match(/(\d+(?:\.\d+)?|[一二兩三四五六七八九十百千萬]+)\s*(?:元|塊|圓)\s*$/);
+      if (priceMatch) price = parseCnQty(priceMatch[1]);
       result.mode = "invest";
       result.investAction = isSell ? "sell" : "buy";
       result.symbol = symbol;
@@ -1008,6 +1064,7 @@ const INVOICE_SELLER_CATEGORY = {
   // 常見連鎖賣方統編（QR 左側含賣方統編）；查無時改用歷史同賣方分類學習。
   "22555003": { main: "飲食", subs: ["飲料點心", "餐飲", "飲食"] },
   "23060248": { main: "飲食", subs: ["飲料點心", "餐飲", "飲食"] },
+  "08552167": { main: "交通", subs: ["油錢", "交通"] }, // 台灣中油
 };
 const inferInvoiceCategory = (text, accounts = []) => {
   const source = String(text || "");

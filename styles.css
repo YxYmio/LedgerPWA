@@ -493,7 +493,7 @@ input, select, textarea {
 }
 .scanner-frame {
   position: absolute;
-  inset: 14%;
+  inset: 22%;
   z-index: 2;
   border: 3px solid rgba(255, 255, 255, 0.95);
   border-radius: 18px;

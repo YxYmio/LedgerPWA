@@ -1,5 +1,5 @@
-// v1.1.70 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.70";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1")}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.71 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.71";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1")}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -19,7 +19,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.70"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.71"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -960,7 +960,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 緊急停用：收據全螢幕預覽（v1.1.70）---
+    // --- 緊急停用：收據全螢幕預覽（v1.1.71）---
     // 預覽曾在還原頁面/舊快取下卡住黑屏；先完全停用，縮圖只顯示不可點。
     const previewImageUrl = ref("");
     const previewImageError = ref(false);
@@ -1094,6 +1094,7 @@ data.fixed_assets = data.fixed_assets.filter(
       pinKeyring: null,
       pinHint: "",
       notificationsEnabled: false,
+      notificationTime: "20:00",
       currentBookId: "default",
       booksIndex: [{ id: "default", name: "日常帳本" }],
       billingStartDay: 1,
@@ -1222,6 +1223,7 @@ data.fixed_assets = data.fixed_assets.filter(
       version: "6.4.0",
       defaults_initialized: false,
       deleted_ids: [],
+      deleted_id_times: {},
       currencyRates: { TWD: 1, USD: 32.5, JPY: 0.22 },
       budgets: {},
       recurring: [],
@@ -1460,6 +1462,7 @@ data.fixed_assets = data.fixed_assets.filter(
         fromAccName: ((data.accounts || []).find((x) => x && x.id === newQuickEntry.fromAcc) || {}).name || "",
         toAccName: ((data.accounts || []).find((x) => x && x.id === newQuickEntry.toAcc) || {}).name || "",
         currency: newQuickEntry.currency || "TWD",
+        updated_at: Date.now(),
       });
       newQuickEntry.name = "";
       newQuickEntry.amount = null;
@@ -1763,6 +1766,18 @@ if (split && renameMap[split.member]) split.member = renameMap[split.member];
 });
 rec.updated_at = Date.now();
 });
+const oldSplitTag = String(p.name || "").replace(/\s+/g, "");
+const newSplitTag = String(groupSplitProjectForm.name || "").replace(/\s+/g, "");
+if (oldSplitTag && newSplitTag && oldSplitTag !== newSplitTag) {
+(data.transactions || []).forEach((tx) => { if (!tx) return; let changed=false;
+if (Array.isArray(tx.tags)) tx.tags = tx.tags.map((t)=>{ const c=String(t).replace(/#/g,"").trim(); if(c===oldSplitTag){changed=true;return newSplitTag;} return t; });
+if (tx.desc && tx.desc.includes("#" + oldSplitTag)) { tx.desc = tx.desc.split("#" + oldSplitTag).join("#" + newSplitTag); changed=true; }
+if (String(tx.desc || "") === "[群組結算] " + p.name) { tx.desc = "[群組結算] " + groupSplitProjectForm.name; changed=true; }
+if (changed) tx.updated_at = Date.now(); });
+const renameList2 = (list) => Array.from(new Set((list || []).map((t)=>String(t).replace(/#/g,"").trim()===oldSplitTag ? newSplitTag : t)));
+data.quick_tags = renameList2(data.quick_tags); data.custom_tags = renameList2(data.custom_tags);
+if (newTx.desc && newTx.desc.includes("#" + oldSplitTag)) newTx.desc = newTx.desc.split("#" + oldSplitTag).join("#" + newSplitTag);
+}
 p.name = groupSplitProjectForm.name;
 p.members = validMembers;
 p.updated_at = Date.now();
@@ -2543,9 +2558,39 @@ trackDeletion(id);
       window.history.replaceState({}, document.title, window.location.pathname);
     };
 
+    const isGroupSettlementTx = (tx, proj) => {
+      if (!tx || !proj) return false;
+      const compact = String(proj.name || "").replace(/\s+/g, "");
+      return tx.split_project_id === proj.id ||
+        String(tx.desc || "") === "[群組結算] " + proj.name ||
+        (String(tx.desc || "").indexOf("[群組結算]") === 0 && Array.isArray(tx.tags) && tx.tags.includes(compact));
+    };
+    const hasGroupSettlementTx = computed(() =>
+      !!activeSplitProject.value && (data.transactions || []).some((tx) => isGroupSettlementTx(tx, activeSplitProject.value)),
+    );
+    // 舊分帳小數正規化：總額與分攤改整數元，尾差由先付者承擔，總和不變。
+    const normalizeSplitRecordIntegers = (rec) => {
+      if (!rec) return rec;
+      const total = Math.round(Number(rec.amount) || 0);
+      const splits = Array.isArray(rec.splits) ? rec.splits : [];
+      const raw = splits.map((sp) => Math.max(0, Number(sp && sp.amount) || 0));
+      const rawTotal = raw.reduce((a,b)=>a+b,0);
+      let assigned = raw.map((v) => rawTotal > 0 ? Math.floor(v / rawTotal * total) : 0);
+      let remainder = total - assigned.reduce((a,b)=>a+b,0);
+      let payerIdx = splits.findIndex((sp) => sp && sp.member === rec.payer && raw[splits.indexOf(sp)] > 0);
+      if (payerIdx < 0) payerIdx = raw.findIndex((v)=>v>0);
+      if (payerIdx >= 0) assigned[payerIdx] += remainder;
+      else if (splits.length) assigned[0] += remainder;
+      const changed = rec.amount !== total || splits.some((sp,i)=>Number(sp.amount)!==assigned[i]);
+      rec.amount = total;
+      splits.forEach((sp,i)=>{ if (sp) sp.amount = assigned[i]; });
+      if (changed) rec.updated_at = Date.now();
+      return rec;
+    };
     const writeGroupSettlementToLedger = () => {
       if (!activeSplitProject.value) return;
-      if (activeSplitProject.value.is_settled || (data.transactions || []).some((tx) => tx && tx.split_project_id === activeSplitProject.value.id))
+      activeSplitRecords.value.forEach((rec) => normalizeSplitRecordIntegers(rec));
+      if (activeSplitProject.value.is_settled || hasGroupSettlementTx.value)
         return alert("此專案已寫入帳本，請勿重複結算。");
       if (!groupSettleLedgerForm.settleAcc)
         return alert("請選擇結算轉帳收付款用的實體帳戶");
@@ -2584,6 +2629,7 @@ trackDeletion(id);
         desc: `[群組結算] ${activeSplitProject.value.name}`,
         split_project_id: activeSplitProject.value.id,
         tags: [activeSplitProject.value.name.replace(/\s+/g, "")],
+        updated_at: Date.now(),
         debits: [],
         credits: [],
       };
@@ -2628,6 +2674,7 @@ trackDeletion(id);
 
       data.transactions.unshift(txObj);
       activeSplitProject.value.is_settled = true;
+      activeSplitProject.value.updated_at = Date.now();
       showGroupSettleLedgerModal.value = false;
       autoBackup(true, true);
       updateCharts();
@@ -2637,15 +2684,19 @@ trackDeletion(id);
 
 
     const unlockGroupSettlement = () => {
-      if (!activeSplitProject.value || !activeSplitProject.value.is_settled) return;
+      if (!activeSplitProject.value) return;
+      const settlementTxs = (data.transactions || []).filter((tx) => isGroupSettlementTx(tx, activeSplitProject.value));
+      if (!activeSplitProject.value.is_settled && !settlementTxs.length) return;
       if (!confirm("解除結算會沖銷（刪除）已寫入帳本的群組結算明細，專案回到未結算可修改狀態。確定？")) return;
-      (data.transactions || []).filter((tx) => tx && tx.split_project_id === activeSplitProject.value.id).forEach((tx) => trackDeletion(tx.id));
-      data.transactions = (data.transactions || []).filter((tx) => !(tx && tx.split_project_id === activeSplitProject.value.id));
+      settlementTxs.forEach((tx) => trackDeletion(tx.id));
+      const removeIds = new Set(settlementTxs.map((tx)=>tx.id));
+      data.transactions = (data.transactions || []).filter((tx) => !(tx && removeIds.has(tx.id)));
+      activeSplitRecords.value.forEach((rec) => normalizeSplitRecordIntegers(rec));
       activeSplitProject.value.is_settled = false;
       activeSplitProject.value.updated_at = Date.now();
       autoBackup(true, true);
       updateCharts();
-      showSaveToast("已解除結算，可修改代墊後重新結算");
+      showSaveToast("已解除結算（移除 " + settlementTxs.length + " 筆結算明細），可修改代墊後重新結算");
     };
     // ------------------------------------------------------------------------
     // 計算機與語音處理邏輯
@@ -2708,7 +2759,12 @@ trackDeletion(id);
           } else if (parsed.mode === "invest" && (parsed.investAction === "buy" || parsed.investAction === "sell")) {
             entryMode.value = "invest";
             newTx.investAction = parsed.investAction;
-            if (parsed.symbol) { newTx.symbol = parsed.symbol; newTx.investSelectedSymbol = parsed.symbol; }
+            newTx.shares = null; newTx.price = null;
+            if (parsed.symbol) {
+              newTx.symbol = parsed.symbol;
+              const knownHolding = (data.investments || []).some((i) => i && String(i.symbol || "").toUpperCase() === String(parsed.symbol).toUpperCase());
+              newTx.investSelectedSymbol = knownHolding ? parsed.symbol : "manual";
+            }
             if (parsed.stockName) newTx.stockName = parsed.stockName;
             if (parsed.shares) newTx.shares = parsed.shares;
             if (parsed.price) newTx.price = parsed.price;
@@ -3127,6 +3183,7 @@ trackDeletion(id);
     const resetData = () => {
       data.defaults_initialized = false;
       data.deleted_ids = [];
+      data.deleted_id_times = {};
       data.deleted_keys = [];
       data.deleted_key_times = {};
       data.deleted_key_readded_at = {};
@@ -3167,6 +3224,7 @@ trackDeletion(id);
       if (!data.split_projects) data.split_projects = [];
       if (!data.split_records) data.split_records = [];
       if (settings.billingStartDay === undefined) settings.billingStartDay = 1;
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(settings.notificationTime || "")) settings.notificationTime = "20:00";
       if (typeof patchAccountIcons === "function") {
         patchAccountIcons(data.accounts);
       }
@@ -4486,7 +4544,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.70");
+      reportWorker = new Worker("./worker.js?v=1.1.71");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -5823,6 +5881,8 @@ tx.scope = editingTx.scope;
         data.deleted_ids.push(id);
         // 不截斷墓碑：截斷會讓瘦身／刪除明細在同步合併時復活重複計算。
       }
+      if (!data.deleted_id_times || typeof data.deleted_id_times !== "object") data.deleted_id_times = {};
+      data.deleted_id_times[id] = Date.now();
     };
 
     const trackDeletedKey = (key) => {
@@ -6286,12 +6346,12 @@ tx.scope = editingTx.scope;
         newTx.date = parsed.invoiceDate;
         newTx.amount = parsed.totalAmount;
         newTx.invoiceSellerId = parsed.sellerId || "";
-        const categorySource = [newTx.desc, decodedText, parsed.sellerId ? "seller:" + parsed.sellerId : ""].join(" ");
-        if (!newTx.desc || newTx.desc === "無摘要") {
-          newTx.desc = `發票 ${parsed.invNumber}`;
-        } else if (!newTx.desc.includes(parsed.invNumber)) {
-          newTx.desc += ` (發票 ${parsed.invNumber})`;
-        }
+        const staleDesc = !newTx.desc || newTx.desc === "無摘要" ||
+          /賣出|買進|配息|轉帳|發票\s*[A-Za-z]{2}\d{8}/.test(String(newTx.desc));
+        const categorySource = [(staleDesc ? "" : newTx.desc), decodedText, parsed.sellerId ? "seller:" + parsed.sellerId : ""].join(" ");
+        newTx.desc = staleDesc ? `發票 ${parsed.invNumber}`
+          : (newTx.desc.includes(parsed.invNumber) ? newTx.desc : newTx.desc + ` (發票 ${parsed.invNumber})`);
+        newTx.mainCategory = ""; newTx.subAccount = "";
         let inferredCategory = null;
         // 同賣方歷史學習：之前同統編發票分過的類別直接沿用。
         if (parsed.sellerId) {
@@ -6408,7 +6468,7 @@ tx.scope = editingTx.scope;
         if (caps.whiteBalanceMode && caps.whiteBalanceMode.indexOf && caps.whiteBalanceMode.indexOf("continuous") >= 0)
           advanced.push({ whiteBalanceMode: "continuous" });
         if (scannerZoomSupported.value && scannerZoomMax.value >= 1.4) {
-          scannerZoom.value = Math.min(scannerZoomMax.value, Math.max(scannerZoomMin.value, 1.4));
+          scannerZoom.value = Math.min(scannerZoomMax.value, Math.max(scannerZoomMin.value, 1.8));
           advanced.push({ zoom: Number(scannerZoom.value) });
         }
       } catch (e) {}
@@ -6447,7 +6507,7 @@ tx.scope = editingTx.scope;
 
     // 預覽以 object-fit: cover 顯示；把畫面正方形框座標換算回原始影像，
     // 確保使用者看到的框與實際送去辨識的裁切完全一致（橫向/直向串流皆然）。
-    const computeScannerCropFromRects = (videoWidth, videoHeight, videoRect, frameRect, expand) => {
+    const computeScannerCropFromRects = (videoWidth, videoHeight, videoRect, frameRect, expand, offsetX, offsetY) => {
       if (!videoWidth || !videoHeight || !videoRect || !frameRect) return null;
       if (!videoRect.width || !videoRect.height || !frameRect.width || !frameRect.height) return null;
       const scale = Math.max(videoRect.width / videoWidth, videoRect.height / videoHeight);
@@ -6456,15 +6516,15 @@ tx.scope = editingTx.scope;
       const visibleX = (videoWidth - visibleWidth) / 2;
       const visibleY = (videoHeight - visibleHeight) / 2;
       let size = Math.min(frameRect.width, frameRect.height) / scale;
-      let centerX = visibleX + (frameRect.left - videoRect.left + frameRect.width / 2) / scale;
-      let centerY = visibleY + (frameRect.top - videoRect.top + frameRect.height / 2) / scale;
+      let centerX = visibleX + (frameRect.left - videoRect.left + frameRect.width / 2) / scale + (Number(offsetX) || 0) * (frameRect.width / scale);
+      let centerY = visibleY + (frameRect.top - videoRect.top + frameRect.height / 2) / scale + (Number(offsetY) || 0) * (frameRect.height / scale);
       size = Math.min(videoWidth, videoHeight, size * (expand || 1));
       const x = Math.min(Math.max(0, centerX - size / 2), Math.max(0, videoWidth - size));
       const y = Math.min(Math.max(0, centerY - size / 2), Math.max(0, videoHeight - size));
       return { x: Math.round(x), y: Math.round(y), size: Math.round(size) };
     };
 
-    const getScannerFrameCrop = (video, expand) => {
+    const getScannerFrameCrop = (video, expand, offsetX, offsetY) => {
       const reader = document.getElementById("qr-reader");
       const frame = reader ? reader.querySelector(".scanner-frame") : null;
       if (!video || !frame) return null;
@@ -6473,12 +6533,12 @@ tx.scope = editingTx.scope;
         video.videoHeight || 0,
         video.getBoundingClientRect(),
         frame.getBoundingClientRect(),
-        expand,
+        expand, offsetX, offsetY,
       );
     };
 
-    const drawScannerCrop = (video, canvas, expand, mode, requestedSize) => {
-      const crop = getScannerFrameCrop(video, expand);
+    const drawScannerCrop = (video, canvas, expand, mode, requestedSize, offsetX, offsetY) => {
+      const crop = getScannerFrameCrop(video, expand, offsetX, offsetY);
       if (!crop || !canvas) return false;
       const outputSize = requestedSize
         ? Math.max(480, Math.min(2048, Math.round(requestedSize)))
@@ -6529,7 +6589,7 @@ tx.scope = editingTx.scope;
       const attempts = [];
       const sizes = [[1920,1080],[2560,1440],[1280,720],[1920,1920]];
       sizes.forEach((size) => {
-        const video = { width: { ideal: size[0] }, height: { ideal: size[1] }, frameRate: { ideal: 30, max: 30 } };
+        const video = { width: { ideal: size[0] }, height: { ideal: size[1] }, aspectRatio: { ideal: size[0] / size[1] }, frameRate: { ideal: 30, max: 30 } };
         if (cameraId) attempts.push({ video: Object.assign({ deviceId: { exact: cameraId } }, video), audio: false });
         attempts.push({ video: Object.assign({ facingMode: { ideal: "environment" } }, video), audio: false });
       });
@@ -6670,22 +6730,23 @@ tx.scope = editingTx.scope;
       attachScannerTapFocus(video);
       await video.play();
       await applyInitialScannerEnhancements();
-      setScannerStatus("掃描中：發票距鏡頭約 15–20 公分，左側 QR 對準方框；太近會模糊。", "info");
+      setScannerStatus("掃描中：發票距鏡頭約 20–30 公分，只讓左側 QR 填滿小框、右側 QR 在框外；太近會模糊，模糊時點左側 QR 對焦。", "info");
       nativeScannerCanvas = document.createElement("canvas");
       nativeScannerCycle = 0;
       const detectNativeFrame = async () => {
         const cycle = nativeScannerCycle++ % 12;
         if (cycle === 11) return detector.detect(nativeScannerVideo);
         const modes = ["raw", "normal", "normal", "raw", "normal", "threshold", "flip", "invert", "raw", "normal", "threshold"];
-        const expands = [1, 1, 0.72, 0.85, 1.18, 1, 1, 0.85, 0.62, 1.35, 0.72];
-        const sizes = [1080, 800, 1200, 1600, 900, 1080, 1080, 1200, 1400, 800, 1600];
-        if (!drawScannerCrop(nativeScannerVideo, nativeScannerCanvas, expands[cycle], modes[cycle], sizes[cycle])) return [];
+        const expands = [1, 0.72, 0.55, 0.85, 1.18, 0.62, 1, 0.72, 0.5, 1.35, 0.85];
+        const sizes = [1080, 1200, 1400, 1600, 900, 1400, 1080, 1200, 1600, 800, 1200];
+        const offsets = [[0,0],[-0.18,0.12],[0,0],[0.15,0.1],[0,0],[-0.25,0.18],[0,0],[0.18,-0.1],[0,0],[0,0],[-0.12,-0.12]];
+        if (!drawScannerCrop(nativeScannerVideo, nativeScannerCanvas, expands[cycle], modes[cycle], sizes[cycle], offsets[cycle][0], offsets[cycle][1])) return [];
         return detector.detect(nativeScannerCanvas);
       };
       let nativeRefocusTick = 0;
       nativeScannerTimer = setInterval(async () => {
         // Samsung 等機型連續對焦易糊：每約 4 秒回中心重新對焦一次。
-        if (++nativeRefocusTick % 28 === 0 && nativeScannerTrack && nativeScannerTrack.applyConstraints) {
+        if (++nativeRefocusTick % 18 === 0 && nativeScannerTrack && nativeScannerTrack.applyConstraints) {
           nativeScannerTrack.applyConstraints({ advanced: [{ focusMode: "single-shot", pointsOfInterest: [{ x: 0.5, y: 0.5 }] }] })
             .then(() => setTimeout(() => { if (nativeScannerTrack) nativeScannerTrack.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {}); }, 700))
             .catch(() => {});
@@ -6784,7 +6845,7 @@ tx.scope = editingTx.scope;
       attachScannerTapFocus(video);
       await video.play();
       await applyInitialScannerEnhancements();
-      setScannerStatus("備援掃描中：發票距鏡頭約 15–20 公分，左側 QR 對準方框；太近會模糊。", "info");
+      setScannerStatus("備援掃描中：發票距鏡頭約 20–30 公分，只讓左側 QR 填滿小框、右側 QR 在框外；太近會模糊，模糊時點左側 QR 對焦。", "info");
       fallbackScannerCanvas = document.createElement("canvas");
       fallbackScannerCycle = 0;
       const modes = ["raw", "normal", "tight", "rawtight", "threshold", "tighter", "flip", "expanded", "invert", "raw"];
@@ -7293,6 +7354,24 @@ tx.scope = editingTx.scope;
               if (tx.desc && tx.desc.includes("#" + oldTag)) { tx.desc = tx.desc.split("#" + oldTag).join("#" + tagClean); changed = true; }
               if (changed) tx.updated_at = Date.now();
             });
+            const renameTagList = (list) => Array.from(new Set((list || []).map((t)=>String(t).replace(/#/g,"").trim()===oldTag ? tagClean : t)));
+            data.quick_tags = renameTagList(data.quick_tags);
+            data.custom_tags = renameTagList(data.custom_tags);
+            if (data.smart_tags && data.smart_tags[oldTag] !== undefined) {
+              data.smart_tags[tagClean] = data.smart_tags[oldTag];
+              delete data.smart_tags[oldTag];
+              data.smart_tags_updated_at = Date.now();
+            }
+            (data.quick_entries || []).forEach((q) => {
+              if (!q) return;
+              let changed = false;
+              if (q.desc && q.desc.includes("#" + oldTag)) { q.desc = q.desc.split("#" + oldTag).join("#" + tagClean); changed = true; }
+              if (changed) q.updated_at = Date.now();
+            });
+            if (newTx.desc && newTx.desc.includes("#" + oldTag)) newTx.desc = newTx.desc.split("#" + oldTag).join("#" + tagClean);
+            if (Array.isArray(newTx.tags)) newTx.tags = newTx.tags.map((t)=>String(t).replace(/#/g,"").trim()===oldTag ? tagClean : t);
+            if (typeof trackDeletedKey === "function") { trackDeletedKey("qtag:" + oldTag); trackDeletedKey("ctag:" + oldTag); }
+            if (typeof clearDeletedKey === "function") { clearDeletedKey("qtag:" + tagClean); clearDeletedKey("ctag:" + tagClean); }
           }
           p.name = projectBudgetForm.name;
           p.tag = tagClean;
@@ -7865,24 +7944,37 @@ tx.scope = editingTx.scope;
     // ==========================================
     // [Phase 4] PWA 本機推播提醒核心邏輯
     // ==========================================
+    const isStandalonePwa = () =>
+      (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+      window.navigator.standalone === true;
     const toggleNotifications = async () => {
+      if (!settings.notificationTime) settings.notificationTime = "20:00";
       if (!("Notification" in window)) {
-        alert("⚠️ 您的設備或瀏覽器不支援系統推播通知。");
+        const isIosSafari = /iPad|iPhone|iPod/.test(navigator.userAgent || "") && /Safari/.test(navigator.userAgent || "");
+        alert(isIosSafari && !isStandalonePwa()
+          ? "⚠️ Safari 分頁不支援系統推播。請點分享按鈕 →「加入主畫面」，再從主畫面圖示打開 Kadu 後開啟提醒。"
+          : "⚠️ 您的設備或瀏覽器不支援系統推播通知。請改用已加入主畫面的 App 開啟。");
         settings.notificationsEnabled = false;
         return;
       }
       if (settings.notificationsEnabled) {
         const permission = await Notification.requestPermission();
         if (permission === "granted") {
-          alert("✅ 每日記帳推播提醒已開啟！");
+          alert("✅ 每日記帳提醒已開啟：每天 " + settings.notificationTime + " 後，若今天還沒記帳且 App 在背景開啟中，會跳出提醒。App 完全關閉時瀏覽器無法保證推播。");
           saveSettings(false);
+          runAutoTasks();
         } else {
-          alert("⚠️ 推播權限遭拒，請至瀏覽器設定中手動允許。");
+          alert("⚠️ 推播權限遭拒，請至瀏覽器／系統設定中手動允許通知。");
           settings.notificationsEnabled = false;
         }
       } else {
         saveSettings(false);
       }
+    };
+    const saveNotificationTime = () => {
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(settings.notificationTime || "")) settings.notificationTime = "20:00";
+      saveSettings(false);
+      if (settings.notificationsEnabled) showSaveToast("提醒時間已改為每天 " + settings.notificationTime);
     };
 
     const runAutoTasks = () => {
@@ -8157,7 +8249,9 @@ tx.scope = editingTx.scope;
       } // <== 這就是上一版遺漏的關鍵大括號！
 
       // [Phase 4] 每日未記帳推播提醒
-            if (settings.notificationsEnabled && showDailyReminder.value && "Notification" in window) {
+            const notifTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(settings.notificationTime || "") ? settings.notificationTime : "20:00";
+            const nowTime = String(new Date().getHours()).padStart(2,"0") + ":" + String(new Date().getMinutes()).padStart(2,"0");
+            if (settings.notificationsEnabled && nowTime >= notifTime && showDailyReminder.value && "Notification" in window) {
         let todayStr =
           typeof getLocalISODate === "function"
             ? getLocalISODate()
@@ -9571,32 +9665,35 @@ tx.scope = editingTx.scope;
       return true;
     };
 
-    // --- CSV 匯出：前 7 欄維持舊格式，另加借貸明細 JSON 以完整 roundtrip 多分錄。 ---
+    // --- CSV 匯出：人讀欄位（借貸明細與投資資訊不用 JSON），匯入仍相容舊版 JSON 格式。 ---
         const exportCSV = () => {
       if (isAdvancedEncryption() && !confirm("⚠️ CSV 匯出是未加密明文，拿到檔案的人可直接讀取帳本。請只保存在安全位置。確定匯出？"))
         return false;
       const escape = typeof escapeCsvCell === "function"
         ? escapeCsvCell
         : (value) => '"' + String(value || "").replace(/"/g, '""') + '"';
-      let csvContent =
-        "日期,歸屬,摘要,借方科目(資產/費用增加),貸方科目(資產減少/收入),金額,自訂標籤,借方明細,貸方明細,交易ID,交易資訊\n";
-      const entryJson = (entries) => JSON.stringify((entries || []).map((entry) => {
+      const typeLabel = { Asset: "資產", Liability: "負債", Expense: "支出", Income: "收入", Equity: "權益" };
+      const fmtAmt = (v) => {
+        const n = Number(v) || 0;
+        return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
+      };
+      const entryText = (entries) => (entries || []).map((entry) => {
         const acc = (data.accounts || []).find((a) => a && entry && a.id === entry.account_id);
-        return {
-          account_id: entry ? entry.account_id : "",
-          account_name: acc ? acc.name : (entry ? entry.account_id : ""),
-          amount: entry ? Number(entry.amount) || 0 : 0,
-          account_type: acc ? acc.type || "" : "",
-          account_category: acc ? acc.category || "" : "",
-          account_currency: acc ? acc.currency || "TWD" : "TWD",
-          account_icon: acc ? acc.icon || "" : "",
-          account_hidden: acc ? !!acc.is_hidden : false,
-          account_contra: acc ? !!acc.is_contra : false,
-          account_billing_day: acc ? acc.billing_day || null : null,
-          account_payment_due_day: acc ? acc.payment_due_day || null : null,
-          account_rate: acc && acc.currency && acc.currency !== "TWD" ? (data.currencyRates[acc.currency] || null) : null,
-        };
-      }));
+        const name = acc ? acc.name : (entry ? entry.account_id : "");
+        const meta = acc ? (acc.category ? acc.category + "／" + (typeLabel[acc.type] || acc.type || "") : (typeLabel[acc.type] || acc.type || "")) : "";
+        const cur = acc && acc.currency && acc.currency !== "TWD" ? " " + acc.currency : "";
+        return name + (meta ? "（" + meta + "）" : "") + " $" + fmtAmt(entry && entry.amount) + cur;
+      }).join("；");
+      const investText = (tx) => {
+        if (!tx || !tx.invest_action) return "";
+        const actionLabel = { buy: "買進", sell: "賣出", dividend: "領配息", stock_dividend: "領配股", init: "建倉" };
+        const parts = [actionLabel[tx.invest_action] || tx.invest_action, tx.invest_symbol || "", tx.invest_name || ""];
+        if (Number(tx.invest_shares) > 0) parts.push(fmtAmt(tx.invest_shares) + "股");
+        if (Number(tx.invest_cost_value) > 0) parts.push("成本 $" + fmtAmt(tx.invest_cost_value));
+        return parts.filter(Boolean).join(" ");
+      };
+      let csvContent =
+        "日期,歸屬,摘要,借方科目(資產/費用增加),貸方科目(資產減少/收入),金額,自訂標籤,借方明細,貸方明細,投資資訊,交易編號\n";
       let txs = [...(data.transactions || [])].sort((a, b) => {
         let d1 = a && a.date ? a.date : "";
         let d2 = b && b.date ? b.date : "";
@@ -9610,18 +9707,12 @@ tx.scope = editingTx.scope;
           escape(getTxDesc(tx)),
           escape(getDebitAccName(tx)),
           escape(getCreditAccName(tx)),
-          getDebitAmount(tx),
+          fmtAmt(getDebitAmount(tx)),
           escape((tx.tags || []).join(";")),
-          escape(entryJson(tx.debits)),
-          escape(entryJson(tx.credits)),
+          escape(entryText(tx.debits)),
+          escape(entryText(tx.credits)),
+          escape(investText(tx)),
           escape(tx.id || ""),
-          escape(JSON.stringify({
-            invest_action: tx.invest_action || "",
-            invest_symbol: tx.invest_symbol || "",
-            invest_name: tx.invest_name || "",
-            invest_shares: Number(tx.invest_shares) || 0,
-            invest_cost_value: Number(tx.invest_cost_value) || 0,
-          })),
         ].join(",") + "\n";
       });
       const bom = "\uFEFF";
@@ -10106,8 +10197,8 @@ tx.scope = editingTx.scope;
             tags: findCol(["標籤"], 6),
             debitEntries: findCol(["借方明細"], -1),
             creditEntries: findCol(["貸方明細"], -1),
-            id: findCol(["交易ID"], -1),
-            txInfo: findCol(["交易資訊"], -1),
+            id: findCol(["交易編號", "交易ID"], -1),
+            txInfo: findCol(["投資資訊", "交易資訊"], -1),
           };
           const cell = (cols, idx) => idx >= 0 && cols[idx] !== undefined ? String(cols[idx]) : "";
           const clean = (value) => typeof unescapeCsvCell === "function" ? unescapeCsvCell(value) : value;
@@ -10182,6 +10273,28 @@ tx.scope = editingTx.scope;
           };
           const parseEntries = (jsonText, isDebit, rowIndex) => {
             if (!jsonText) return null;
+            const textValue = String(jsonText).trim();
+            if (textValue && textValue[0] !== "[") {
+              // 人讀格式：午餐（飲食／支出） $120；現金錢包（資產） $120
+              const typeByLabel = { "資產": "Asset", "負債": "Liability", "支出": "Expense", "收入": "Income", "權益": "Equity" };
+              const entries = [];
+              for (const part of textValue.split(/[；;]/).map((x)=>x.trim()).filter(Boolean)) {
+                const m = part.match(/^(.+?)(?:（([^）]*)）)?\s*\$?\s*([\d,]+(?:\.\d+)?)\s*([A-Za-z]{3})?$/);
+                if (!m) return null;
+                const metaParts = String(m[2] || "").split("／").map((x)=>x.trim()).filter(Boolean);
+                const typeLabelFound = metaParts.find((x)=>typeByLabel[x]);
+                const meta = {
+                  account_type: typeLabelFound ? typeByLabel[typeLabelFound] : "",
+                  account_category: metaParts.find((x)=>!typeByLabel[x]) || "",
+                  account_currency: m[4] || "TWD",
+                };
+                const accountId = getOrCreateAccount(m[1].trim(), isDebit, "", meta);
+                const amount = Number(String(m[3]).replace(/,/g, ""));
+                if (!accountId || !isFinite(amount)) return null;
+                entries.push({ account_id: accountId, amount: amount });
+              }
+              return entries.length ? entries : null;
+            }
             try {
               const parsed = JSON.parse(jsonText);
               if (!Array.isArray(parsed) || parsed.length === 0) return null;
@@ -10234,9 +10347,26 @@ tx.scope = editingTx.scope;
             let debits = parseEntries(cell(cols, col.debitEntries), true, i);
             let credits = parseEntries(cell(cols, col.creditEntries), false, i);
             let txInfo = null;
-            const txInfoText = cell(cols, col.txInfo);
+            const txInfoText = cell(cols, col.txInfo).trim();
             if (txInfoText) {
-              try { txInfo = JSON.parse(txInfoText); } catch (err) { damagedDetailRows.add(i); }
+              if (txInfoText[0] === "{") {
+                try { txInfo = JSON.parse(txInfoText); } catch (err) { damagedDetailRows.add(i); }
+              } else {
+                const actionByLabel = { "買進": "buy", "賣出": "sell", "領配息": "dividend", "領配股": "stock_dividend", "建倉": "init" };
+                const im = txInfoText.match(/^(買進|賣出|領配息|領配股|建倉)\s+([A-Za-z0-9]+)?\s*(.*)$/);
+                if (im) {
+                  const rest = im[3] || "";
+                  const sharesMatch = rest.match(/([\d,]+(?:\.\d+)?)\s*股/);
+                  const costMatch = rest.match(/成本\s*\$?\s*([\d,]+(?:\.\d+)?)/);
+                  txInfo = {
+                    invest_action: actionByLabel[im[1]],
+                    invest_symbol: im[2] || "",
+                    invest_name: rest.replace(/([\d,]+(?:\.\d+)?)\s*股/, "").replace(/成本\s*\$?\s*([\d,]+(?:\.\d+)?)/, "").trim(),
+                    invest_shares: sharesMatch ? Number(sharesMatch[1].replace(/,/g, "")) : 0,
+                    invest_cost_value: costMatch ? Number(costMatch[1].replace(/,/g, "")) : 0,
+                  };
+                }
+              }
             }
             const isStockDividend = !!(txInfo && txInfo.invest_action === "stock_dividend" && txInfo.invest_symbol && Number(txInfo.invest_shares) > 0);
             const detailedAmount = debits ? debits.reduce((sum, entry) => sum + entry.amount, 0) : amount;
@@ -10711,6 +10841,7 @@ tx.scope = editingTx.scope;
 
       // 1. 先載入本機設定檔 (確認是否有開啟 PIN 碼)
       loadSettings();
+      setInterval(() => { if (dataLoaded.value && !encryptedBackupLocked.value) runAutoTasks(); }, 60000);
 
       // 初始化套用主題
       applyTheme(settings.theme);
@@ -10900,6 +11031,7 @@ getGoalStatus,
       groupSplitRecordForm,
       groupSettleLedgerForm,
       activeSplitProject,
+      hasGroupSettlementTx,
       activeSplitRecords,
       activeSplitBalances,
       activeSplitSettlements,
@@ -10936,6 +11068,7 @@ getGoalStatus,
       newBookName,
       data,
       toggleNotifications,
+      saveNotificationTime,
       applyQuickEntry,
       quickEntryCategoryAccounts,
       newTx,
