@@ -17,7 +17,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.58"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.59"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -1291,7 +1291,12 @@ data.fixed_assets = data.fixed_assets.filter(
 
     const handleReceiptUpload = async (e) => {
       const file = e.target.files[0];
+      e.target.value = "";
       if (!file) return;
+      if (!/\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || "") && !/^image\//.test(file.type || "")) {
+        alert("請選擇 JPG、PNG、WebP 或 HEIC 圖片檔案。");
+        return;
+      }
       isUploadingImage.value = true;
       try {
         // 壓縮成最大 800px 且品質 60% 的輕量 JPEG
@@ -4387,7 +4392,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.58");
+      reportWorker = new Worker("./worker.js?v=1.1.59");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -6120,6 +6125,8 @@ tx.scope = editingTx.scope;
     let scannerFallbackTimer = null;
     let nativeScannerCanvas = null;
     let nativeScannerCycle = 0;
+    let scannerSnapshotTimer = null;
+    let scannerSnapshotBusy = false;
 
     const setScannerStatus = (message, type) => {
       scannerStatus.value = message || "";
@@ -6178,15 +6185,24 @@ tx.scope = editingTx.scope;
         newTx.currency = "TWD";
         newTx.date = parsed.invoiceDate;
         newTx.amount = parsed.totalAmount;
+        const categorySource = [newTx.desc, decodedText].join(" ");
         if (!newTx.desc || newTx.desc === "無摘要") {
           newTx.desc = `發票 ${parsed.invNumber}`;
         } else if (!newTx.desc.includes(parsed.invNumber)) {
           newTx.desc += ` (發票 ${parsed.invNumber})`;
         }
+        let inferredCategory = null;
+        if (!newTx.subAccount && typeof inferInvoiceCategory === "function") {
+          inferredCategory = inferInvoiceCategory(categorySource, data.accounts || []);
+          if (inferredCategory) {
+            if (inferredCategory.mainCategory) newTx.mainCategory = inferredCategory.mainCategory;
+            if (inferredCategory.subAccount) newTx.subAccount = inferredCategory.subAccount;
+          }
+        }
         if (navigator.vibrate) navigator.vibrate(200);
         stopScanner();
         setTimeout(() => {
-          alert(`✅ 發票掃描成功！\n\n日期：${parsed.invoiceDate}\n金額：$${parsed.totalAmount}`);
+          alert(`✅ 發票掃描成功！\n\n日期：${parsed.invoiceDate}\n金額：$${parsed.totalAmount}` + (inferredCategory && inferredCategory.categoryName ? `\n分類：${inferredCategory.categoryName}` : ""));
         }, 100);
         return true;
       }
@@ -6349,13 +6365,15 @@ tx.scope = editingTx.scope;
       );
     };
 
-    const drawScannerCrop = (video, canvas, expand, mode) => {
+    const drawScannerCrop = (video, canvas, expand, mode, requestedSize) => {
       const crop = getScannerFrameCrop(video, expand);
       if (!crop || !canvas) return false;
-      const outputSize = Math.max(720, Math.min(1600, crop.size));
+      const outputSize = requestedSize
+        ? Math.max(480, Math.min(2048, Math.round(requestedSize)))
+        : Math.max(720, Math.min(1600, crop.size));
       canvas.width = outputSize;
       canvas.height = outputSize;
-      const ctx = canvas.getContext("2d", { willReadFrequently: mode === "threshold" });
+      const ctx = canvas.getContext("2d", { willReadFrequently: mode === "threshold" || mode === "invert" });
       if (!ctx) return false;
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, outputSize, outputSize);
@@ -6363,7 +6381,9 @@ tx.scope = editingTx.scope;
       ctx.imageSmoothingQuality = "high";
       ctx.filter = mode === "raw" ? "none" : mode === "threshold"
         ? "grayscale(1) contrast(1.55) brightness(1.06)"
-        : "grayscale(1) contrast(1.25) brightness(1.03)";
+        : mode === "invert"
+          ? "grayscale(1) invert(1) contrast(1.35)"
+          : "grayscale(1) contrast(1.25) brightness(1.03)";
       const pad = Math.round(outputSize * 0.05);
       ctx.save();
       if (mode === "flip") {
@@ -6444,6 +6464,9 @@ tx.scope = editingTx.scope;
     };
 
     const stopNativeScanner = () => {
+      if (scannerSnapshotTimer) clearInterval(scannerSnapshotTimer);
+      scannerSnapshotTimer = null;
+      scannerSnapshotBusy = false;
       if (scannerFallbackTimer) clearTimeout(scannerFallbackTimer);
       scannerFallbackTimer = null;
       nativeScannerCanvas = null;
@@ -6462,6 +6485,9 @@ tx.scope = editingTx.scope;
     };
 
     const stopFallbackScanner = () => {
+      if (scannerSnapshotTimer) clearInterval(scannerSnapshotTimer);
+      scannerSnapshotTimer = null;
+      scannerSnapshotBusy = false;
       if (fallbackScannerTimer) clearInterval(fallbackScannerTimer);
       fallbackScannerTimer = null;
       fallbackScannerCanvas = null;
@@ -6536,16 +6562,18 @@ tx.scope = editingTx.scope;
       nativeScannerCanvas = document.createElement("canvas");
       nativeScannerCycle = 0;
       const detectNativeFrame = async () => {
-        const cycle = nativeScannerCycle++ % 8;
-        if (cycle === 7) return detector.detect(nativeScannerVideo);
-        const mode = cycle === 0 || cycle === 3 ? "raw" : cycle === 5 ? "threshold" : cycle === 6 ? "flip" : "normal";
-        const expand = cycle === 2 ? 0.72 : cycle === 3 ? 0.85 : cycle === 4 ? 1.18 : 1;
-        if (!drawScannerCrop(nativeScannerVideo, nativeScannerCanvas, expand, mode)) return [];
+        const cycle = nativeScannerCycle++ % 12;
+        if (cycle === 11) return detector.detect(nativeScannerVideo);
+        const modes = ["raw", "normal", "normal", "raw", "normal", "threshold", "flip", "invert", "raw", "normal", "threshold"];
+        const expands = [1, 1, 0.72, 0.85, 1.18, 1, 1, 0.85, 0.62, 1.35, 0.72];
+        const sizes = [1080, 800, 1200, 1600, 900, 1080, 1080, 1200, 1400, 800, 1600];
+        if (!drawScannerCrop(nativeScannerVideo, nativeScannerCanvas, expands[cycle], modes[cycle], sizes[cycle])) return [];
         return detector.detect(nativeScannerCanvas);
       };
       nativeScannerTimer = setInterval(async () => {
         if (
           nativeDetectBusy ||
+          scannerSnapshotBusy ||
           scannerHandled ||
           generation !== scannerGeneration ||
           !showScannerModal.value ||
@@ -6563,7 +6591,8 @@ tx.scope = editingTx.scope;
         } finally {
           nativeDetectBusy = false;
         }
-      }, 160);
+      }, 140);
+      startScannerSnapshotTimer(() => nativeScannerVideo, generation);
       scannerFallbackTimer = setTimeout(() => {
         if (
           generation === scannerGeneration &&
@@ -6639,10 +6668,11 @@ tx.scope = editingTx.scope;
       setScannerStatus("備援掃描中：發票距鏡頭約 15–20 公分，左側 QR 對準方框；太近會模糊。", "info");
       fallbackScannerCanvas = document.createElement("canvas");
       fallbackScannerCycle = 0;
-      const modes = ["raw", "normal", "tight", "rawtight", "threshold", "tighter", "flip", "expanded"];
+      const modes = ["raw", "normal", "tight", "rawtight", "threshold", "tighter", "flip", "expanded", "invert", "raw"];
       fallbackScannerTimer = setInterval(async () => {
         if (
           fallbackDetectBusy ||
+          scannerSnapshotBusy ||
           scannerHandled ||
           generation !== scannerGeneration ||
           !showScannerModal.value ||
@@ -6656,8 +6686,9 @@ tx.scope = editingTx.scope;
           const drawn = drawScannerCrop(
             fallbackScannerVideo,
             fallbackScannerCanvas,
-            mode === "expanded" ? 1.18 : mode === "tight" || mode === "rawtight" ? 0.85 : mode === "tighter" ? 0.72 : 1,
+            mode === "expanded" ? 1.18 : mode === "tight" || mode === "rawtight" || mode === "invert" ? 0.85 : mode === "tighter" ? 0.72 : 1,
             mode === "expanded" || mode === "tight" || mode === "tighter" ? "normal" : mode === "rawtight" ? "raw" : mode,
+            [1080, 800, 1200, 1600, 1080, 1400, 1080, 900, 1200, 720][fallbackScannerCycle % 10],
           );
           if (!drawn) return;
           const file = await canvasToScannerFile(fallbackScannerCanvas, "invoice-frame.png");
@@ -6671,7 +6702,8 @@ tx.scope = editingTx.scope;
         } finally {
           fallbackDetectBusy = false;
         }
-      }, 450);
+      }, 380);
+      startScannerSnapshotTimer(() => fallbackScannerVideo, generation);
       scannerTimeout = setTimeout(() => {
         if (showScannerModal.value) {
           setScannerStatus("還沒掃到：調整距離或光線，或用其他方式。", "warning");
@@ -6771,7 +6803,7 @@ tx.scope = editingTx.scope;
         }, "image/png");
       });
 
-    const buildScannerImageVariants = async (file) => {
+    const buildScannerImageVariants = async (file, quick) => {
       const variants = [{ label: "原圖", file: file, canvas: null }];
       let image = null;
       try {
@@ -6799,7 +6831,9 @@ tx.scope = editingTx.scope;
           ctx.rotate((rotation * Math.PI) / 180);
           if (enhance) ctx.filter = enhance === "threshold"
             ? "grayscale(1) contrast(1.55) brightness(1.06)"
-            : "grayscale(1) contrast(1.35) brightness(1.05)";
+            : enhance === "invert"
+              ? "grayscale(1) invert(1) contrast(1.35)"
+              : "grayscale(1) contrast(1.35) brightness(1.05)";
           ctx.drawImage(
             image,
             crop ? crop.x : 0,
@@ -6826,6 +6860,19 @@ tx.scope = editingTx.scope;
           const variantFile = await canvasToScannerFile(canvas, "invoice-" + label + ".png");
           if (variantFile) variants.push({ label: label, file: variantFile, canvas: canvas });
         };
+        if (quick) {
+          // 即時影格快照走與拍照相同的多尺度管線，但只取最有效的一組，
+          // 避免每幾秒產生二十張圖拖慢手機。
+          await makeVariant("快照2048", null, 0, false, 2048);
+          await makeVariant("快照1600", null, 0, true, 1600);
+          await makeVariant("快照1200", null, 0, true, 1200);
+          await makeVariant("快照800", null, 0, true, 800);
+          await makeVariant("快照反相", null, 0, "invert", 1400);
+          await makeVariant("快照中心", { x: Math.round(sourceWidth * 0.19), y: Math.round(sourceHeight * 0.19), width: Math.round(sourceWidth * 0.62), height: Math.round(sourceHeight * 0.62) }, 0, true, 1400);
+          await makeVariant("快照中心放大", { x: Math.round(sourceWidth * 0.275), y: Math.round(sourceHeight * 0.275), width: Math.round(sourceWidth * 0.45), height: Math.round(sourceHeight * 0.45) }, 0, "threshold", 1400);
+          await makeVariant("快照左半", { x: 0, y: 0, width: Math.round(sourceWidth * 0.62), height: sourceHeight }, 0, true, 1600);
+          return variants;
+        }
         await makeVariant("縮放2048", null, 0, false, 2048);
         await makeVariant("縮放1600", null, 0, true, 1600);
         await makeVariant("縮放1200", null, 0, true, 1200);
@@ -6980,6 +7027,65 @@ tx.scope = editingTx.scope;
       return { invoice: "", decoded: decoded };
     };
 
+
+    // 即時掃描定期擷取完整影格當「照片」解碼：拍照上傳能成功而即時影格失敗時，
+    // 差異在多尺度/多裁切版本與雙引擎，這裡把同一條管線搬到即時串流上。
+    const captureScannerSnapshotFile = async (video) => {
+      if (!video || !video.videoWidth || !video.videoHeight) return null;
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return null;
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      return canvasToScannerFile(canvas, "invoice-snapshot.png");
+    };
+
+    const decodeScannerSnapshot = async (video, generation) => {
+      if (scannerSnapshotBusy || scannerHandled || scannerBusy.value) return;
+      if (!video || video.readyState < 2) return;
+      scannerSnapshotBusy = true;
+      try {
+        const variants = [];
+        const cropCanvas = document.createElement("canvas");
+        if (drawScannerCrop(video, cropCanvas, 1, "raw", 1400)) {
+          const cropFile = await canvasToScannerFile(cropCanvas, "invoice-frame-crop.png");
+          if (cropFile) variants.push({ label: "方框裁切", file: cropFile, canvas: cropCanvas });
+        }
+        const snapshotFile = await captureScannerSnapshotFile(video);
+        if (!snapshotFile) return;
+        const quickVariants = await buildScannerImageVariants(snapshotFile, true);
+        for (const variant of quickVariants) variants.push(variant);
+        if (generation !== scannerGeneration || !showScannerModal.value || scannerHandled) return;
+        const result = await decodeScannerVariants(variants);
+        if (generation !== scannerGeneration || !showScannerModal.value || scannerHandled) return;
+        if (result.invoice) handleDecodedInvoice(result.invoice);
+        else if (result.decoded.length > 0) {
+          const raw = String(result.decoded[0] || "");
+          if (raw.indexOf("**") === 0) setScannerStatus("這是右側 QR，請改框左側 QR。", "warning");
+        }
+      } catch (e) {
+        // 快照解碼失敗是預期流程，下一輪換影格再試。
+      } finally {
+        scannerSnapshotBusy = false;
+      }
+    };
+
+    const startScannerSnapshotTimer = (getVideo, generation) => {
+      if (scannerSnapshotTimer) clearInterval(scannerSnapshotTimer);
+      let first = true;
+      scannerSnapshotTimer = setInterval(() => {
+        if (generation !== scannerGeneration || !showScannerModal.value || scannerHandled) return;
+        decodeScannerSnapshot(getVideo(), generation);
+      }, 2600);
+      // 第一張快照早一點，讓使用者不用等完整週期。
+      setTimeout(() => {
+        if (first && generation === scannerGeneration && showScannerModal.value && !scannerHandled)
+          decodeScannerSnapshot(getVideo(), generation);
+        first = false;
+      }, 1100);
+    };
+
     const handleScannerPhoto = async (event) => {
       const file =
         event && event.target && event.target.files
@@ -6987,6 +7093,10 @@ tx.scope = editingTx.scope;
           : null;
       if (event && event.target) event.target.value = "";
       if (!file || scannerBusy.value) return;
+      if (!/\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || "") && !/^image\//.test(file.type || "")) {
+        setScannerStatus("請選擇 JPG、PNG、WebP 或 HEIC 圖片檔案。", "error");
+        return;
+      }
       scannerHandled = false;
       scannerBusy.value = true;
       const generation = ++scannerGeneration;
