@@ -1,5 +1,5 @@
-// v1.1.76 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.76";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1")}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.77 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.77";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1")}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -19,7 +19,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.76"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.77"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -963,7 +963,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 緊急停用：收據全螢幕預覽（v1.1.76）---
+    // --- 緊急停用：收據全螢幕預覽（v1.1.77）---
     // 預覽曾在還原頁面/舊快取下卡住黑屏；先完全停用，縮圖只顯示不可點。
     const previewImageUrl = ref("");
     const previewImageError = ref(false);
@@ -1084,7 +1084,7 @@ data.fixed_assets = data.fixed_assets.filter(
       // LINE 分享連結首次訪客：關閉分帳明細後接歡迎/首次登入引導；老使用者直接回 App。
       try {
         const hasTx = data && data.transactions && data.transactions.length > 0;
-        if (shareFirstVisitor.value || (!settings.hasSeenOnboarding && !hasTx)) showOnboardingModal.value = true;
+        if (shareFirstVisitor.value || window.__kaduFirstVisit || (!settings.hasSeenOnboarding && !hasTx)) { showOnboardingModal.value = true; try { localStorage.setItem("kadu_seen_welcome", "1"); } catch (e) {} }
         shareFirstVisitor.value = false;
       } catch (e) {}
     };
@@ -2478,7 +2478,7 @@ trackDeletion(id);
             : row.balance < 0 ? "應付 $" + formatNumber(-row.balance) : "已結清";
           ctx.fillStyle = row.balance > 0 ? "#3E7C4F" : row.balance < 0 ? "#B3402E" : "#8A8A84";
           ctx.font = font(40, true);
-          ctx.fillText(balText, 972 - ctx.measureText(balText).width, y + 52);
+          ctx.fillText(balText, 972 - ctx.measureText(balText).width, y + 74);
           y += memberRowHeight;
         });
       }
@@ -2669,7 +2669,7 @@ trackDeletion(id);
         return;
       }
       if (!sharedObj) return;
-      try { shareFirstVisitor.value = !settings.hasSeenOnboarding && !(data && data.transactions && data.transactions.length > 0); } catch (e) { shareFirstVisitor.value = false; }
+      try { shareFirstVisitor.value = !!window.__kaduFirstVisit || (!settings.hasSeenOnboarding && !(data && data.transactions && data.transactions.length > 0)); } catch (e) { shareFirstVisitor.value = !!window.__kaduFirstVisit; }
 
       try {
         const parsed =
@@ -4743,7 +4743,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.76");
+      reportWorker = new Worker("./worker.js?v=1.1.77");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -8823,9 +8823,10 @@ tx.scope = editingTx.scope;
       window.__kaduSilentTried = (window.__kaduSilentTried || 0) + 1;
       googleSilentLastTry = Date.now();
       googleSilentInFlight = true;
-      await initGoogleAuth();
+      // GIS popup 需在使用者手勢當下同步呼叫；await 初始化會失去手勢而被瀏覽器擋下，
+      // 這是更新/重開後靜默授權失敗、看起來被登出的主因。token client 已在啟動時建立。
       if (SyncService.tokenClient) SyncService.login(true);
-      else googleSilentInFlight = false;
+      else { await initGoogleAuth(); if (SyncService.tokenClient) SyncService.login(true); else googleSilentInFlight = false; }
       setTimeout(() => { googleSilentInFlight = false; }, 15000);
     };
 
@@ -11226,7 +11227,7 @@ tx.scope = editingTx.scope;
       isAppReady.value = true; window.__ledgerAppReady = true; var __ka=document.getElementById('app'); if(__ka)__ka.classList.add('kadu-ready');
       if (window.hideLedgerSkeleton) window.hideLedgerSkeleton();
       if (window.hideLedgerSplash) window.hideLedgerSplash();
-      initGoogleAuth().then(() => trySilentGoogleReauth());
+      initGoogleAuth().then(() => { trySilentGoogleReauth(); setTimeout(() => trySilentGoogleReauth(true), 1200); });
       migrateLegacyData();
       try { if (cleanupLegacyStackedTags() > 0) autoBackup(true, true); } catch (e) {}
       warnIfOtherDeviceRecentlyOperated();
