@@ -49,7 +49,7 @@ const SyncService = {
     const token = context.settings.googleToken;
     context.settings.googleToken = "";
     context.settings.googleLinked = false;
-    try { sessionStorage.removeItem("kadu_google_token"); } catch (e) {}
+    try { localStorage.removeItem("kadu_google_token"); sessionStorage.removeItem("kadu_google_token"); } catch (e) {}
     context.saveSettings(false);
     // 撤銷 Google 授權（best effort）：登出不只清本機 token
     try {
@@ -944,7 +944,7 @@ const SyncService = {
       console.warn("GDrive Sync Error", e);
       if (e.status === 401 && !(typeof navigator !== "undefined" && navigator.onLine === false)) {
         settings.googleToken = "";
-        try { sessionStorage.removeItem("kadu_google_token"); } catch (err) {}
+        try { localStorage.removeItem("kadu_google_token"); sessionStorage.removeItem("kadu_google_token"); } catch (err) {}
         saveSettings(false);
         if (isManual) alert("權限過期，請重新登入");
       } else if (isManual) {

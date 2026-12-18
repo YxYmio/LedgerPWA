@@ -1,5 +1,5 @@
-// v1.1.80 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.80";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.81 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.81";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -19,7 +19,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.80"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.81"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -964,7 +964,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 緊急停用：收據全螢幕預覽（v1.1.80）---
+    // --- 緊急停用：收據全螢幕預覽（v1.1.81）---
     // 預覽曾在還原頁面/舊快取下卡住黑屏；先完全停用，縮圖只顯示不可點。
     const previewImageUrl = ref("");
     const previewImageError = ref(false);
@@ -4745,7 +4745,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.80");
+      reportWorker = new Worker("./worker.js?v=1.1.81");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -8731,15 +8731,16 @@ tx.scope = editingTx.scope;
     };
 
         let googleSilentLastTry = 0; let googleSilentInFlight = false; let googleSilentPendingGestureAt = 0;
-    // Google token 只存 sessionStorage（同分頁/App 工作階段，更新重載不登出；
-    // 關閉 App 後失效，不寫 localStorage）。含到期時間，過期自動丟棄。
+    // Google access token 保存在本機至到期（約 1 小時，drive.file 範圍），
+    // 更新重載/關閉重開都不用重新登入；到期、登出或 401 立即清除。
     const GOOGLE_TOKEN_SESSION_KEY = "kadu_google_token";
     const restoreGoogleTokenFromSession = () => {
       try {
-        const raw = sessionStorage.getItem(GOOGLE_TOKEN_SESSION_KEY);
+        const raw = localStorage.getItem(GOOGLE_TOKEN_SESSION_KEY) || sessionStorage.getItem(GOOGLE_TOKEN_SESSION_KEY);
         if (!raw) return false;
         const parsed = JSON.parse(raw);
         if (!parsed || !parsed.token || !parsed.expiresAt || Date.now() > Number(parsed.expiresAt) - 60000) {
+          localStorage.removeItem(GOOGLE_TOKEN_SESSION_KEY);
           sessionStorage.removeItem(GOOGLE_TOKEN_SESSION_KEY);
           return false;
         }
@@ -8751,7 +8752,7 @@ tx.scope = editingTx.scope;
     const persistGoogleTokenToSession = (token, expiresInSec) => {
       try {
         const ttl = Math.max(60, Number(expiresInSec) || 3600) * 1000;
-        sessionStorage.setItem(GOOGLE_TOKEN_SESSION_KEY, JSON.stringify({ token: token, expiresAt: Date.now() + ttl }));
+        localStorage.setItem(GOOGLE_TOKEN_SESSION_KEY, JSON.stringify({ token: token, expiresAt: Date.now() + ttl }));
       } catch (e) {}
     };
     let googleAuthCancelledOnce = false;
@@ -8848,7 +8849,7 @@ tx.scope = editingTx.scope;
       if (!fromFreshGesture) return;
       if (restoreGoogleTokenFromSession() && !settings.googleToken) return;
       let tokenNearExpiry = false;
-      try { const raw = sessionStorage.getItem(GOOGLE_TOKEN_SESSION_KEY); const parsed = raw ? JSON.parse(raw) : null; tokenNearExpiry = !!(parsed && parsed.expiresAt && Number(parsed.expiresAt) - Date.now() < 5 * 60 * 1000); } catch (e) {}
+      try { const raw = localStorage.getItem(GOOGLE_TOKEN_SESSION_KEY) || sessionStorage.getItem(GOOGLE_TOKEN_SESSION_KEY); const parsed = raw ? JSON.parse(raw) : null; tokenNearExpiry = !!(parsed && parsed.expiresAt && Number(parsed.expiresAt) - Date.now() < 5 * 60 * 1000); } catch (e) {}
       if (settings.googleToken && !tokenNearExpiry) return;
       if (googleSilentInFlight || !settings.googleLinked || !navigator.onLine) return;
       if ((window.__kaduSilentTried || 0) >= 2) return;
