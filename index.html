@@ -33,11 +33,11 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>html{background:#FAFAF8}[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}html.kadu-update-reload{background:#FAFAF8}html.kadu-update-reload #dashboard-skeleton{display:none!important}html.kadu-update-reload #native-loading{display:none!important}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.81";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
+    <script>window.__KADU_INDEX_VERSION="1.1.82";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
 try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__upd&&Date.now()-__upd<30000){window.__kaduUpdateReload=true;document.documentElement.classList.add("kadu-update-reload");}sessionStorage.removeItem("kadu_update_splash_at");}catch(e){}
     if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;var __kaduReloading=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!__kaduHadController||__kaduReloading)return;try{var __last=Number(sessionStorage.getItem("kadu_sw_reload_at")||0);if(Date.now()-__last<60000)return;sessionStorage.setItem("kadu_sw_reload_at",String(Date.now()));sessionStorage.setItem("kadu_update_splash_at",String(Date.now()));}catch(e){}__kaduReloading=true;location.reload();});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.81" />
+    <link rel="manifest" href="./manifest.json?v=1.1.82" />
 
     <script>
       (function () {
@@ -52,7 +52,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.81" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.82" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -195,7 +195,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.81"></script>
+    <script src="./syncService.js?v=1.1.82"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -308,7 +308,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     class="bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-200 select-none"
   >
     <script>
-      // v1.1.81 緊急停用收據全螢幕預覽：還原頁面(bfcache)或舊 DOM 殘留時立即移除。
+      // v1.1.82 緊急停用收據全螢幕預覽：還原頁面(bfcache)或舊 DOM 殘留時立即移除。
       (function () {
         var killPreview = function () {
           try {
@@ -5566,7 +5566,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     登出
                   </button>
                 </div>
-                <p v-if="settings.googleLinked && !settings.googleToken" class="text-xs text-slate-500 dark:text-slate-400 mt-2">{{ googleRestoreHint || '登入憑證保存在這台裝置至到期（約 1 小時），更新或重新開啟不用重新登入；到期後點一下畫面會嘗試自動恢復，若瀏覽器阻擋請點「使用 Google 登入」。' }}</p>
+                <p v-if="settings.googleLinked && !settings.googleToken" class="text-xs text-slate-500 dark:text-slate-400 mt-2">{{ googleRestoreHint || '登入憑證保存在這台裝置至到期（約 1 小時），更新或重新開啟不用重新登入；到期後請點「使用 Google 登入」重新授權。' }}</p>
                 <div class="flex items-center gap-3 mt-3">
                   <button type="button" role="switch" :aria-checked="settings.isPrimaryDevice ? 'true' : 'false'" aria-label="本裝置為主要裝置" @click="settings.isPrimaryDevice = !settings.isPrimaryDevice; saveSettings(false)" class="shrink-0 rounded-full p-0.5 transition-colors" style="width:44px;height:24px;min-height:24px;flex:none" :class="settings.isPrimaryDevice ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'"><span class="block rounded-full bg-white shadow transition-transform" style="width:20px;height:20px" :class="settings.isPrimaryDevice ? 'translate-x-5' : 'translate-x-0'"></span></button>
                   <span class="text-xs text-slate-600 dark:text-slate-300"><b>本裝置為主要裝置</b>（點開關切換）：多裝置使用時，另一台最近有操作會提醒先同步（近似判斷、非即時鎖，不會阻擋編輯）；主要裝置不跳此提醒。</span>
@@ -9414,10 +9414,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.81"></script>
-    <script src="./helpers.js?v=1.1.81"></script>
-    <script src="./reports.js?v=1.1.81"></script>
-    <script src="./charts.js?v=1.1.81"></script>
-    <script src="./app.js?v=1.1.81"></script>
+    <script src="./constants.js?v=1.1.82"></script>
+    <script src="./helpers.js?v=1.1.82"></script>
+    <script src="./reports.js?v=1.1.82"></script>
+    <script src="./charts.js?v=1.1.82"></script>
+    <script src="./app.js?v=1.1.82"></script>
   </body>
 </html>

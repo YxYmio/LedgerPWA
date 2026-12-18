@@ -1,5 +1,5 @@
-// v1.1.81 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.81";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.82 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.82";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -19,7 +19,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.81"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.82"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -964,7 +964,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 緊急停用：收據全螢幕預覽（v1.1.81）---
+    // --- 緊急停用：收據全螢幕預覽（v1.1.82）---
     // 預覽曾在還原頁面/舊快取下卡住黑屏；先完全停用，縮圖只顯示不可點。
     const previewImageUrl = ref("");
     const previewImageError = ref(false);
@@ -4745,7 +4745,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.81");
+      reportWorker = new Worker("./worker.js?v=1.1.82");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -8827,10 +8827,6 @@ tx.scope = editingTx.scope;
         saveSettings(false);
         syncWithGoogleDrive(false);
       });
-      if (googleSilentPendingGestureAt && Date.now() - googleSilentPendingGestureAt < 3000 && navigator.userActivation && navigator.userActivation.isActive) {
-        googleSilentPendingGestureAt = 0;
-        trySilentGoogleReauth(true);
-      }
     };
 
     const handleGoogleAuth = async () => {
@@ -8843,30 +8839,6 @@ tx.scope = editingTx.scope;
         alert("⚠️ Google 登入元件尚未載入，請稍候幾秒再試；若持續失敗，請重新整理畫面（App 請完全關閉後重新開啟）。");
       }
     };
-    const trySilentGoogleReauth = (fromFreshGesture) => {
-      // GIS prompt:none 仍會開授權視窗；沒有新鮮手勢時呼叫會閃出帶 X 的空白視窗，
-      // 因此 pageshow/focus/visibility/online 絕不觸發，只接受當下 click/keydown。
-      if (!fromFreshGesture) return;
-      if (restoreGoogleTokenFromSession() && !settings.googleToken) return;
-      let tokenNearExpiry = false;
-      try { const raw = localStorage.getItem(GOOGLE_TOKEN_SESSION_KEY) || sessionStorage.getItem(GOOGLE_TOKEN_SESSION_KEY); const parsed = raw ? JSON.parse(raw) : null; tokenNearExpiry = !!(parsed && parsed.expiresAt && Number(parsed.expiresAt) - Date.now() < 5 * 60 * 1000); } catch (e) {}
-      if (settings.googleToken && !tokenNearExpiry) return;
-      if (googleSilentInFlight || !settings.googleLinked || !navigator.onLine) return;
-      if ((window.__kaduSilentTried || 0) >= 2) return;
-      if (Date.now() - googleSilentLastTry < 10000) return;
-      if (!SyncService.tokenClient) {
-        googleSilentPendingGestureAt = Date.now();
-        initGoogleAuth();
-        return;
-      }
-      googleSilentInFlight = true;
-      const started = SyncService.login(true);
-      if (!started) { googleSilentInFlight = false; googleRestoreHint.value = "瀏覽器阻擋了自動恢復登入，請點「使用 Google 登入」。"; return; }
-      window.__kaduSilentTried = (window.__kaduSilentTried || 0) + 1;
-      googleSilentLastTry = Date.now();
-      setTimeout(() => { googleSilentInFlight = false; }, 8000);
-    };
-
     const handleGoogleSignout = () => {
       googleRestoreHint.value = ""; window.__kaduSilentTried = 0;
       SyncService.logout({ settings, saveSettings });
@@ -11320,13 +11292,7 @@ tx.scope = editingTx.scope;
       window.addEventListener("pagehide", () => stopVoiceRecognition(true));
       window.addEventListener("beforeunload", () => stopVoiceRecognition(true));
       window.addEventListener("blur", () => stopVoiceRecognition(true));
-      ["click", "keydown"].forEach((ev) => window.addEventListener(ev, (event) => {
-        const target = event && event.target;
-        const button = target && target.closest ? target.closest("button") : null;
-        if (button && /Google 登入/.test(button.textContent || "")) return;
-        if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName || "")) return;
-        trySilentGoogleReauth(true);
-      }, { passive: true, capture: true }));
+      // 不在一般功能點擊時啟動 Google 授權視窗，避免更新後第一次點選單/功能區閃爍。
       window.addEventListener("online", () => restoreGoogleTokenFromSession());
       window.addEventListener("keydown", (event) => {
         if (event.key === "Escape" && previewImageUrl.value) closeImagePreview();
