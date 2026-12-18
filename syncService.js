@@ -67,12 +67,7 @@ const SyncService = {
       delete cloudData._kaduBookId; delete cloudData._kaduBookName;
     }
     if (data && typeof data === "object") { delete data._kaduBookId; }
-    // 多裝置 heartbeat：雲端是別台裝置操作時記下，供 App 提醒先同步（近似、非鎖）。
-    if (cloudData && cloudData._kaduHeartbeat && cloudData._kaduHeartbeat.deviceId &&
-        (!data._kaduHeartbeat || cloudData._kaduHeartbeat.deviceId !== data._kaduHeartbeat.deviceId)) {
-      data._kaduRemoteHeartbeat = cloudData._kaduHeartbeat;
-    }
-    if (cloudData) delete cloudData._kaduHeartbeat;
+    if (cloudData) delete cloudData._kaduHeartbeat; delete data._kaduHeartbeat; delete data._kaduRemoteHeartbeat;
     const mergeStrArray = (a, b) => Array.from(new Set([...(a || []), ...(b || [])]));
     const deleted = new Set(mergeStrArray(data.deleted_ids, cloudData.deleted_ids));
     const deletedIdTimes = {};
@@ -580,7 +575,7 @@ const SyncService = {
       const bookMeta = (settings.booksIndex || []).find((b) => b && b.id === currentBookId.value);
       const payload = Object.assign({}, data, { receipt_images: receiptImages, _kaduBookId: String(currentBookId.value), _kaduBookName: bookMeta && bookMeta.name ? bookMeta.name : "" });
       delete payload._kaduRemoteHeartbeat;
-      payload._kaduHeartbeat = { deviceId: settings.deviceId || "", lastOpAt: Date.now(), primary: !!settings.isPrimaryDevice };
+      delete payload._kaduHeartbeat;
       if (!isAdvancedEncryption() && (!cloudEncrypted || allowPlainDriveMigration()))
         return JSON.stringify(payload);
       if (!hasEncryptionSession()) {
