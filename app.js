@@ -1,5 +1,5 @@
-// v1.1.79 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.79";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1")}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.80 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.80";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -19,7 +19,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.79"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.80"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -156,6 +156,7 @@ if (deadline && today && deadline < today) return { pct: pct, label: "已逾期"
 if (deadline) return { pct: pct, label: "進行中", overdue: false};
 return { pct: pct, label: "未設期限", overdue: false};
 };
+    const googleRestoreHint = ref("");
     const syncStatusText = computed(() => {
       if (!isOnline.value) return "離線";
       if (isSyncing.value) return "同步中";
@@ -963,7 +964,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 緊急停用：收據全螢幕預覽（v1.1.79）---
+    // --- 緊急停用：收據全螢幕預覽（v1.1.80）---
     // 預覽曾在還原頁面/舊快取下卡住黑屏；先完全停用，縮圖只顯示不可點。
     const previewImageUrl = ref("");
     const previewImageError = ref(false);
@@ -4744,7 +4745,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.79");
+      reportWorker = new Worker("./worker.js?v=1.1.80");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -8729,7 +8730,7 @@ tx.scope = editingTx.scope;
       return true;
     };
 
-        let googleSilentLastTry = 0; let googleSilentInFlight = false;
+        let googleSilentLastTry = 0; let googleSilentInFlight = false; let googleSilentPendingGestureAt = 0;
     // Google token 只存 sessionStorage（同分頁/App 工作階段，更新重載不登出；
     // 關閉 App 後失效，不寫 localStorage）。含到期時間，過期自動丟棄。
     const GOOGLE_TOKEN_SESSION_KEY = "kadu_google_token";
@@ -8798,8 +8799,11 @@ tx.scope = editingTx.scope;
       SyncService.init(settings.googleClientId, (res) => {
         googleSilentInFlight = false;
         if (!res || res.error) {
-          // 靜默失敗不跳警告、不清 googleLinked，設定頁顯示未登入即可。
-          if (res && res.silent) return;
+          // 靜默失敗不跳警告、不清 googleLinked；只在設定頁說明瀏覽器限制。
+          if (res && res.silent) {
+            googleRestoreHint.value = "瀏覽器阻擋了自動恢復登入（常見於更新或重新開啟後），請點「使用 Google 登入」完成一次授權。";
+            return;
+          }
           const code = res && res.error ? String(res.error) : "";
           if (code === "popup_closed" || code === "popup_failed_to_open" || code === "popup_failed") {
             // 取消/返回後舊授權狀態可能卡住：重建 token client，下次重試才乾淨。
@@ -8814,6 +8818,7 @@ tx.scope = editingTx.scope;
           );
         }
         googleAuthCancelledOnce = false;
+        googleRestoreHint.value = "";
         window.__kaduSilentTried = 0;
         settings.googleToken = res.access_token;
         settings.googleLinked = true;
@@ -8821,6 +8826,10 @@ tx.scope = editingTx.scope;
         saveSettings(false);
         syncWithGoogleDrive(false);
       });
+      if (googleSilentPendingGestureAt && Date.now() - googleSilentPendingGestureAt < 3000 && navigator.userActivation && navigator.userActivation.isActive) {
+        googleSilentPendingGestureAt = 0;
+        trySilentGoogleReauth(true);
+      }
     };
 
     const handleGoogleAuth = async () => {
@@ -8833,29 +8842,32 @@ tx.scope = editingTx.scope;
         alert("⚠️ Google 登入元件尚未載入，請稍候幾秒再試；若持續失敗，請重新整理畫面（App 請完全關閉後重新開啟）。");
       }
     };
-    const trySilentGoogleReauth = async (force) => {
-      if (settings.googleToken) return;
-      if (restoreGoogleTokenFromSession()) { syncWithGoogleDrive(false); return; }
+    const trySilentGoogleReauth = (fromFreshGesture) => {
+      // GIS prompt:none 仍會開授權視窗；沒有新鮮手勢時呼叫會閃出帶 X 的空白視窗，
+      // 因此 pageshow/focus/visibility/online 絕不觸發，只接受當下 click/keydown。
+      if (!fromFreshGesture) return;
+      if (restoreGoogleTokenFromSession() && !settings.googleToken) return;
+      let tokenNearExpiry = false;
+      try { const raw = sessionStorage.getItem(GOOGLE_TOKEN_SESSION_KEY); const parsed = raw ? JSON.parse(raw) : null; tokenNearExpiry = !!(parsed && parsed.expiresAt && Number(parsed.expiresAt) - Date.now() < 5 * 60 * 1000); } catch (e) {}
+      if (settings.googleToken && !tokenNearExpiry) return;
       if (googleSilentInFlight || !settings.googleLinked || !navigator.onLine) return;
-      // prompt:none 無手勢時在手機會閃帳號畫面或被擋，看起來像被登出；
-      // 只在使用者手勢當下嘗試。force 僅供 online 後已有互動的情境。
-      if (!window.__kaduUserInteracted) return;
-      if ((window.__kaduSilentTried || 0) >= 5) return;
+      if ((window.__kaduSilentTried || 0) >= 2) return;
       if (Date.now() - googleSilentLastTry < 10000) return;
       if (!SyncService.tokenClient) {
-        // 尚未建立 client 時先初始化，不消耗嘗試次數；下一次手勢再同步呼叫。
+        googleSilentPendingGestureAt = Date.now();
         initGoogleAuth();
         return;
       }
       googleSilentInFlight = true;
       const started = SyncService.login(true);
-      if (!started) { googleSilentInFlight = false; return; }
+      if (!started) { googleSilentInFlight = false; googleRestoreHint.value = "瀏覽器阻擋了自動恢復登入，請點「使用 Google 登入」。"; return; }
       window.__kaduSilentTried = (window.__kaduSilentTried || 0) + 1;
       googleSilentLastTry = Date.now();
       setTimeout(() => { googleSilentInFlight = false; }, 8000);
     };
 
     const handleGoogleSignout = () => {
+      googleRestoreHint.value = ""; window.__kaduSilentTried = 0;
       SyncService.logout({ settings, saveSettings });
     };
 
@@ -11302,14 +11314,19 @@ tx.scope = editingTx.scope;
       } catch (e) {}
       try { window.history.replaceState({ kaduTab: activeTab.value }, "", window.location.pathname + window.location.search); } catch (e) {}
       forceRemoveReceiptPreview();
-      window.addEventListener("pageshow", () => { forceRemoveReceiptPreview(); resetAllSwipeRowsSoon(); trySilentGoogleReauth(); });
-      document.addEventListener("visibilitychange", () => { if (document.hidden) stopVoiceRecognition(true); else { resetAllSwipeRowsSoon(); trySilentGoogleReauth(); } });
+      window.addEventListener("pageshow", () => { forceRemoveReceiptPreview(); resetAllSwipeRowsSoon(); restoreGoogleTokenFromSession(); });
+      document.addEventListener("visibilitychange", () => { if (document.hidden) stopVoiceRecognition(true); else { resetAllSwipeRowsSoon(); restoreGoogleTokenFromSession(); } });
       window.addEventListener("pagehide", () => stopVoiceRecognition(true));
       window.addEventListener("beforeunload", () => stopVoiceRecognition(true));
       window.addEventListener("blur", () => stopVoiceRecognition(true));
-      ["pointerdown", "keydown", "touchstart"].forEach((ev) => window.addEventListener(ev, () => { if (!window.__kaduUserInteracted) { window.__kaduUserInteracted = true; trySilentGoogleReauth(); } }, { passive: true }));
-      window.addEventListener("online", () => trySilentGoogleReauth());
-      window.addEventListener("focus", () => trySilentGoogleReauth());
+      ["click", "keydown"].forEach((ev) => window.addEventListener(ev, (event) => {
+        const target = event && event.target;
+        const button = target && target.closest ? target.closest("button") : null;
+        if (button && /Google 登入/.test(button.textContent || "")) return;
+        if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName || "")) return;
+        trySilentGoogleReauth(true);
+      }, { passive: true, capture: true }));
+      window.addEventListener("online", () => restoreGoogleTokenFromSession());
       window.addEventListener("keydown", (event) => {
         if (event.key === "Escape" && previewImageUrl.value) closeImagePreview();
       });
@@ -11337,6 +11354,7 @@ tx.scope = editingTx.scope;
 
       // 1. 先載入本機設定檔 (確認是否有開啟 PIN 碼)
       loadSettings();
+      if (!settings.pinEnabled) initGoogleAuth();
       setInterval(() => { if (dataLoaded.value && !encryptedBackupLocked.value) runAutoTasks(); }, 60000);
 
       // 初始化套用主題
@@ -11379,9 +11397,13 @@ tx.scope = editingTx.scope;
         isAppReady.value = true; window.__ledgerAppReady = true; var __ka=document.getElementById('app'); if(__ka)__ka.classList.add('kadu-ready');
         if (window.hideLedgerSplash) window.hideLedgerSplash();
       } else {
-        // 先以總覽骨架承接 splash，資料就緒或加密鎖定時由 initData 收掉。
-        if (window.showLedgerSkeleton) window.showLedgerSkeleton();
-        if (window.hideLedgerSplash) window.hideLedgerSplash();
+        if (window.__kaduUpdateReload) {
+          // 更新重載只保留單層 splash 到資料就緒，避免 splash→骨架→總覽連續閃爍。
+          if (window.hideLedgerSkeleton) window.hideLedgerSkeleton();
+        } else {
+          if (window.showLedgerSkeleton) window.showLedgerSkeleton();
+          if (window.hideLedgerSplash) window.hideLedgerSplash();
+        }
         initData();
       }
     });
@@ -11411,6 +11433,7 @@ tx.scope = editingTx.scope;
       resetPin,
       syncStatus,
       syncStatusText,
+      googleRestoreHint,
       isOnline,
       saveToast,
       persistentNotice,
