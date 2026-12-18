@@ -1,5 +1,5 @@
-// v1.1.77 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.77";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1")}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.78 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.78";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1")}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -19,7 +19,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.77"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.78"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -963,7 +963,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 緊急停用：收據全螢幕預覽（v1.1.77）---
+    // --- 緊急停用：收據全螢幕預覽（v1.1.78）---
     // 預覽曾在還原頁面/舊快取下卡住黑屏；先完全停用，縮圖只顯示不可點。
     const previewImageUrl = ref("");
     const previewImageError = ref(false);
@@ -1080,7 +1080,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const closeSharedSettlementModal = () => {
       showSharedSettlementModal.value = false;
       sharedData.value = null;
-      try { delete window.__kaduSharedParam; } catch (e) { window.__kaduSharedParam = null; }
+      try { delete window.__kaduSharedParam; sessionStorage.removeItem("kadu_shared_param_pending"); } catch (e) { window.__kaduSharedParam = null; }
       // LINE 分享連結首次訪客：關閉分帳明細後接歡迎/首次登入引導；老使用者直接回 App。
       try {
         const hasTx = data && data.transactions && data.transactions.length > 0;
@@ -2661,7 +2661,8 @@ trackDeletion(id);
     const checkSharedUrl = async () => {
       const params = new URLSearchParams(window.location.search);
       const hashParams = new URLSearchParams(String(window.location.hash || "").replace(/^#/, ""));
-      const sharedObj = hashParams.get("s") || window.__kaduSharedParam || params.get("s") || params.get("shared");
+      let pendingShared = null; try { pendingShared = sessionStorage.getItem("kadu_shared_param_pending"); } catch (e) {}
+      const sharedObj = hashParams.get("s") || window.__kaduSharedParam || params.get("s") || params.get("shared") || pendingShared;
       if (sharedObj && sharedObj.length > 120000) {
         sharedData.value = { n: "分享連結過大，無法讀取", r: [], s: [], error: true };
         showSharedSettlementModal.value = true;
@@ -4743,7 +4744,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.77");
+      reportWorker = new Worker("./worker.js?v=1.1.78");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -8990,7 +8991,7 @@ tx.scope = editingTx.scope;
         allBooksSyncBusy = false;
       }
     };
-    const syncWithGoogleDrive = async (isManual = false) => {
+    const doSyncWithGoogleDrive = async (isManual = false) => {
       if (encryptedBackupLocked.value || !dataLoaded.value) {
         syncStatus.value = "warning";
         if (isManual) alert("⚠️ 本機加密備份尚未解鎖，已取消同步，避免空白資料覆寫雲端或本機備份。");
@@ -9005,6 +9006,19 @@ tx.scope = editingTx.scope;
         saveSettings(false);
         await syncOtherBooks(isManual);
         if (isManual) showSaveToast("全部帳本已同步");
+      }
+    };
+    let googleSyncInFlight = null;
+    let googleSyncQueuedManual = false;
+    const syncWithGoogleDrive = async (isManual = false) => {
+      if (googleSyncInFlight) {
+        if (isManual) { googleSyncQueuedManual = true; showSaveToast("同步進行中，完成後會再同步一次"); }
+        return googleSyncInFlight;
+      }
+      googleSyncInFlight = doSyncWithGoogleDrive(isManual);
+      try { await googleSyncInFlight; } finally {
+        googleSyncInFlight = null;
+        if (googleSyncQueuedManual) { googleSyncQueuedManual = false; syncWithGoogleDrive(true); }
       }
     };
 
@@ -11238,7 +11252,7 @@ tx.scope = editingTx.scope;
       if (data.transactions && data.transactions.length > 0 && !settings.hasSeenOnboarding) {
         settings.hasSeenOnboarding = true;
         saveSettings(false);
-      } else if (!settings.hasSeenOnboarding && !window.__kaduSharedParam && !showSharedSettlementModal.value) {
+      } else if (!settings.hasSeenOnboarding && !window.__kaduSharedParam && !showSharedSettlementModal.value && !(function(){try{return !!sessionStorage.getItem("kadu_shared_param_pending")}catch(e){return false}})()) {
         // 分享連結開啟時直接看分帳明細，不跳歡迎視窗。
         showOnboardingModal.value = true;
       }
@@ -11256,7 +11270,9 @@ tx.scope = editingTx.scope;
       // 分享連結在 hash（#s=）：先記下再 replaceState，否則參數被抹掉只剩歡迎視窗。
       try {
         const __hp = new URLSearchParams(String(window.location.hash || "").replace(/^#/, ""));
-        if (__hp.get("s")) window.__kaduSharedParam = __hp.get("s");
+        const __qp = new URLSearchParams(window.location.search || "");
+        const __sharedParam = __hp.get("s") || __qp.get("s") || sessionStorage.getItem("kadu_shared_param_pending");
+        if (__sharedParam) { window.__kaduSharedParam = __sharedParam; sessionStorage.setItem("kadu_shared_param_pending", __sharedParam); }
       } catch (e) {}
       try { window.history.replaceState({ kaduTab: activeTab.value }, "", window.location.pathname + window.location.search); } catch (e) {}
       forceRemoveReceiptPreview();
