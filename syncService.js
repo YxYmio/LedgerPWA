@@ -689,14 +689,16 @@ const SyncService = {
           let result = null;
           try { result = text ? JSON.parse(text) : null; } catch (e) { result = text; }
           if (!res.ok) {
-            const error = new Error(label + "失敗（HTTP " + res.status + "）");
+            const detail = result && result.error ? String(result.error.message || (result.error.errors && result.error.errors[0] && result.error.errors[0].reason) || "") : "";
+            const error = new Error(label + "失敗（HTTP " + res.status + (detail ? "：" + detail.slice(0, 120) : "") + "）");
             error.status = res.status;
+            error.detail = detail;
             throw error;
           }
           return { result: result, status: res.status };
         } catch (e) {
           lastError = e;
-          const retryable = e && (e.isSyncTimeout || !e.status || e.status >= 500);
+          const retryable = e && (e.isSyncTimeout || !e.status || e.status >= 500 || (e.status === 403 && /rate|quota|userRateLimit/i.test(String(e.detail || e.message || ""))));
           if (!retryable || attempt === 1) throw e;
           await new Promise((r) => setTimeout(r, 800));
         }
@@ -719,13 +721,33 @@ const SyncService = {
     };
     const assertFetchOk = async (res, action) => {
       if (!res || !res.ok) {
+        let detail = "";
+        try { const t = res ? await res.text() : ""; const j = t ? JSON.parse(t) : null; detail = j && j.error ? String(j.error.message || "") : ""; } catch (e) {}
         const error = new Error(
-          action + "失敗" + (res ? "（HTTP " + res.status + "）" : ""),
+          action + "失敗" + (res ? "（HTTP " + res.status + (detail ? "：" + detail.slice(0, 120) : "") + "）" : ""),
         );
         error.status = res ? res.status : 0;
+        error.detail = detail;
         throw error;
       }
       return res;
+    };
+    // 上傳（PATCH 覆寫同一檔／POST 建立）遇網路中斷、逾時、5xx、403 限流自動重試一次，
+    // 每次重建 body（FormData/Blob 不重用）；其他錯誤直接拋出並帶 HTTP 細節供診斷。
+    const fetchUploadWithRetry = async (url, makeOptions, action) => {
+      let lastError = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const res = await fetchWithTimeout(url, await makeOptions(), action);
+          return await assertFetchOk(res, action);
+        } catch (e) {
+          lastError = e;
+          const retryable = e && (e.isSyncTimeout || !e.status || e.status >= 500 || (e.status === 403 && /rate|quota|userRateLimit/i.test(String(e.detail || e.message || ""))));
+          if (!retryable || attempt === 1) throw e;
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+      }
+      throw lastError;
     };
     const assertGapiResult = (res, action) => {
       if (!res || !res.result || res.result.error) {
@@ -863,8 +885,9 @@ const SyncService = {
               conflict.isSyncConflict = true;
               throw conflict;
             }
-            await assertFetchOk(
-              await fetchWithTimeout(`https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media`, {
+            await fetchUploadWithRetry(
+              `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media`,
+              async () => ({
                 method: "PATCH",
                 headers: { Authorization: `Bearer ${settings.googleToken}`, "Content-Type": "application/json" },
                 body: await buildUploadBody(),
@@ -882,33 +905,16 @@ const SyncService = {
         }
         syncStatus.value = "ok";
       } else {
-        let form = new FormData();
-        form.append(
-          "metadata",
-          new Blob(
-            [
-              JSON.stringify({
-                name: currentFileName,
-                mimeType: "application/json",
-                appProperties: { kaduBookId: String(currentBookId.value) },
-              }),
-            ],
-            { type: "application/json" },
-          ),
-        );
-        form.append(
-          "file",
-          new Blob([await buildUploadBody()], { type: "application/json" }),
-        );
-        let res = await fetchWithTimeout(
+        let res = await fetchUploadWithRetry(
           "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart",
-          {
-            method: "POST",
-            headers: { Authorization: `Bearer ${settings.googleToken}` },
-            body: form,
+          async () => {
+            let form = new FormData();
+            form.append("metadata", new Blob([JSON.stringify({ name: currentFileName, mimeType: "application/json", appProperties: { kaduBookId: String(currentBookId.value) } })], { type: "application/json" }));
+            form.append("file", new Blob([await buildUploadBody()], { type: "application/json" }));
+            return { method: "POST", headers: { Authorization: `Bearer ${settings.googleToken}` }, body: form };
           },
+          "建立雲端備份",
         );
-        await assertFetchOk(res, "建立雲端備份");
         let result = await res.json();
         if (!result || !result.id) {
           throw new Error("建立雲端備份失敗：回應缺少檔案 ID");
@@ -938,6 +944,7 @@ const SyncService = {
       console.warn("GDrive Sync Error", e);
       if (e.status === 401 && !(typeof navigator !== "undefined" && navigator.onLine === false)) {
         settings.googleToken = "";
+        try { sessionStorage.removeItem("kadu_google_token"); } catch (err) {}
         saveSettings(false);
         if (isManual) alert("權限過期，請重新登入");
       } else if (isManual) {
@@ -954,7 +961,7 @@ const SyncService = {
                 ? "⚠️ PIN 尚未解鎖，已停止同步，未上傳明文資料。"
               : e && e.isSyncTimeout
                 ? "⚠️ 同步逾時已停止，本機資料已保留，Google 連結未取消。請確認網路後再按一次立即同步。"
-                : "⚠️ Google Drive 同步失敗，本機資料已保留，請稍後再試。",
+                : "⚠️ Google Drive 同步失敗，本機資料已保留，請稍後再試。" + (e && e.message ? "（" + String(e.message).slice(0, 160) + "）" : ""),
         );
       }
     } finally {
