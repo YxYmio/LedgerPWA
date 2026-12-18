@@ -1,5 +1,5 @@
-// v1.1.87 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.87";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.88 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.88";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -19,7 +19,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.87"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.88"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -117,6 +117,24 @@ const app = createApp({
     });
     const syncStatus = ref("offline");
     const isOnline = ref(typeof navigator === "undefined" || navigator.onLine !== false);
+    const showNotificationCenter = ref(false);
+    const dismissedDashboardReminders = ref((() => {
+      try {
+        const parsed = JSON.parse(localStorage.getItem("kadu_dashboard_reminders_dismissed") || "{}");
+        return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+      } catch (e) { return {}; }
+    })());
+    const dismissDashboardReminder = (id) => {
+      if (!id) return;
+      const today = typeof getLocalISODate === "function" ? getLocalISODate() : new Date().toISOString().substring(0, 10);
+      const next = {};
+      Object.keys(dismissedDashboardReminders.value || {}).forEach((key) => {
+        if (dismissedDashboardReminders.value[key] === today) next[key] = today;
+      });
+      next[id] = today;
+      dismissedDashboardReminders.value = next;
+      try { localStorage.setItem("kadu_dashboard_reminders_dismissed", JSON.stringify(next)); } catch (e) {}
+    };
     const saveToast = ref("");
     let saveToastTimer = null;
     const showSaveToast = (msg) => {
@@ -963,7 +981,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 收據圖片放大預覽（v1.1.87 安全恢復）---
+    // --- 收據圖片放大預覽（v1.1.88 安全恢復）---
     // 防卡住原則：彈窗在 #app 內由 Vue 控制、狀態不持久化、只開真實可解碼圖片、
     // X／背景／Esc／返回鍵皆可關閉、壞圖不開啟、還原頁面(pageshow)自動關閉。
     const previewImageUrl = ref("");
@@ -4371,6 +4389,37 @@ trackDeletion(id);
       };
     });
 
+    const notificationItems = computed(() => {
+      const items = [];
+      const today = getLocalISODate();
+      if (showInstallBanner.value) items.push({ id: "install", title: "安裝卡度記帳", body: "將卡度記帳安裝至桌面，享受秒開速度與全螢幕。", action: "install", dashboard: false });
+      if (!settings.googleLinked) items.push({ id: "local-bookkeeping", title: "本機記帳中", body: "Google 備份／同步是選用功能，建議一週同步一次。", action: "settings", dashboard: false });
+      if (backupReminder.value) items.push({ id: "json-backup", title: "JSON 備份提醒", body: backupReminderText.value, action: "settings", dashboard: false });
+      if (googleWeeklySyncDue.value) items.push({ id: "weekly-sync", title: "每週同步提醒", body: googleWeeklySyncText.value + "（" + lastGoogleSyncLabel.value + "）", action: "settings", dashboard: false });
+      if (creditCardReminders.value && creditCardReminders.value.length) {
+        const lines = creditCardReminders.value.map((cycle) => cycle.accountName + "｜" + (cycle.isOverdue ? "已逾期" : (cycle.daysUntilDue === 0 ? "今天到期" : cycle.daysUntilDue + " 天後到期")) + "（" + cycle.dueDate + "）$" + displayAmount(cycle.remainingAmount));
+        const fingerprint = creditCardReminders.value.map((cycle) => cycle.accountId + ":" + cycle.dueDate + ":" + cycle.remainingAmount).join("|");
+        items.push({ id: "credit-card:" + fingerprint, title: "信用卡繳費提醒", body: lines.join("；"), action: "dashboard", dashboard: true });
+      }
+      if (upcomingBillsTotal.value > 0) items.push({ id: "payable-30:" + today + ":" + upcomingBillsTotal.value, title: "30 天內應繳", body: "未來 30 天應繳 $" + displayAmount(upcomingBillsTotal.value) + "，活存 $" + displayAmount(totalLiquidAssets.value) + (cashflowWarning.value ? "，請留意現金流風險。" : "，現金充足。"), action: "dashboard", dashboard: true });
+      if (showDailyReminder.value) items.push({ id: "no-entry:" + today, title: "今天還沒記帳", body: "點此快速記一筆。", action: "entry", dashboard: true });
+      if (!isOnline.value) items.push({ id: "offline:" + today, title: "目前離線", body: "資料存在手機，連上網路後自動同步。", action: "dashboard", dashboard: true });
+      if (isOnline.value && (syncStatus.value === "warning" || syncStatus.value === "error")) items.push({ id: "sync-warning:" + today + ":" + syncStatus.value, title: "同步需要處理", body: syncStatusText.value + "，點此前往設定檢查同步。", action: "settings", dashboard: true });
+      if (dashboardInsights.value && dashboardInsights.value.anomaly) {
+        const anomaly = dashboardInsights.value.anomaly;
+        items.push({ id: "anomaly:" + today + ":" + anomaly.category + ":" + anomaly.diff, title: "異常支出提醒", body: anomaly.category + "比上月多 " + anomaly.pct + "%（+$" + displayAmount(anomaly.diff) + "）。", action: "dashboard", dashboard: true });
+      }
+      return items;
+    });
+    const notificationCount = computed(() => notificationItems.value.length);
+    const dashboardReminderItems = computed(() => notificationItems.value.filter((item) => item.dashboard && !dismissedDashboardReminders.value[item.id]));
+    const openNotificationItem = (item) => {
+      if (!item) return;
+      showNotificationCenter.value = false;
+      if (item.action === "install") { installPWA(); return; }
+      if (item.action === "entry" || item.action === "settings" || item.action === "dashboard") changeTab(item.action);
+    };
+
     const sortedTransactions = computed(() => {
       return (data.transactions || []).slice().sort((a, b) => {
         let d1 = a && a.date ? a.date : "";
@@ -4775,7 +4824,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.87");
+      reportWorker = new Worker("./worker.js?v=1.1.88");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -11288,7 +11337,7 @@ tx.scope = editingTx.scope;
     // 加入以下初始化邏輯：
     onMounted(() => {
       // 啟動強制關閉殘留 modal，避免還原頁面卡白畫面
-      try{showAddAccountModal.value=false}catch(e){}; try{showAddFixedAssetModal.value=false}catch(e){}; try{showAddGoalModal.value=false}catch(e){}; try{showAddLoanModal.value=false}catch(e){}; try{showDeleteTxModal.value=false}catch(e){}; try{showDisposalModal.value=false}catch(e){}; try{showDividendSyncModal.value=false}catch(e){}; try{showEditAccountModal.value=false}catch(e){}; try{showEditBookModal.value=false}catch(e){}; try{showEditFAModal.value=false}catch(e){}; try{showGroupSettleLedgerModal.value=false}catch(e){}; try{showGroupSplitProjectModal.value=false}catch(e){}; try{showGroupSplitRecordModal.value=false}catch(e){}; try{showHistoryFilterPanel.value=false}catch(e){}; try{showImportModeModal.value=false}catch(e){}; try{showInitialStockModal.value=false}catch(e){}; try{showInstallBanner.value=false}catch(e){}; try{showInstallmentModal.value=false}catch(e){}; try{showManualStockModal.value=false}catch(e){}; try{showNewBookModal.value=false}catch(e){}; try{showOnboardingModal.value=false}catch(e){}; try{showPinRecoverySetup.value=false}catch(e){}; try{showProjectBudgetModal.value=false}catch(e){}; try{showQAModal.value=false}catch(e){}; try{showRateModal.value=false}catch(e){}; try{showRecoveryUnlock.value=false}catch(e){}; try{showRefundModal.value=false}catch(e){}; try{showReimburseModal.value=false}catch(e){}; try{showResetModal.value=false}catch(e){}; try{showRolloverModal.value=false}catch(e){}; try{showScannerModal.value=false}catch(e){}; try{showShareOptionsModal.value=false}catch(e){}; try{showSharedSettlementModal.value=false}catch(e){}; try{showUpdateGoalModal.value=false}catch(e){};
+      try{showAddAccountModal.value=false}catch(e){}; try{showAddFixedAssetModal.value=false}catch(e){}; try{showAddGoalModal.value=false}catch(e){}; try{showAddLoanModal.value=false}catch(e){}; try{showDeleteTxModal.value=false}catch(e){}; try{showDisposalModal.value=false}catch(e){}; try{showDividendSyncModal.value=false}catch(e){}; try{showEditAccountModal.value=false}catch(e){}; try{showEditBookModal.value=false}catch(e){}; try{showEditFAModal.value=false}catch(e){}; try{showGroupSettleLedgerModal.value=false}catch(e){}; try{showGroupSplitProjectModal.value=false}catch(e){}; try{showGroupSplitRecordModal.value=false}catch(e){}; try{showHistoryFilterPanel.value=false}catch(e){}; try{showImportModeModal.value=false}catch(e){}; try{showInitialStockModal.value=false}catch(e){}; try{showInstallBanner.value=false}catch(e){}; try{showNotificationCenter.value=false}catch(e){}; try{showInstallmentModal.value=false}catch(e){}; try{showManualStockModal.value=false}catch(e){}; try{showNewBookModal.value=false}catch(e){}; try{showOnboardingModal.value=false}catch(e){}; try{showPinRecoverySetup.value=false}catch(e){}; try{showProjectBudgetModal.value=false}catch(e){}; try{showQAModal.value=false}catch(e){}; try{showRateModal.value=false}catch(e){}; try{showRecoveryUnlock.value=false}catch(e){}; try{showRefundModal.value=false}catch(e){}; try{showReimburseModal.value=false}catch(e){}; try{showResetModal.value=false}catch(e){}; try{showRolloverModal.value=false}catch(e){}; try{showScannerModal.value=false}catch(e){}; try{showShareOptionsModal.value=false}catch(e){}; try{showSharedSettlementModal.value=false}catch(e){}; try{showUpdateGoalModal.value=false}catch(e){};
       // 分享連結在 hash（#s=）：先記下再 replaceState，否則參數被抹掉只剩歡迎視窗。
       try {
         const __hp = new URLSearchParams(String(window.location.hash || "").replace(/^#/, ""));
@@ -11708,6 +11757,12 @@ groupedPaginatedTransactions,
       dashboardBudgets,
       budgetStats,
       dashboardInsights,
+      showNotificationCenter,
+      notificationItems,
+      notificationCount,
+      dashboardReminderItems,
+      dismissDashboardReminder,
+      openNotificationItem,
       investmentInsights,
       stockQuoteFailures,
       touchBudget,
