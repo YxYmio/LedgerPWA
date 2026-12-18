@@ -33,11 +33,11 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>html{background:#FAFAF8}[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}html.kadu-update-reload{background:#FAFAF8}html.kadu-update-reload #dashboard-skeleton{display:none!important}html.kadu-update-reload #native-loading{display:none!important}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.87";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
+    <script>window.__KADU_INDEX_VERSION="1.1.88";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
 try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__upd&&Date.now()-__upd<30000){window.__kaduUpdateReload=true;document.documentElement.classList.add("kadu-update-reload");}sessionStorage.removeItem("kadu_update_splash_at");}catch(e){}
     if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;var __kaduReloading=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!__kaduHadController||__kaduReloading)return;try{var __last=Number(sessionStorage.getItem("kadu_sw_reload_at")||0);if(Date.now()-__last<60000)return;sessionStorage.setItem("kadu_sw_reload_at",String(Date.now()));sessionStorage.setItem("kadu_update_splash_at",String(Date.now()));}catch(e){}__kaduReloading=true;location.reload();});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.87" />
+    <link rel="manifest" href="./manifest.json?v=1.1.88" />
 
     <script>
       (function () {
@@ -52,7 +52,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.87" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.88" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -195,7 +195,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.87"></script>
+    <script src="./syncService.js?v=1.1.88"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -821,11 +821,20 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
           <!-- 中間自動推開的空白區域 (已預設受到 header 的點擊事件涵蓋) -->
           <div class="flex-1 h-full"></div>
 
-          <div class="flex gap-4 flex-shrink-0 items-center">
+          <div class="flex gap-2 flex-shrink-0 items-center">
             <!-- 加上 .stop 防止點擊同步按鈕時觸發返回總覽 -->
             <span class="hidden sm:inline text-xs font-bold text-white">{{
               syncStatusText
             }}</span>
+            <button
+              @click.stop="showNotificationCenter = true"
+              :title="'通知中心（' + notificationCount + ' 則提醒）'"
+              :aria-label="'開啟通知中心，目前 ' + notificationCount + ' 則提醒'"
+              class="relative bg-blue-800 p-2 rounded-full hover:bg-blue-600 transition"
+            >
+              <svg class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
+              <span v-if="notificationCount > 0" class="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[0.625rem] font-black flex items-center justify-center border border-white">{{ notificationCount > 9 ? '9+' : notificationCount }}</span>
+            </button>
             <button
               @click.stop="syncWithGoogleDrive(true)"
               :title="'強制同步（目前：' + syncStatusText + '）'"
@@ -853,7 +862,19 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
             </button>
           </div>
         </header>
-        <div v-if="!isOnline" class="bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 text-xs font-bold text-center py-1.5 px-3" role="status">離線中，資料存在手機，連上網路後自動同步</div>
+        <div v-if="showNotificationCenter" class="fixed inset-0 z-[10001] bg-black/50 flex items-start justify-center p-4 pt-16" @click.self="showNotificationCenter = false" role="dialog" aria-modal="true" aria-label="通知中心">
+          <div class="w-full max-w-md max-h-[75vh] overflow-y-auto bg-white dark:bg-slate-800 rounded-2xl shadow-2xl border dark:border-slate-700">
+            <div class="flex items-center justify-between px-4 py-3 border-b dark:border-slate-700">
+              <div class="font-black text-slate-800 dark:text-white">通知中心</div>
+              <button @click="showNotificationCenter = false" class="p-2 text-slate-500 hover:text-slate-800 dark:hover:text-white" aria-label="關閉通知中心">✕</button>
+            </div>
+            <div v-if="notificationItems.length === 0" class="px-4 py-8 text-center text-sm text-slate-400">目前沒有提醒</div>
+            <button v-for="item in notificationItems" :key="item.id" @click="openNotificationItem(item)" class="w-full text-left px-4 py-3 border-b last:border-b-0 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60">
+              <div class="text-sm font-bold text-slate-800 dark:text-white">{{ item.title }}</div>
+              <div class="text-xs text-slate-500 dark:text-slate-300 mt-1 leading-relaxed">{{ item.body }}</div>
+            </button>
+          </div>
+        </div>
         <div v-if="saveToast" class="fixed bottom-24 left-1/2 -translate-x-1/2 bg-slate-800/95 dark:bg-slate-100 text-white dark:text-slate-800 px-5 py-2.5 rounded-full shadow-lg z-[10000] text-sm font-bold" role="status">{{ saveToast }}</div>
         <!-- [新增] 背景資料加密/處理中提示 (防呆遮罩) -->
         <div
@@ -973,70 +994,6 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
         </nav>
 
         <main class="p-4">
-          <!-- PWA 安裝提示橫幅 -->
-          <div
-            v-if="showInstallBanner"
-            class="bg-gradient-to-r from-blue-600 to-indigo-600 text-white p-3 rounded-xl shadow-lg mb-4 flex items-center justify-between"
-          >
-            <div class="flex items-center gap-3">
-              <div class="bg-white/20 p-2 rounded-lg">
-                <svg
-                  class="w-5 h-5 text-white"
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path
-                    d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"
-                  />
-                  <path d="M9 10h6" />
-                  <path d="M12 7v6" />
-                </svg>
-              </div>
-              <div>
-                <div class="text-sm font-bold tracking-wider">取得最佳體驗</div>
-                <div class="text-[0.6875rem] text-white/90">
-                  將卡度記帳安裝至桌面，享受秒開速度與全螢幕
-                </div>
-              </div>
-            </div>
-            <button
-              @click="installPWA"
-              class="bg-white text-indigo-600 font-bold px-3 py-1.5 rounded-lg text-xs shadow hover:bg-slate-100 transition whitespace-nowrap"
-            >
-              免費安裝
-            </button>
-          </div>
-          <div
-            v-if="(!settings || !settings.googleLinked) && activeTab !== 'settings'"
-            @click="changeTab('settings')"
-            class="bg-yellow-50 border border-yellow-200 text-yellow-800 p-3 rounded-lg mb-4 flex items-center cursor-pointer shadow-sm dark:bg-yellow-900/30 dark:border-yellow-700/50 dark:text-yellow-300"
-          >
-            <svg
-              class="w-5 h-5 mr-2 flex-shrink-0"
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path
-                d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"
-              />
-              <line x1="12" x2="12" y1="9" y2="13" />
-              <line x1="12" x2="12.01" y1="17" y2="17" />
-            </svg>
-            <span class="text-xs font-bold"
-              >本機記帳中。Google 備份／同步是選用功能，建議一週同步一次，點此設定。</span
-            >
-          </div>
-
           <!-- ================= 1. 總覽 Tab (Dashboard) ================= -->
           <div v-show="activeTab === 'dashboard'" class="space-y-3">
             <div
@@ -1079,73 +1036,12 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               </div>
             </div>
 
-            <!-- 記帳提醒小鈴鐺 -->
-            <div
-              v-if="showDailyReminder"
-              @click="changeTab('entry')"
-              class="bg-yellow-50 dark:bg-yellow-900/30 border border-yellow-200 dark:border-yellow-800 p-3 rounded-xl flex items-center justify-between cursor-pointer shadow-sm hover:shadow transition"
-            >
-              <div
-                class="flex items-center gap-2 text-yellow-800 dark:text-yellow-400"
-              >
-                <svg
-                  class="w-5 h-5 animate-bounce"
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-                  <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-                </svg>
-                <span class="font-bold text-sm"
-                  >您今天還沒記帳喔！點此快速記一筆</span
-                >
-              </div>
-              <svg
-                class="w-4 h-4 text-yellow-600 dark:text-yellow-500"
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path d="m9 18 6-6-6-6" />
-              </svg>
-            </div>
-
-            <div
-              v-if="creditCardReminders && creditCardReminders.length > 0"
-              class="bg-blue-50 dark:bg-blue-900/30 border border-blue-200 dark:border-blue-800 p-3 rounded-xl shadow-sm space-y-1"
-            >
-              <div class="font-bold text-sm text-blue-800 dark:text-blue-100">信用卡繳費提醒</div>
-              <div
-                v-for="cycle in creditCardReminders"
-                :key="cycle.accountId"
-                class="text-xs font-bold text-blue-700 dark:text-blue-200 flex justify-between gap-2"
-              >
-                <span>{{ cycle.accountName }}｜{{ cycle.isOverdue ? '已逾期' : (cycle.daysUntilDue === 0 ? '今天到期' : cycle.daysUntilDue + ' 天後到期') }}（{{ cycle.dueDate }}）</span>
-                <span class="font-mono">${{ displayAmount(cycle.remainingAmount) }}</span>
-              </div>
-            </div>
-            <div
-              v-if="backupReminder"
-              @click="changeTab('settings')"
-              class="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-3 rounded-xl shadow-sm cursor-pointer text-xs font-bold text-slate-600 dark:text-slate-300"
-            >
-              {{ backupReminderText }}
-            </div>
-            <div
-              v-if="googleWeeklySyncDue"
-              @click="changeTab('settings')"
-              class="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-3 rounded-xl shadow-sm cursor-pointer text-xs font-bold text-slate-600 dark:text-slate-300"
-            >
-              {{ googleWeeklySyncText }}（{{ lastGoogleSyncLabel }}）
+            <div v-for="item in dashboardReminderItems" :key="item.id" class="bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 p-3 rounded-xl shadow-sm flex items-start gap-2">
+              <button @click="openNotificationItem(item)" class="flex-1 min-w-0 text-left">
+                <div class="font-bold text-sm text-amber-900 dark:text-amber-100">{{ item.title }}</div>
+                <div class="text-xs font-bold text-amber-800 dark:text-amber-200 mt-0.5 leading-relaxed">{{ item.body }}</div>
+              </button>
+              <button @click.stop="dismissDashboardReminder(item.id)" class="shrink-0 p-1.5 text-amber-700 dark:text-amber-300" :aria-label="'關閉總覽提醒：' + item.title">✕</button>
             </div>
 
         <!-- 總覽：本月結餘／預算／洞察合併卡 -->
@@ -9406,10 +9302,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.87"></script>
-    <script src="./helpers.js?v=1.1.87"></script>
-    <script src="./reports.js?v=1.1.87"></script>
-    <script src="./charts.js?v=1.1.87"></script>
-    <script src="./app.js?v=1.1.87"></script>
+    <script src="./constants.js?v=1.1.88"></script>
+    <script src="./helpers.js?v=1.1.88"></script>
+    <script src="./reports.js?v=1.1.88"></script>
+    <script src="./charts.js?v=1.1.88"></script>
+    <script src="./app.js?v=1.1.88"></script>
   </body>
 </html>
