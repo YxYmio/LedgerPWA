@@ -1,5 +1,5 @@
-// v1.1.89 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.89";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.90 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.90";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -19,7 +19,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.89"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.90"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -134,6 +134,15 @@ const app = createApp({
       next[id] = today;
       dismissedDashboardReminders.value = next;
       try { localStorage.setItem("kadu_dashboard_reminders_dismissed", JSON.stringify(next)); } catch (e) {}
+    };
+    const seenNotificationIds = ref((() => {
+      try {
+        const parsed = JSON.parse(localStorage.getItem("kadu_notification_seen_ids") || "[]");
+        return Array.isArray(parsed) ? parsed.filter((id) => typeof id === "string") : [];
+      } catch (e) { return []; }
+    })());
+    const saveSeenNotificationIds = () => {
+      try { localStorage.setItem("kadu_notification_seen_ids", JSON.stringify(seenNotificationIds.value)); } catch (e) {}
     };
     const saveToast = ref("");
     let saveToastTimer = null;
@@ -368,16 +377,42 @@ data.fixed_assets = data.fixed_assets.filter(
 
     // --- 新增：首次使用引導狀態與函式 ---
     const showOnboardingModal = ref(false);
-    const completeOnboarding = () => {
+    const onboardingStep = ref(0);
+    const appIntroTour = [
+      { title: "歡迎使用卡度記帳", page: "卡度記帳", body: "本機記帳、不用登入也能用；Google 是備份／同步，建議一週登入同步一次。", preview: ["本機記帳中", "本月結餘", "先記第一筆"], nav: "總覽" },
+      { title: "總覽", page: "總覽", body: "看本月結餘、預算、支出分類、淨資產與資產配置，右上角鈴鐺集中提醒。", preview: ["本月結餘 $12,800", "預算使用 42%", "支出分類"], nav: "總覽" },
+      { title: "記帳", page: "記帳", body: "支出、收入、轉帳都在這裡；可用語音、掃描發票、常用範本快速完成。", preview: ["支出｜收入｜轉帳", "金額 $120", "常用範本"], nav: "記帳" },
+      { title: "明細", page: "明細", body: "搜尋與篩選每一筆，收據照片點標題旁小圖示放大，左滑可編輯或刪除。", preview: ["搜尋明細", "午餐 $120", "交通 $65"], nav: "明細" },
+      { title: "預算", page: "預算", body: "設定每月分類預算與存錢目標，總覽會同步顯示使用進度。", preview: ["飲食預算", "已用 42%", "存錢目標"], nav: "預算" },
+      { title: "專案與分帳", page: "專案與分帳中心", body: "個人專案靠 #標籤自動計入；群組分帳在專案內記代墊，再看誰給誰多少並分享明細。", preview: ["進行中專案", "群組分帳", "結算結果"], nav: "專案" },
+      { title: "資產與貸款", page: "資產", body: "管理現金、銀行、信用卡、投資與貸款；之後再補也可以，不必第一次全設定完。", preview: ["現金", "銀行帳戶", "信用卡"], nav: "資產" },
+      { title: "設定與備份", page: "系統設定", body: "Google 備份同步、匯出 JSON、PIN 防窺與資料管理都在設定；刪除或重置前先備份。", preview: ["登入同步備份", "匯出 JSON", "資料管理"], nav: "設定" },
+      { title: "開始使用", page: "開始使用", body: "可以先記第一筆，之後再補資產；也可以先前往設定資產。", preview: ["先記第一筆", "設定資產", "一週同步一次"], nav: "總覽" },
+    ];
+    const currentOnboardingStep = computed(() => appIntroTour[Math.min(Math.max(onboardingStep.value, 0), appIntroTour.length - 1)]);
+    const isLastOnboardingStep = computed(() => onboardingStep.value >= appIntroTour.length - 1);
+    const openOnboarding = () => { onboardingStep.value = 0; showOnboardingModal.value = true; };
+    const nextOnboardingStep = () => { if (onboardingStep.value < appIntroTour.length - 1) onboardingStep.value += 1; };
+    const prevOnboardingStep = () => { if (onboardingStep.value > 0) onboardingStep.value -= 1; };
+    const finishOnboarding = () => {
       settings.hasSeenOnboarding = true;
       saveSettings(false);
       showOnboardingModal.value = false;
-      changeTab("assets"); // 點擊後直接跳轉至資產頁面
     };
-    const dismissOnboarding = () => {
-      settings.hasSeenOnboarding = true;
-      saveSettings(false);
-      showOnboardingModal.value = false;
+    const completeOnboarding = () => {
+      finishOnboarding();
+      changeTab("assets"); // 導覽結束後才前往設定資產
+    };
+    const startOnboardingEntry = () => {
+      finishOnboarding();
+      changeTab("entry");
+    };
+    const dismissOnboarding = () => { finishOnboarding(); };
+    const seenSplitSteps = ref((() => { try { return localStorage.getItem("kadu_seen_split_steps") === "1"; } catch (e) { return false; } })());
+    const showSplitSteps = computed(() => !seenSplitSteps.value && !(data.split_projects && data.split_projects.length));
+    const dismissSplitSteps = () => {
+      seenSplitSteps.value = true;
+      try { localStorage.setItem("kadu_seen_split_steps", "1"); } catch (e) {}
     };
 
     const showAddGoalModal = ref(false);
@@ -981,7 +1016,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 收據圖片放大預覽（v1.1.89 安全恢復）---
+    // --- 收據圖片放大預覽（v1.1.90 安全恢復）---
     // 防卡住原則：彈窗在 #app 內由 Vue 控制、狀態不持久化、只開真實可解碼圖片、
     // X／背景／Esc／返回鍵皆可關閉、壞圖不開啟、還原頁面(pageshow)自動關閉。
     const previewImageUrl = ref("");
@@ -1087,7 +1122,7 @@ data.fixed_assets = data.fixed_assets.filter(
       },
       {
         q: "Q15：「專案與分帳中心」怎麼用？",
-        a: "當您與朋友出遊或合資時，可以建立一個「群組結算專案」。在裡面您可以隨意記錄「誰先代墊了什麼」，系統會自動利用演算法算出「最佳轉帳指示」（誰該給誰多少錢）。個人專案靠標籤連動：記帳時在備註加 #專案標籤或點標籤按鈕，支出自動計入專案，改專案標籤時舊明細會一起更新。分帳群組請在專案內記代墊（需先付者與成員分攤欄位）；一般記帳選到分帳標籤時系統會詢問是否轉成分帳。結算後可解除結算修改，尾差由先付者承擔。結算完畢後，還能一鍵將您應負擔的費用精準寫入您自己的帳本中！",
+        a: "分帳三步驟：1. 建立群組分帳並加入成員。2. 在專案內記代墊，選先付者與每位成員的分攤金額。3. 查看結算結果，依「誰給誰多少」轉帳，也可分享結算明細。當您與朋友出遊或合資時，可以建立一個「群組結算專案」。在裡面您可以隨意記錄「誰先代墊了什麼」，系統會自動利用演算法算出「最佳轉帳指示」（誰該給誰多少錢）。個人專案靠標籤連動：記帳時在備註加 #專案標籤或點標籤按鈕，支出自動計入專案，改專案標籤時舊明細會一起更新。分帳群組請在專案內記代墊（需先付者與成員分攤欄位）；一般記帳選到分帳標籤時系統會詢問是否轉成分帳。結算後可解除結算修改，尾差由先付者承擔。結算完畢後，還能一鍵將您應負擔的費用精準寫入您自己的帳本中！",
       },
       {
         q: "Q16：台股股價來源與更新方式？",
@@ -1123,7 +1158,7 @@ data.fixed_assets = data.fixed_assets.filter(
       // LINE 分享連結首次訪客：關閉分帳明細後接歡迎/首次登入引導；老使用者直接回 App。
       try {
         const hasTx = data && data.transactions && data.transactions.length > 0;
-        if (shareFirstVisitor.value || window.__kaduFirstVisit || (!settings.hasSeenOnboarding && !hasTx)) { showOnboardingModal.value = true; try { localStorage.setItem("kadu_seen_welcome", "1"); } catch (e) {} }
+        if (shareFirstVisitor.value || window.__kaduFirstVisit || (!settings.hasSeenOnboarding && !hasTx)) { openOnboarding(); try { localStorage.setItem("kadu_seen_welcome", "1"); } catch (e) {} }
         shareFirstVisitor.value = false;
       } catch (e) {}
     };
@@ -4432,6 +4467,20 @@ trackDeletion(id);
       return items;
     });
     const notificationCount = computed(() => notificationItems.value.length);
+    const unreadNotificationCount = computed(() => notificationItems.value.filter((item) => !seenNotificationIds.value.includes(item.id)).length);
+    const openNotificationCenter = () => {
+      showNotificationCenter.value = true;
+      seenNotificationIds.value = notificationItems.value.map((item) => item.id);
+      saveSeenNotificationIds();
+    };
+    watch(notificationItems, (items) => {
+      const currentIds = items.map((item) => item.id);
+      const pruned = seenNotificationIds.value.filter((id) => currentIds.includes(id));
+      if (pruned.length !== seenNotificationIds.value.length) {
+        seenNotificationIds.value = pruned;
+        saveSeenNotificationIds();
+      }
+    });
     const dashboardReminderItems = computed(() => notificationItems.value.filter((item) => item.dashboard && !dismissedDashboardReminders.value[item.id]));
     const openNotificationItem = (item) => {
       if (!item) return;
@@ -4844,7 +4893,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.89");
+      reportWorker = new Worker("./worker.js?v=1.1.90");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -11345,7 +11394,7 @@ tx.scope = editingTx.scope;
         saveSettings(false);
       } else if (!settings.hasSeenOnboarding && !window.__kaduSharedParam && !showSharedSettlementModal.value && !(function(){try{return !!sessionStorage.getItem("kadu_shared_param_pending")}catch(e){return false}})()) {
         // 分享連結開啟時直接看分帳明細，不跳歡迎視窗。
-        showOnboardingModal.value = true;
+        openOnboarding();
       }
     };
 
@@ -11523,6 +11572,16 @@ getGoalStatus,
       openEditBookModal,
       saveEditBookName,
       showOnboardingModal,
+      dismissSplitSteps,
+      showSplitSteps,
+      startOnboardingEntry,
+      prevOnboardingStep,
+      nextOnboardingStep,
+      openOnboarding,
+      isLastOnboardingStep,
+      currentOnboardingStep,
+      appIntroTour,
+      onboardingStep,
       completeOnboarding,
       dismissOnboarding,
       editBookForm,
@@ -11783,6 +11842,8 @@ groupedPaginatedTransactions,
       showNotificationCenter,
       notificationItems,
       notificationCount,
+      openNotificationCenter,
+      unreadNotificationCount,
       dashboardReminderItems,
       dismissDashboardReminder,
       openNotificationItem,
