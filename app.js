@@ -1,5 +1,5 @@
-// v1.1.83 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.83";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.84 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.84";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -19,7 +19,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.83"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.84"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -118,7 +118,6 @@ const app = createApp({
     const syncStatus = ref("offline");
     const isOnline = ref(typeof navigator === "undefined" || navigator.onLine !== false);
     const saveToast = ref("");
-    const persistentNotice = ref("");
     let saveToastTimer = null;
     const showSaveToast = (msg) => {
       saveToast.value = msg || "已儲存";
@@ -964,24 +963,34 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 緊急停用：收據全螢幕預覽（v1.1.83）---
-    // 預覽曾在還原頁面/舊快取下卡住黑屏；先完全停用，縮圖只顯示不可點。
+    // --- 收據圖片放大預覽（v1.1.84 安全恢復）---
+    // 防卡住原則：彈窗在 #app 內由 Vue 控制、狀態不持久化、只開真實可解碼圖片、
+    // X／背景／Esc／返回鍵皆可關閉、壞圖不開啟、還原頁面(pageshow)自動關閉。
     const previewImageUrl = ref("");
     const previewImageError = ref(false);
-    const forceRemoveReceiptPreview = () => {
+    const closeImagePreview = () => {
       previewImageUrl.value = "";
       previewImageError.value = false;
-      try {
-        document.querySelectorAll('[data-kadu-receipt-preview], [aria-label="圖片預覽"], [aria-label="關閉圖片預覽"]').forEach((el) => {
-          const layer = el.closest && el.closest('[role="dialog"]');
-          (layer || el).remove();
-        });
-      } catch (e) {}
+    };
+    const forceRemoveReceiptPreview = () => {
+      closeImagePreview();
       try { ["previewImageUrl","receiptPreview","imagePreview","kaduPreview"].forEach((k) => { localStorage.removeItem(k); sessionStorage.removeItem(k); }); } catch (e) {}
     };
-    const openImagePreview = () => { forceRemoveReceiptPreview(); };
-    const closeImagePreview = () => { forceRemoveReceiptPreview(); };
-    const onPreviewImageError = () => { forceRemoveReceiptPreview(); };
+    const openImagePreview = (srcOrEvent) => {
+      let src = "";
+      if (typeof srcOrEvent === "string") src = srcOrEvent;
+      else if (srcOrEvent && srcOrEvent.currentTarget) src = srcOrEvent.currentTarget.currentSrc || srcOrEvent.currentTarget.src || "";
+      else if (srcOrEvent && srcOrEvent.target) src = srcOrEvent.target.currentSrc || srcOrEvent.target.src || "";
+      // 只接受本機圖片資料，頁面網址/壞圖/未載入縮圖一律不開，避免黑屏卡住。
+      if (!src || !(src.startsWith("data:image/") || src.startsWith("blob:"))) return;
+      const probe = new Image();
+      probe.onload = () => {
+        if (probe.naturalWidth > 0) { previewImageError.value = false; previewImageUrl.value = src; }
+      };
+      probe.onerror = () => { closeImagePreview(); };
+      probe.src = src;
+    };
+    const onPreviewImageError = () => { closeImagePreview(); };
     // --- 全新：常見 Q&A 彈窗狀態與摺疊邏輯 ---
     const showQAModal = ref(false);
     const activeQaIndex = ref(null);
@@ -1114,7 +1123,6 @@ data.fixed_assets = data.fixed_assets.filter(
       lastGoogleSyncAt: null,
       googleLinked: false,
       deviceId: "",
-      isPrimaryDevice: false,
       theme: "system", // 新增深淺色模式設定
       appearanceTheme: "c",
     });
@@ -4756,7 +4764,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.83");
+      reportWorker = new Worker("./worker.js?v=1.1.84");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -8774,22 +8782,6 @@ tx.scope = editingTx.scope;
       }
       return settings.deviceId;
     };
-    // 多裝置最近操作提醒（近似、非即時鎖）：同步後若雲端 heartbeat 是別台裝置
-    // 且在 10 分鐘內操作過，提醒先同步；不阻擋編輯。主要裝置不提醒。
-    const warnIfOtherDeviceRecentlyOperated = () => {
-      try {
-        const hb = data && data._kaduRemoteHeartbeat;
-        if (!hb || !hb.deviceId || hb.deviceId === settings.deviceId) return;
-        const at = Number(hb.lastOpAt) || 0;
-        if (!at || Date.now() - at > 10 * 60 * 1000) return;
-        if (settings.isPrimaryDevice) return;
-        const key = "kadu_remote_hb_warned_" + hb.deviceId + "_" + at;
-        if (sessionStorage.getItem(key)) return;
-        sessionStorage.setItem(key, "1");
-        const mins = Math.max(1, Math.round((Date.now() - at) / 60000));
-        persistentNotice.value = "另一台裝置約 " + mins + " 分鐘前有操作，建議先按立即同步再編輯，避免互相覆蓋。";
-      } catch (e) {}
-    };
     const initGoogleAuth = async () => {
       ensureDeviceId();
       settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
@@ -9018,10 +9010,8 @@ tx.scope = editingTx.scope;
         return;
       }
       ensureDeviceId();
-      data._kaduHeartbeat = { deviceId: settings.deviceId, lastOpAt: Date.now(), primary: !!settings.isPrimaryDevice };
       await SyncService.syncWithDrive(buildSyncContext(currentBookId.value, data, false), isManual);
       if (syncStatus.value === "ok") {
-        warnIfOtherDeviceRecentlyOperated();
         settings.lastGoogleSyncAt = new Date().toISOString();
         saveSettings(false);
         await syncOtherBooks(isManual);
@@ -11266,7 +11256,6 @@ tx.scope = editingTx.scope;
       initGoogleAuth();
       migrateLegacyData();
       try { if (cleanupLegacyStackedTags() > 0) autoBackup(true, true); } catch (e) {}
-      warnIfOtherDeviceRecentlyOperated();
       runAutoTasks();
       if (["dashboard", "reports", "budget", "group_split"].includes(activeTab.value)) updateCharts();
       refreshIcons();
@@ -11414,7 +11403,6 @@ tx.scope = editingTx.scope;
       googleRestoreHint,
       isOnline,
       saveToast,
-      persistentNotice,
       showSaveToast,
       setEntryDateOffset,
       isEntryDateOffset,
@@ -11877,7 +11865,7 @@ app.directive("lazy-base64", {
       async (entries) => {
         if (entries[0].isIntersecting) {
           if (tx.receipt_image && tx.receipt_image.startsWith("data:image")) {
-            el.onload = () => { if (el.naturalWidth) { el.dataset.receiptReady = "1"; el.style.display = ""; el.style.pointerEvents = "none"; } };
+            el.onload = () => { if (el.naturalWidth) { el.dataset.receiptReady = "1"; el.style.display = ""; el.style.pointerEvents = "auto"; el.style.cursor = "zoom-in"; } };
             el.onerror = () => { el.dataset.receiptBroken = "1"; el.style.display = "none"; el.style.pointerEvents = "none"; };
             el.src = tx.receipt_image;
           } else if (tx.receipt_image_id) {
@@ -11887,7 +11875,7 @@ app.directive("lazy-base64", {
                 ? await window.__kaduDecryptReceiptImage(stored)
                 : stored;
               if (dataSrc && typeof dataSrc === "string" && dataSrc.startsWith("data:image")) {
-                el.onload = () => { if (el.naturalWidth) { el.dataset.receiptReady = "1"; el.style.display = ""; el.style.pointerEvents = "none"; } };
+                el.onload = () => { if (el.naturalWidth) { el.dataset.receiptReady = "1"; el.style.display = ""; el.style.pointerEvents = "auto"; el.style.cursor = "zoom-in"; } };
                 el.onerror = () => { el.dataset.receiptBroken = "1"; el.style.display = "none"; el.style.pointerEvents = "none"; };
                 el.src = dataSrc;
               } else { el.removeAttribute("src"); el.style.display = "none"; el.style.pointerEvents = "none"; el.dataset.receiptBroken = "1"; }
