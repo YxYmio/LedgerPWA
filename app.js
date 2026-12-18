@@ -1,5 +1,5 @@
-// v1.1.88 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.88";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.89 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.89";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -19,7 +19,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.88"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.89"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -981,7 +981,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 收據圖片放大預覽（v1.1.88 安全恢復）---
+    // --- 收據圖片放大預覽（v1.1.89 安全恢復）---
     // 防卡住原則：彈窗在 #app 內由 Vue 控制、狀態不持久化、只開真實可解碼圖片、
     // X／背景／Esc／返回鍵皆可關閉、壞圖不開啟、還原頁面(pageshow)自動關閉。
     const previewImageUrl = ref("");
@@ -3911,11 +3911,19 @@ trackDeletion(id);
       if (isNaN(d.getTime())) return "尚未記錄 JSON 匯出";
       return "上次匯出 JSON：" + d.toLocaleDateString("zh-TW");
     });
+    const googleSyncAgeDays = computed(() => {
+      if (!settings.lastGoogleSyncAt) return null;
+      const last = new Date(settings.lastGoogleSyncAt).getTime();
+      if (!isFinite(last)) return null;
+      return Math.max(0, Math.floor((Date.now() - last) / (24 * 60 * 60 * 1000)));
+    });
     const lastGoogleSyncLabel = computed(() => {
-      if (!settings.lastGoogleSyncAt) return "尚未記錄 Google 同步";
+      if (!settings.lastGoogleSyncAt) return "上次 Google 同步：尚未同步";
       const d = new Date(settings.lastGoogleSyncAt);
-      if (isNaN(d.getTime())) return "尚未記錄 Google 同步";
-      return "上次 Google 同步：" + d.toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+      if (isNaN(d.getTime())) return "上次 Google 同步：尚未同步";
+      const age = googleSyncAgeDays.value;
+      const ageText = age === 0 ? "今天" : age + " 天前";
+      return "上次 Google 同步：" + ageText + "（" + d.toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) + "）";
     });
     const googleWeeklySyncDue = computed(() => {
       if (!settings.googleLinked) return false;
@@ -3923,11 +3931,12 @@ trackDeletion(id);
       if (!last || !isFinite(last)) return true;
       return Date.now() - last > 7 * 24 * 60 * 60 * 1000;
     });
-    const googleWeeklySyncText = computed(() =>
-      googleWeeklySyncDue.value
-        ? "已超過一週未同步備份，建議登入 Google 同步一次；平常記帳不用登入。"
-        : "Google 是備份／同步功能，平常記帳不用登入；建議一週登入同步一次，或換裝置前同步。",
-    );
+    const googleWeeklySyncText = computed(() => {
+      if (!settings.googleLinked) return "尚未連結 Google；本機記帳不受影響，連結後建議一週同步一次。";
+      if (googleSyncAgeDays.value === null) return "需要同步：尚未記錄 Google 同步，建議現在登入同步一次；平常記帳不用登入。";
+      if (googleWeeklySyncDue.value) return "需要同步：上次同步是 " + googleSyncAgeDays.value + " 天前，已超過一週，建議登入 Google 同步一次；平常記帳不用登入。";
+      return "本週已同步：上次同步是 " + (googleSyncAgeDays.value === 0 ? "今天" : googleSyncAgeDays.value + " 天前") + "，下次約一週後或換裝置前再同步。";
+    });
     const backupStatusStale = computed(() => backupReminder.value || googleWeeklySyncDue.value);
     const backupReminderText = computed(() =>
       settings.lastJsonExportAt
@@ -4389,13 +4398,24 @@ trackDeletion(id);
       };
     });
 
+    const isDashboardEmpty = computed(() => !data.transactions || data.transactions.length === 0);
+    const entryProjectTagHint = computed(() => {
+      const tags = (String(newTx.desc || "").match(/#[^\s#，。,.!?;；:：]+/g) || []).map((tag) => tag.substring(1));
+      if (!tags.length) return "";
+      const personal = (data.project_budgets || []).find((proj) => proj && tags.includes(String(proj.tag || "").replace(/#/g, "").trim()));
+      if (personal) return "已連到個人專案「" + (personal.name || personal.tag) + "」，這筆會自動計入該專案。";
+      const split = (data.split_projects || []).find((proj) => proj && !proj.is_settled && tags.includes(String(proj.name || "").replace(/\s+/g, "")));
+      if (split) return "「" + split.name + "」是分帳群組；只加標籤不會進分帳結算，要分攤請到專案內記代墊。";
+      return "標籤會跟著這筆明細保存；若要自動計入個人專案，請使用專案的 #標籤。";
+    });
+
     const notificationItems = computed(() => {
       const items = [];
       const today = getLocalISODate();
       if (showInstallBanner.value) items.push({ id: "install", title: "安裝卡度記帳", body: "將卡度記帳安裝至桌面，享受秒開速度與全螢幕。", action: "install", dashboard: false });
       if (!settings.googleLinked) items.push({ id: "local-bookkeeping", title: "本機記帳中", body: "Google 備份／同步是選用功能，建議一週同步一次。", action: "settings", dashboard: false });
       if (backupReminder.value) items.push({ id: "json-backup", title: "JSON 備份提醒", body: backupReminderText.value, action: "settings", dashboard: false });
-      if (googleWeeklySyncDue.value) items.push({ id: "weekly-sync", title: "每週同步提醒", body: googleWeeklySyncText.value + "（" + lastGoogleSyncLabel.value + "）", action: "settings", dashboard: false });
+      if (googleWeeklySyncDue.value) items.push({ id: "weekly-sync", title: "每週同步提醒", body: googleWeeklySyncText.value, action: "settings", dashboard: false });
       if (creditCardReminders.value && creditCardReminders.value.length) {
         const lines = creditCardReminders.value.map((cycle) => cycle.accountName + "｜" + (cycle.isOverdue ? "已逾期" : (cycle.daysUntilDue === 0 ? "今天到期" : cycle.daysUntilDue + " 天後到期")) + "（" + cycle.dueDate + "）$" + displayAmount(cycle.remainingAmount));
         const fingerprint = creditCardReminders.value.map((cycle) => cycle.accountId + ":" + cycle.dueDate + ":" + cycle.remainingAmount).join("|");
@@ -4824,7 +4844,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.88");
+      reportWorker = new Worker("./worker.js?v=1.1.89");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -11757,6 +11777,9 @@ groupedPaginatedTransactions,
       dashboardBudgets,
       budgetStats,
       dashboardInsights,
+      isDashboardEmpty,
+      entryProjectTagHint,
+      googleSyncAgeDays,
       showNotificationCenter,
       notificationItems,
       notificationCount,
