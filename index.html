@@ -33,11 +33,11 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>html{background:#FAFAF8}[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}html.kadu-update-reload{background:#FAFAF8}html.kadu-update-reload #dashboard-skeleton{display:none!important}html.kadu-update-reload #native-loading{display:none!important}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.86";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
+    <script>window.__KADU_INDEX_VERSION="1.1.87";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
 try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__upd&&Date.now()-__upd<30000){window.__kaduUpdateReload=true;document.documentElement.classList.add("kadu-update-reload");}sessionStorage.removeItem("kadu_update_splash_at");}catch(e){}
     if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;var __kaduReloading=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!__kaduHadController||__kaduReloading)return;try{var __last=Number(sessionStorage.getItem("kadu_sw_reload_at")||0);if(Date.now()-__last<60000)return;sessionStorage.setItem("kadu_sw_reload_at",String(Date.now()));sessionStorage.setItem("kadu_update_splash_at",String(Date.now()));}catch(e){}__kaduReloading=true;location.reload();});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.86" />
+    <link rel="manifest" href="./manifest.json?v=1.1.87" />
 
     <script>
       (function () {
@@ -52,7 +52,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.86" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.87" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -195,7 +195,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.86"></script>
+    <script src="./syncService.js?v=1.1.87"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -2565,6 +2565,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                       >已結清</span
                     >
                     {{ getTxDesc(tx) }}
+                    <button v-if="tx && (tx.receipt_image || tx.receipt_image_id)" type="button" @click.stop="openReceiptPreview(tx)" class="inline-flex shrink-0 align-middle items-center justify-center text-stone-400 dark:text-stone-500" style="width:28px;height:28px;min-height:28px;padding:4px" aria-label="查看收據照片" title="查看收據照片"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg></button>
                     <span
                       v-if="tx && tx.scope === 'family'"
                       class="text-[0.6875rem] bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded align-top flex-shrink-0"
@@ -2616,7 +2617,6 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     {{ getSettlementBreakdown(tx) }}
                   </div>
 
-                  <button v-if="tx && (tx.receipt_image || tx.receipt_image_id)" type="button" @click.stop="openReceiptPreview(tx)" class="mt-1 inline-flex items-center justify-center text-stone-400 dark:text-stone-500" style="width:28px;height:28px;min-height:28px;padding:4px" aria-label="查看收據照片" title="查看收據照片"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg></button>
                 </div>
 
                 <!-- 右半部：金額與操作入口 -->
@@ -9406,10 +9406,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.86"></script>
-    <script src="./helpers.js?v=1.1.86"></script>
-    <script src="./reports.js?v=1.1.86"></script>
-    <script src="./charts.js?v=1.1.86"></script>
-    <script src="./app.js?v=1.1.86"></script>
+    <script src="./constants.js?v=1.1.87"></script>
+    <script src="./helpers.js?v=1.1.87"></script>
+    <script src="./reports.js?v=1.1.87"></script>
+    <script src="./charts.js?v=1.1.87"></script>
+    <script src="./app.js?v=1.1.87"></script>
   </body>
 </html>

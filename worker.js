@@ -1,5 +1,5 @@
 // worker.js - 獨立的背景運算執行緒
-self.importScripts("./reports.js?v=1.1.86");
+self.importScripts("./reports.js?v=1.1.87");
 
 self.onmessage = function (e) {
   const { type, payload, reqId } = e.data;
