@@ -865,7 +865,7 @@ const SyncService = {
             }
             if (typeof setupDefaultData === "function")
               setupDefaultData(data, typeof DEFAULT_CATEGORIES !== "undefined" ? DEFAULT_CATEGORIES : {});
-            runAutoTasks();
+            try { runAutoTasks(); } catch (e) { console.warn("同步後自動任務失敗，已隔離不影響同步", e); }
             let mergedDataStr = JSON.stringify(data);
             if (isAdvancedEncryption() || (cloudEncrypted && !allowPlainDriveMigration())) {
               if (!hasEncryptionSession()) {
@@ -895,7 +895,7 @@ const SyncService = {
               "上傳合併資料",
             );
             completePlainDriveMigration();
-            updateCharts();
+            try { updateCharts(); } catch (e) { console.warn("同步後圖表更新失敗，已隔離", e); }
             if (mergeResult.warnings && mergeResult.warnings.length && !(context && context.suppressAlerts))
               alert("⚠️ " + mergeResult.warnings.join("\n"));
             else if (mergeResult.conflicts > 0 && !(context && context.suppressAlerts))

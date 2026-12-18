@@ -1,5 +1,5 @@
-const CACHE_NAME = "ledger-pwa-v1.1.78";
-const VERSION = "1.1.78";
+const CACHE_NAME = "ledger-pwa-v1.1.79";
+const VERSION = "1.1.79";
 // 原子 precache：全部成功才安裝接管，任一失敗舊版繼續供應，避免 index/app 混版。
 const urlsToCache = [
   "./index.html",
@@ -68,4 +68,15 @@ self.addEventListener("fetch", (event) => {
       return new Response("目前離線，且此資源尚未快取。", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
     }
   })());
+});
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if ("focus" in client) return client.focus();
+      }
+      return self.clients.openWindow("./index.html");
+    }),
+  );
 });

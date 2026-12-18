@@ -33,10 +33,10 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.78";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
-    if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener("controllerchange",function(){if(__kaduHadController&&!sessionStorage.getItem("kadu_sw_reloaded_1.1.78")){try{sessionStorage.setItem("kadu_sw_reloaded_1.1.78","1")}catch(e){}location.reload();}});}
+    <script>window.__KADU_INDEX_VERSION="1.1.79";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
+    if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!__kaduHadController)return;try{var __last=Number(sessionStorage.getItem("kadu_sw_reload_at")||0);if(Date.now()-__last<60000)return;sessionStorage.setItem("kadu_sw_reload_at",String(Date.now()));}catch(e){}location.reload();});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.78" />
+    <link rel="manifest" href="./manifest.json?v=1.1.79" />
 
     <script>
       (function () {
@@ -51,7 +51,7 @@
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.78" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.79" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -194,7 +194,7 @@
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.78"></script>
+    <script src="./syncService.js?v=1.1.79"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -259,44 +259,11 @@
       };
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {
-          let refreshing = false;
-          let updatePromptShown = false;
           let lastUpdateCheck = 0;
-
-          navigator.serviceWorker.addEventListener("controllerchange", () => {
-            if (!refreshing) {
-              refreshing = true;
-              window.location.reload();
-            }
-          });
-
-          const promptForUpdate = (worker) => {
-            if (
-              !worker ||
-              updatePromptShown ||
-              !navigator.serviceWorker.controller
-            ) {
-              return;
-            }
-            updatePromptShown = true;
-            setTimeout(() => {
-              if (
-                confirm(
-                  "✨ 系統已在背景下載最新版本！\n\n為避免資料衝突，是否立即重新載入以套用更新？\n(請確認您的記帳資料已送出儲存)",
-                )
-              ) {
-                worker.postMessage({ type: "SKIP_WAITING" });
-              }
-              // 使用者拒絕時本次開啟不再重複提示；下次載入會重新檢查 waiting worker。
-            }, 500);
-          };
-
-          const watchInstallingWorker = (worker) => {
-            if (!worker) return;
-            worker.addEventListener("statechange", () => {
-              if (worker.state === "installed") promptForUpdate(worker);
-            });
-          };
+          // 更新接管與重載只由頁首單一 controllerchange 處理（60 秒防重入），
+          // 這裡不再重複監聽、不再跳確認框，避免更新時連續閃爍多次。
+          const promptForUpdate = () => {};
+          const watchInstallingWorker = () => {};
 
           navigator.serviceWorker
             .register("./sw.js", { updateViaCache: "none" })
@@ -340,7 +307,7 @@
     class="bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-200 select-none"
   >
     <script>
-      // v1.1.78 緊急停用收據全螢幕預覽：還原頁面(bfcache)或舊 DOM 殘留時立即移除。
+      // v1.1.79 緊急停用收據全螢幕預覽：還原頁面(bfcache)或舊 DOM 殘留時立即移除。
       (function () {
         var killPreview = function () {
           try {
@@ -9445,10 +9412,10 @@
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.78"></script>
-    <script src="./helpers.js?v=1.1.78"></script>
-    <script src="./reports.js?v=1.1.78"></script>
-    <script src="./charts.js?v=1.1.78"></script>
-    <script src="./app.js?v=1.1.78"></script>
+    <script src="./constants.js?v=1.1.79"></script>
+    <script src="./helpers.js?v=1.1.79"></script>
+    <script src="./reports.js?v=1.1.79"></script>
+    <script src="./charts.js?v=1.1.79"></script>
+    <script src="./app.js?v=1.1.79"></script>
   </body>
 </html>
