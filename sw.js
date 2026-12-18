@@ -1,5 +1,5 @@
-const CACHE_NAME = "ledger-pwa-v1.1.82";
-const VERSION = "1.1.82";
+const CACHE_NAME = "ledger-pwa-v1.1.83";
+const VERSION = "1.1.83";
 // 原子 precache：全部成功才安裝接管，任一失敗舊版繼續供應，避免 index/app 混版。
 const urlsToCache = [
   "./index.html",

@@ -33,11 +33,11 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>html{background:#FAFAF8}[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}html.kadu-update-reload{background:#FAFAF8}html.kadu-update-reload #dashboard-skeleton{display:none!important}html.kadu-update-reload #native-loading{display:none!important}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.82";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
+    <script>window.__KADU_INDEX_VERSION="1.1.83";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
 try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__upd&&Date.now()-__upd<30000){window.__kaduUpdateReload=true;document.documentElement.classList.add("kadu-update-reload");}sessionStorage.removeItem("kadu_update_splash_at");}catch(e){}
     if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;var __kaduReloading=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!__kaduHadController||__kaduReloading)return;try{var __last=Number(sessionStorage.getItem("kadu_sw_reload_at")||0);if(Date.now()-__last<60000)return;sessionStorage.setItem("kadu_sw_reload_at",String(Date.now()));sessionStorage.setItem("kadu_update_splash_at",String(Date.now()));}catch(e){}__kaduReloading=true;location.reload();});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.82" />
+    <link rel="manifest" href="./manifest.json?v=1.1.83" />
 
     <script>
       (function () {
@@ -52,7 +52,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.82" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.83" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -195,7 +195,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.82"></script>
+    <script src="./syncService.js?v=1.1.83"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -308,7 +308,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     class="bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-200 select-none"
   >
     <script>
-      // v1.1.82 緊急停用收據全螢幕預覽：還原頁面(bfcache)或舊 DOM 殘留時立即移除。
+      // v1.1.83 緊急停用收據全螢幕預覽：還原頁面(bfcache)或舊 DOM 殘留時立即移除。
       (function () {
         var killPreview = function () {
           try {
@@ -1032,7 +1032,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
             </button>
           </div>
           <div
-            v-if="(!settings || !settings.googleToken) && activeTab !== 'settings'"
+            v-if="(!settings || !settings.googleLinked) && activeTab !== 'settings'"
             @click="changeTab('settings')"
             class="bg-yellow-50 border border-yellow-200 text-yellow-800 p-3 rounded-lg mb-4 flex items-center cursor-pointer shadow-sm dark:bg-yellow-900/30 dark:border-yellow-700/50 dark:text-yellow-300"
           >
@@ -1053,7 +1053,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               <line x1="12" x2="12.01" y1="17" y2="17" />
             </svg>
             <span class="text-xs font-bold"
-              >單機模式運作中。點此設定 Google Drive 同步防遺失。</span
+              >本機記帳中。Google 備份／同步是選用功能，建議一週同步一次，點此設定。</span
             >
           </div>
 
@@ -1159,6 +1159,13 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               class="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-3 rounded-xl shadow-sm cursor-pointer text-xs font-bold text-slate-600 dark:text-slate-300"
             >
               {{ backupReminderText }}
+            </div>
+            <div
+              v-if="googleWeeklySyncDue"
+              @click="changeTab('settings')"
+              class="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-3 rounded-xl shadow-sm cursor-pointer text-xs font-bold text-slate-600 dark:text-slate-300"
+            >
+              {{ googleWeeklySyncText }}（{{ lastGoogleSyncLabel }}）
             </div>
 
         <!-- 總覽：本月結餘／預算／洞察合併卡 -->
@@ -5224,7 +5231,8 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
             <div class="p-3.5 rounded-xl border text-xs font-bold space-y-1" :class="backupStatusStale ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-900/30 dark:text-amber-100 dark:border-amber-800' : 'bg-white text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'">
               <div>{{ lastJsonExportLabel }}</div>
               <div>{{ lastGoogleSyncLabel }}</div>
-              <div v-if="backupStatusStale">{{ backupReminderText }}</div>
+              <div v-if="googleWeeklySyncDue">{{ googleWeeklySyncText }}</div>
+              <div v-if="backupReminder">{{ backupReminderText }}</div>
             </div>
 
             <div class="text-xs font-black tracking-widest text-slate-400 dark:text-slate-500 mt-2 mb-2">帳本與同步</div>
@@ -5548,7 +5556,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                         <line x1="15" y1="9" x2="9" y2="15" />
                         <line x1="9" y1="9" x2="15" y2="15" />
                       </svg>
-                      {{ !isOnline ? (settings.googleToken ? '已登入｜離線，恢復網路後同步' : settings.googleLinked ? '已連結｜離線，恢復網路後重新登入同步' : '離線｜未登入，資料先存在這台裝置') : (settings.googleToken ? '已連線｜' + syncStatusText : (settings.googleLinked ? '已連結｜待重新登入同步，點此登入'  : '未登入｜資料只存在這台裝置')) }}
+                      {{ !isOnline ? (settings.googleToken ? '已登入｜離線，本機記帳不受影響' : settings.googleLinked ? '已連結｜離線，本機記帳不受影響' : '離線｜本機記帳中，Google 備份為選用') : (settings.googleToken ? '已連線｜' + syncStatusText : (settings.googleLinked ? '已連結｜本機記帳中，備份同步時再登入' : '未連結｜本機記帳中，Google 備份為選用')) }}
                     </div>
                   </div>
                   <button
@@ -5556,7 +5564,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     @click="handleGoogleAuth"
                     class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-bold text-sm shadow transition"
                   >
-                    使用 Google 登入
+                    登入同步備份
                   </button>
                   <button
                     v-if="settings.googleToken"
@@ -5566,11 +5574,16 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     登出
                   </button>
                 </div>
-                <p v-if="settings.googleLinked && !settings.googleToken" class="text-xs text-slate-500 dark:text-slate-400 mt-2">{{ googleRestoreHint || '登入憑證保存在這台裝置至到期（約 1 小時），更新或重新開啟不用重新登入；到期後請點「使用 Google 登入」重新授權。' }}</p>
-                <div class="flex items-center gap-3 mt-3">
-                  <button type="button" role="switch" :aria-checked="settings.isPrimaryDevice ? 'true' : 'false'" aria-label="本裝置為主要裝置" @click="settings.isPrimaryDevice = !settings.isPrimaryDevice; saveSettings(false)" class="shrink-0 rounded-full p-0.5 transition-colors" style="width:44px;height:24px;min-height:24px;flex:none" :class="settings.isPrimaryDevice ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'"><span class="block rounded-full bg-white shadow transition-transform" style="width:20px;height:20px" :class="settings.isPrimaryDevice ? 'translate-x-5' : 'translate-x-0'"></span></button>
-                  <span class="text-xs text-slate-600 dark:text-slate-300"><b>本裝置為主要裝置</b>（點開關切換）：多裝置使用時，另一台最近有操作會提醒先同步（近似判斷、非即時鎖，不會阻擋編輯）；主要裝置不跳此提醒。</span>
-                </div>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-2">{{ googleWeeklySyncText }}</p>
+                <p class="text-xs text-slate-500 dark:text-slate-400">{{ lastGoogleSyncLabel }}<span v-if="settings.googleLinked && !settings.googleToken">｜登入憑證約 1 小時到期屬正常現象，不影響本機記帳；需要備份／同步時再點「登入同步備份」。</span></p>
+                <p v-if="googleRestoreHint" class="text-xs text-slate-500 dark:text-slate-400">{{ googleRestoreHint }}</p>
+                <details class="mt-3">
+                  <summary class="text-xs font-bold text-slate-500 dark:text-slate-400 cursor-pointer">進階：多裝置提醒（選用，預設關閉）</summary>
+                  <div class="flex items-center gap-3 mt-2">
+                    <button type="button" role="switch" :aria-checked="settings.isPrimaryDevice ? 'true' : 'false'" aria-label="本裝置為主要裝置" @click="settings.isPrimaryDevice = !settings.isPrimaryDevice; saveSettings(false)" class="shrink-0 rounded-full p-0.5 transition-colors" style="width:44px;height:24px;min-height:24px;flex:none" :class="settings.isPrimaryDevice ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'"><span class="block rounded-full bg-white shadow transition-transform" style="width:20px;height:20px" :class="settings.isPrimaryDevice ? 'translate-x-5' : 'translate-x-0'"></span></button>
+                    <span class="text-xs text-slate-600 dark:text-slate-300"><b>本裝置為主要裝置</b>（預設關閉）：兩台都常記帳時再開啟；開啟後本裝置不跳「另一台最近有操作」提醒（近似判斷、非即時鎖）。一週同步一次的用法通常不需要。</span>
+                  </div>
+                </details>
                 <button
                   v-if="settings.googleToken"
                   @click="syncWithGoogleDrive(true)"
@@ -8239,7 +8252,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
             <div class="w-full text-left space-y-3 mb-6">
               <div class="flex gap-3"><span class="w-6 h-6 rounded-full bg-blue-600 text-white text-xs font-black flex items-center justify-center flex-shrink-0">1</span><div><div class="text-sm font-bold text-slate-800 dark:text-white">建立帳戶</div><div class="text-xs text-slate-500 dark:text-slate-400">先加入現金、銀行或信用卡。</div></div></div>
               <div class="flex gap-3"><span class="w-6 h-6 rounded-full bg-blue-600 text-white text-xs font-black flex items-center justify-center flex-shrink-0">2</span><div><div class="text-sm font-bold text-slate-800 dark:text-white">記第一筆</div><div class="text-xs text-slate-500 dark:text-slate-400">用範本、最近使用或語音快速記帳。</div></div></div>
-              <div class="flex gap-3"><span class="w-6 h-6 rounded-full bg-blue-600 text-white text-xs font-black flex items-center justify-center flex-shrink-0">3</span><div><div class="text-sm font-bold text-slate-800 dark:text-white">開啟同步</div><div class="text-xs text-slate-500 dark:text-slate-400">登入 Google Drive，換手機也不怕遺失。</div></div></div>
+              <div class="flex gap-3"><span class="w-6 h-6 rounded-full bg-blue-600 text-white text-xs font-black flex items-center justify-center flex-shrink-0">3</span><div><div class="text-sm font-bold text-slate-800 dark:text-white">開啟同步</div><div class="text-xs text-slate-500 dark:text-slate-400">Google 是備份／同步功能，平常記帳不用登入；建議一週登入同步一次，換手機前也同步一次。</div></div></div>
               <div class="flex gap-3"><span class="w-6 h-6 rounded-full bg-blue-600 text-white text-xs font-black flex items-center justify-center flex-shrink-0">4</span><div><div class="text-sm font-bold text-slate-800 dark:text-white">專案靠標籤連動</div><div class="text-xs text-slate-500 dark:text-slate-400">個人專案：在記帳備註加上 #專案標籤（或點標籤按鈕），支出會自動計入該專案。分帳群組請在專案內記代墊；一般記帳選到分帳標籤時，系統會問是否轉成分帳。</div></div></div>
             </div>
             <button
@@ -9414,10 +9427,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.82"></script>
-    <script src="./helpers.js?v=1.1.82"></script>
-    <script src="./reports.js?v=1.1.82"></script>
-    <script src="./charts.js?v=1.1.82"></script>
-    <script src="./app.js?v=1.1.82"></script>
+    <script src="./constants.js?v=1.1.83"></script>
+    <script src="./helpers.js?v=1.1.83"></script>
+    <script src="./reports.js?v=1.1.83"></script>
+    <script src="./charts.js?v=1.1.83"></script>
+    <script src="./app.js?v=1.1.83"></script>
   </body>
 </html>

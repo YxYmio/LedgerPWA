@@ -1,5 +1,5 @@
-// v1.1.82 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.82";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.83 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.83";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -19,7 +19,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.82"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.83"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -161,7 +161,7 @@ return { pct: pct, label: "未設期限", overdue: false};
       if (!isOnline.value) return "離線";
       if (isSyncing.value) return "同步中";
       if (syncStatus.value === "ok") return "已同步";
-      if (syncStatus.value === "offline") return "待同步";
+      if (syncStatus.value === "offline") return "本機記帳中";
       if (syncStatus.value === "warning") return "同步警告，請立即同步";
       return "同步失敗";
     });
@@ -964,7 +964,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 緊急停用：收據全螢幕預覽（v1.1.82）---
+    // --- 緊急停用：收據全螢幕預覽（v1.1.83）---
     // 預覽曾在還原頁面/舊快取下卡住黑屏；先完全停用，縮圖只顯示不可點。
     const previewImageUrl = ref("");
     const previewImageError = ref(false);
@@ -993,7 +993,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const qaList = ref([
       {
         q: "Q1：資料存在哪裡？安全嗎？",
-        a: "卡度記帳是純前端應用，資料存於設備本機 (IndexedDB)，也可同步到您自己的 Google Drive。一般模式（建議）像多數 App：Google 登入即可同步，PIN 只是防窺鎖，忘記可重設且不刪資料；但拿到已解鎖裝置或 Google 帳號的人可能看到資料。進階加密模式會另外加密本機帳本、收據圖片與 Drive 備份（含加密圖片），可用 4 位 PIN 或 10 字以上長密碼（建議 12 字以上）；一般模式收據圖片未加密。忘記 PIN／長密碼必須用救援碼，兩者都遺失便無法還原。",
+        a: "卡度記帳是純前端應用，資料存於設備本機 (IndexedDB)，也可備份／同步到您自己的 Google Drive；平常記帳不用登入，建議一週登入同步一次，或換裝置前同步。一般模式（建議）像多數 App：Google 登入即可同步，PIN 只是防窺鎖，忘記可重設且不刪資料；但拿到已解鎖裝置或 Google 帳號的人可能看到資料。進階加密模式會另外加密本機帳本、收據圖片與 Drive 備份（含加密圖片），可用 4 位 PIN 或 10 字以上長密碼（建議 12 字以上）；一般模式收據圖片未加密。忘記 PIN／長密碼必須用救援碼，兩者都遺失便無法還原。",
       },
       {
         q: "Q2：什麼是「公款代墊」與「報銷入帳」？",
@@ -3880,7 +3880,18 @@ trackDeletion(id);
       if (isNaN(d.getTime())) return "尚未記錄 Google 同步";
       return "上次 Google 同步：" + d.toLocaleString("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
     });
-    const backupStatusStale = computed(() => backupReminder.value);
+    const googleWeeklySyncDue = computed(() => {
+      if (!settings.googleLinked) return false;
+      const last = settings.lastGoogleSyncAt ? new Date(settings.lastGoogleSyncAt).getTime() : 0;
+      if (!last || !isFinite(last)) return true;
+      return Date.now() - last > 7 * 24 * 60 * 60 * 1000;
+    });
+    const googleWeeklySyncText = computed(() =>
+      googleWeeklySyncDue.value
+        ? "已超過一週未同步備份，建議登入 Google 同步一次；平常記帳不用登入。"
+        : "Google 是備份／同步功能，平常記帳不用登入；建議一週登入同步一次，或換裝置前同步。",
+    );
+    const backupStatusStale = computed(() => backupReminder.value || googleWeeklySyncDue.value);
     const backupReminderText = computed(() =>
       settings.lastJsonExportAt
         ? "已超過 30 天未匯出 JSON 備份，建議到設定匯出一份。"
@@ -4745,7 +4756,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.82");
+      reportWorker = new Worker("./worker.js?v=1.1.83");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -11739,6 +11750,8 @@ groupedPaginatedTransactions,
       backupReminderText,
       lastJsonExportLabel,
       lastGoogleSyncLabel,
+      googleWeeklySyncDue,
+      googleWeeklySyncText,
       backupStatusStale,
       applyRecentTx,
       bsData,
