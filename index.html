@@ -33,11 +33,11 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>html{background:#FAFAF8}[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}html.kadu-update-reload{background:#FAFAF8}html.kadu-update-reload #dashboard-skeleton{display:none!important}html.kadu-update-reload #native-loading{display:none!important}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.103";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
+    <script>window.__KADU_INDEX_VERSION="1.1.104";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
 try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__upd&&Date.now()-__upd<30000){window.__kaduUpdateReload=true;document.documentElement.classList.add("kadu-update-reload");}sessionStorage.removeItem("kadu_update_splash_at");}catch(e){}
     if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;var __kaduReloading=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!__kaduHadController||__kaduReloading)return;try{var __last=Number(sessionStorage.getItem("kadu_sw_reload_at")||0);if(Date.now()-__last<60000)return;sessionStorage.setItem("kadu_sw_reload_at",String(Date.now()));sessionStorage.setItem("kadu_update_splash_at",String(Date.now()));}catch(e){}__kaduReloading=true;location.reload();});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.103" />
+    <link rel="manifest" href="./manifest.json?v=1.1.104" />
 
     <script>
       (function () {
@@ -60,7 +60,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.103" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.104" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -202,7 +202,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     <script src="./lib/tailwindcss.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.103"></script>
+    <script src="./syncService.js?v=1.1.104"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -3461,10 +3461,14 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 <div
                   v-for="acc in liquidAccountsWithBalance"
                   :key="acc && acc.id ? acc.id : ''"
-                  @click="filterByAccount(acc)"
-                  class="bg-white dark:bg-slate-800 p-3 rounded-xl border dark:border-slate-700 shadow-sm flex justify-between items-center cursor-pointer hover:border-blue-300 transition"
+                  @scroll.passive="handleSwipeScroll" @touchstart.passive="markSwipeTouched" @pointerdown.passive="markSwipeTouched"
+                  class="swipe-container flex overflow-x-auto rounded-xl border dark:border-slate-700 shadow-sm bg-slate-50 dark:bg-slate-900"
                 >
-                  <div class="flex items-center gap-2">
+                <div
+                  @click="filterByAccount(acc)"
+                  class="w-full flex-shrink-0 bg-white dark:bg-slate-800 p-3 flex justify-between items-center cursor-pointer hover:border-blue-300 transition"
+                >
+                  <div class="flex items-center gap-2 flex-1 min-w-0">
                     <div
                       class="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-700 flex items-center justify-center text-lg"
                     >
@@ -3481,10 +3485,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                       </div>
                     </div>
                   </div>
-                  <div class="flex items-center gap-3">
+                  <div class="flex items-center gap-1 shrink-0">
                     <div class="text-right">
                       <div
-                        class="font-mono font-bold"
+                        class="font-mono font-bold whitespace-nowrap"
                         :class="(acc && acc.balance < 0) ? 'text-red-500' : 'text-blue-600 dark:text-blue-400'"
                       >
                         <span
@@ -3501,27 +3505,12 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                         ≈ NT$ {{ displayAmount(Math.abs(acc.baseBalance || 0)) }}
                       </div>
                     </div>
-                    <button
-                      @click.stop="openEditAccountModal(acc)"
-                      class="p-1.5 bg-slate-50 dark:bg-slate-900 border dark:border-slate-600 rounded-lg text-slate-400 hover:text-blue-500 transition shadow-sm"
-                     aria-label="編輯帳戶">
-                      <svg
-                        class="w-3.5 h-3.5"
-                        xmlns="http://www.w3.org/2000/svg"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                      >
-                        <path d="M12 20h9" />
-                        <path
-                          d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"
-                        />
-                      </svg>
-                    </button>
+                    <button type="button" @click.stop="toggleSwipeRow" class="shrink-0 text-slate-400 font-black px-1.5 py-1 rounded active:bg-slate-100 dark:active:bg-slate-700" aria-label="開啟操作選單（或向左滑）">⋮</button>
                   </div>
+                </div>
+                <div class="flex-shrink-0 flex items-center px-3 gap-2 bg-slate-50 dark:bg-slate-900">
+                  <button @click.stop="openEditAccountModal(acc)" class="flex flex-col items-center justify-center w-12 h-12 text-blue-600 bg-blue-100 dark:bg-blue-900/30 dark:text-blue-400 hover:bg-blue-200 rounded-xl transition shadow-sm" aria-label="編輯帳戶"><span class="text-base leading-none">✎</span><span class="text-[0.625rem] font-bold mt-0.5">編輯</span></button>
+                </div>
                 </div>
               </div>
             </div>
@@ -3551,10 +3540,14 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 <div
                   v-for="acc in liabilityAccountsWithBalance"
                   :key="acc && acc.id ? acc.id : ''"
-                  @click="filterByAccount(acc)"
-                  class="bg-white dark:bg-slate-800 p-3 rounded-xl border dark:border-slate-700 shadow-sm flex justify-between items-center cursor-pointer hover:border-rose-300 transition"
+                  @scroll.passive="handleSwipeScroll" @touchstart.passive="markSwipeTouched" @pointerdown.passive="markSwipeTouched"
+                  class="swipe-container flex overflow-x-auto rounded-xl border dark:border-slate-700 shadow-sm bg-slate-50 dark:bg-slate-900"
                 >
-                  <div class="flex items-center gap-2">
+                <div
+                  @click="filterByAccount(acc)"
+                  class="w-full flex-shrink-0 bg-white dark:bg-slate-800 p-3 flex justify-between items-center gap-2 cursor-pointer hover:border-rose-300 transition"
+                >
+                  <div class="flex items-center gap-2 flex-1 min-w-0">
                     <div
                       class="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-700 flex items-center justify-center text-lg"
                     >
@@ -3578,15 +3571,15 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                       </div>
                     </div>
                   </div>
-                  <button
-                    @click.stop="openEditAccountModal(acc)"
-                    class="p-1.5 bg-slate-50 dark:bg-slate-900 border dark:border-slate-600 rounded-lg text-slate-400 hover:text-blue-500 transition shadow-sm"
-                    aria-label="編輯信用卡"
-                  >✎</button>
-                  <div class="font-mono font-bold text-rose-500">
+                  <div class="font-mono font-bold text-rose-500 whitespace-nowrap">
                     ${{ displayAmount(Math.abs(acc && acc.balance ? acc.balance :
                     0)) }}
                   </div>
+                  <button type="button" @click.stop="toggleSwipeRow" class="shrink-0 text-slate-400 font-black px-1.5 py-1 rounded active:bg-slate-100 dark:active:bg-slate-700" aria-label="開啟操作選單（或向左滑）">⋮</button>
+                </div>
+                <div class="flex-shrink-0 flex items-center px-3 gap-2 bg-slate-50 dark:bg-slate-900">
+                  <button @click.stop="openEditAccountModal(acc)" class="flex flex-col items-center justify-center w-12 h-12 text-blue-600 bg-blue-100 dark:bg-blue-900/30 dark:text-blue-400 hover:bg-blue-200 rounded-xl transition shadow-sm" aria-label="編輯信用卡"><span class="text-base leading-none">✎</span><span class="text-[0.625rem] font-bold mt-0.5">編輯</span></button>
+                </div>
                 </div>
               </div>
             </div>
@@ -3905,7 +3898,8 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 <div v-if="!enrichedInvestments || enrichedInvestments.length === 0" class="text-center text-slate-400 text-xs py-3 border border-dashed rounded-lg dark:border-slate-700">
                   無庫存標的
                 </div>
-                <div v-for="inv in enrichedInvestments" :key="inv && inv.symbol ? inv.symbol : ''" @click="filterByAccount({name: (inv.name || inv.symbol), symbol: inv.symbol})" class="bg-white dark:bg-slate-800 p-3 rounded-xl border dark:border-slate-700 shadow-sm cursor-pointer hover:border-blue-300 transition relative overflow-hidden">
+                <div v-for="inv in enrichedInvestments" :key="inv && inv.symbol ? inv.symbol : ''" @scroll.passive="handleSwipeScroll" @touchstart.passive="markSwipeTouched" @pointerdown.passive="markSwipeTouched" class="swipe-container flex overflow-x-auto rounded-xl border dark:border-slate-700 shadow-sm bg-slate-50 dark:bg-slate-900">
+                <div @click="filterByAccount({name: (inv.name || inv.symbol), symbol: inv.symbol})" class="w-full flex-shrink-0 bg-white dark:bg-slate-800 p-3 shadow-sm cursor-pointer hover:border-blue-300 transition relative overflow-hidden">
                   <div class="absolute left-0 top-0 bottom-0 w-1" :class="(inv.roi >= 0) ? 'bg-red-400' : 'bg-green-500'"></div>
 
                   <div class="flex justify-between items-start mb-1 pl-2">
@@ -3913,21 +3907,17 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                       <div class="font-bold text-sm text-slate-800 dark:text-white flex items-center gap-1">
                         {{ (inv && inv.name) ? inv.name : (inv && inv.symbol ? inv.symbol : '') }}
                         <span class="text-[0.6875rem] bg-slate-100 dark:bg-slate-700 text-slate-500 px-1.5 py-0.5 rounded">{{ inv && inv.symbol ? inv.symbol : '' }}</span>
-                        <!-- 個股單獨智能追溯按鈕 -->
-                        <button @click.stop="openDividendSyncModal(inv)" class="ml-1 text-[0.6875rem] bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 px-1.5 py-0.5 rounded hover:bg-indigo-100 transition shadow-sm font-bold flex items-center gap-0.5">
-                          <svg class="w-3 h-3" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
-                          智能追溯
-                        </button>
                       </div>
                       <div class="text-[0.6875rem] text-slate-500 mt-0.5">
                         {{ typeof displayAmount === 'function' ? displayAmount(inv.shares) : inv.shares }} 股 | 均價 ${{ typeof displayAmount === 'function' ? displayAmount(inv.shares > 0 ? inv.total_cost / inv.shares : 0) : 0 }}
                         <span v-if="inv && inv.last_price_date"> | 報價 {{ inv.last_price_date }}<span v-if="inv.last_price_source">（{{ inv.last_price_source }}）</span></span>
                       </div>
                     </div>
-                    <div class="text-right">
-                      <div class="font-mono font-black text-slate-800 dark:text-white text-base">
+                    <div class="flex items-start gap-1 shrink-0">
+                      <div class="font-mono font-black text-slate-800 dark:text-white text-base whitespace-nowrap">
                         ${{ typeof displayAmount === 'function' ? displayAmount(inv.marketValue) : inv.marketValue }}
                       </div>
+                      <button type="button" @click.stop="toggleSwipeRow" class="shrink-0 text-slate-400 font-black px-1.5 py-1 rounded active:bg-slate-100 dark:active:bg-slate-700" aria-label="開啟操作選單（或向左滑）">⋮</button>
                     </div>
                   </div>
                   
@@ -3951,6 +3941,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                       </span>
                     </div>
                   </div>
+                </div>
+                <div class="flex-shrink-0 flex items-center px-3 gap-2 bg-slate-50 dark:bg-slate-900">
+                  <button @click.stop="openDividendSyncModal(inv)" class="flex flex-col items-center justify-center w-16 h-12 text-indigo-600 bg-indigo-100 dark:bg-indigo-900/30 dark:text-indigo-400 hover:bg-indigo-200 rounded-xl transition shadow-sm" aria-label="智能追溯"><span class="text-base leading-none">↻</span><span class="text-[0.625rem] font-bold mt-0.5">智能追溯</span></button>
+                </div>
                 </div>
               </div>
                 </template>
@@ -4536,8 +4530,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               <div
                 v-for="rec in safeRecurring"
                 :key="rec && rec.id ? rec.id : ''"
-                class="flex justify-between items-center text-sm py-2 px-2 border-b dark:border-slate-700 last:border-0 hover:bg-slate-50 dark:hover:bg-slate-700/50 rounded transition"
+                @scroll.passive="handleSwipeScroll" @touchstart.passive="markSwipeTouched" @pointerdown.passive="markSwipeTouched"
+                class="swipe-container flex overflow-x-auto text-sm border-b dark:border-slate-700 last:border-0 rounded transition bg-slate-50 dark:bg-slate-900"
               >
+              <div class="w-full flex-shrink-0 flex justify-between items-center py-2 px-2 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/50">
                 <div>
                   <div
                     class="font-bold flex items-center gap-1 text-slate-700 dark:text-slate-200"
@@ -4554,27 +4550,11 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     displayAmount(rec && rec.amount ? rec.amount : 0) }}
                   </div>
                 </div>
-                <button
-                  @click="deleteRecurring(rec && rec.id ? rec.id : '')"
-                  class="text-slate-400 hover:text-red-500 bg-slate-100 dark:bg-slate-900 p-1.5 rounded transition"
-                 aria-label="刪除定期排程">
-                  <svg
-                    class="w-4 h-4"
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <path d="M3 6h18" />
-                    <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-                    <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-                    <line x1="10" x2="10" y1="11" y2="17" />
-                    <line x1="14" x2="14" y1="11" y2="17" />
-                  </svg>
-                </button>
+                <button type="button" @click.stop="toggleSwipeRow" class="shrink-0 text-slate-400 font-black px-1.5 py-1 rounded active:bg-slate-100 dark:active:bg-slate-700" aria-label="開啟操作選單（或向左滑）">⋮</button>
+              </div>
+              <div class="flex-shrink-0 flex items-center px-3 gap-2 bg-slate-50 dark:bg-slate-900">
+                <button @click.stop="deleteRecurring(rec && rec.id ? rec.id : '')" class="flex flex-col items-center justify-center w-12 h-12 text-red-600 bg-red-100 dark:bg-red-900/30 dark:text-red-400 hover:bg-red-200 rounded-xl transition shadow-sm" aria-label="刪除定期排程"><span class="text-base leading-none">🗑</span><span class="text-[0.625rem] font-bold mt-0.5">刪除</span></button>
+              </div>
               </div>
             </div>
           </div>
@@ -4731,8 +4711,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               <div
                 v-for="qe in (data.quick_entries || [])"
                 :key="qe && qe.id ? qe.id : ''"
-                class="flex justify-between items-center text-sm py-2 px-2 border-b dark:border-slate-700 last:border-0 hover:bg-slate-50 dark:hover:bg-slate-700/50 rounded transition"
+                @scroll.passive="handleSwipeScroll" @touchstart.passive="markSwipeTouched" @pointerdown.passive="markSwipeTouched"
+                class="swipe-container flex overflow-x-auto text-sm border-b dark:border-slate-700 last:border-0 rounded transition bg-slate-50 dark:bg-slate-900"
               >
+              <div class="w-full flex-shrink-0 flex justify-between items-center py-2 px-2 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/50">
                 <div>
                   <div
                     class="font-bold flex items-center gap-1 text-slate-700 dark:text-slate-200"
@@ -4750,27 +4732,11 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     摘要: {{ qe && qe.desc ? qe.desc : '無' }}
                   </div>
                 </div>
-                <button
-                  @click="deleteQuickEntry(qe && qe.id ? qe.id : '')"
-                  class="text-slate-400 hover:text-red-500 bg-slate-100 dark:bg-slate-900 p-1.5 rounded transition"
-                 aria-label="刪除記帳範本">
-                  <svg
-                    class="w-4 h-4"
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <path d="M3 6h18" />
-                    <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-                    <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-                    <line x1="10" x2="10" y1="11" y2="17" />
-                    <line x1="14" x2="14" y1="11" y2="17" />
-                  </svg>
-                </button>
+                <button type="button" @click.stop="toggleSwipeRow" class="shrink-0 text-slate-400 font-black px-1.5 py-1 rounded active:bg-slate-100 dark:active:bg-slate-700" aria-label="開啟操作選單（或向左滑）">⋮</button>
+              </div>
+              <div class="flex-shrink-0 flex items-center px-3 gap-2 bg-slate-50 dark:bg-slate-900">
+                <button @click.stop="deleteQuickEntry(qe && qe.id ? qe.id : '')" class="flex flex-col items-center justify-center w-12 h-12 text-red-600 bg-red-100 dark:bg-red-900/30 dark:text-red-400 hover:bg-red-200 rounded-xl transition shadow-sm" aria-label="刪除記帳範本"><span class="text-base leading-none">🗑</span><span class="text-[0.625rem] font-bold mt-0.5">刪除</span></button>
+              </div>
               </div>
             </div>
           </div>
@@ -4887,7 +4853,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     {{ cat }}
                     <button
                       @click="deleteMainCategory(settingCategoryMode, cat)"
-                      class="text-slate-400 hover:text-red-500 bg-white dark:bg-slate-800 p-1 rounded transition"
+                      class="inline-flex items-center justify-center shrink-0 text-slate-400 hover:text-red-500 bg-white dark:bg-slate-800 p-1 rounded transition"
                      aria-label="刪除主分類">
                       <svg
                         class="w-3 h-3"
@@ -4923,7 +4889,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                       <div class="flex flex-wrap items-center gap-2">
                         <button
                           @click="toggleAccountVisibility(acc && acc.id ? acc.id : '')"
-                          class="text-slate-400 hover:text-blue-500 bg-slate-50 dark:bg-slate-900 p-1.5 rounded transition"
+                          class="inline-flex items-center justify-center shrink-0 text-slate-400 hover:text-blue-500 bg-slate-50 dark:bg-slate-900 p-1.5 rounded transition"
                          aria-label="切換帳戶顯示">
                           <svg
                             v-if="acc && acc.is_hidden"
@@ -4964,7 +4930,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                         </button>
                         <button
                           @click="deleteAccount(acc && acc.id ? acc.id : '')"
-                          class="text-slate-400 hover:text-red-500 bg-slate-50 dark:bg-slate-900 p-1.5 rounded transition"
+                          class="inline-flex items-center justify-center shrink-0 text-slate-400 hover:text-red-500 bg-slate-50 dark:bg-slate-900 p-1.5 rounded transition"
                          aria-label="刪除帳戶">
                           <svg
                             class="w-3 h-3"
@@ -5012,15 +4978,15 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   <span
                     v-for="(p, idx) in safeQuickTags"
                     :key="idx"
-                    class="kadu-managed-tag bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 border border-blue-200 dark:border-blue-800 px-2.5 py-1 rounded-full text-xs flex items-center gap-1 shadow-sm font-bold"
+                    class="kadu-managed-tag bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300 text-xs px-3 py-1.5 rounded-full shadow-sm whitespace-nowrap font-bold border border-slate-200 dark:border-slate-600 flex items-center gap-1"
                   >
                     #{{ p }}
                     <button
                       @click="removePreset(idx)"
-                      class="kadu-managed-tag-remove hover:text-red-600 font-bold rounded-full bg-white dark:bg-slate-800 transition"
+                      class="kadu-managed-tag-remove text-slate-400 hover:text-red-600 font-bold transition"
                      aria-label="刪除快速標籤">
                       <svg
-                        class="w-2.5 h-2.5"
+                        class="w-3 h-3"
                         xmlns="http://www.w3.org/2000/svg"
                         viewBox="0 0 24 24"
                         fill="none"
@@ -5274,7 +5240,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   <button
                     v-if="cur !== 'USD' && cur !== 'JPY'"
                     @click="deleteCustomCurrency(cur)"
-                    class="p-2 text-slate-400 hover:text-red-500 bg-slate-50 dark:bg-slate-900 rounded-lg transition"
+                    class="inline-flex items-center justify-center shrink-0 p-2 text-slate-400 hover:text-red-500 bg-slate-50 dark:bg-slate-900 rounded-lg transition"
                    aria-label="刪除自訂幣別">
                     <svg
                       class="w-4 h-4"
@@ -9282,10 +9248,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.103"></script>
-    <script src="./helpers.js?v=1.1.103"></script>
-    <script src="./reports.js?v=1.1.103"></script>
-    <script src="./charts.js?v=1.1.103"></script>
-    <script src="./app.js?v=1.1.103"></script>
+    <script src="./constants.js?v=1.1.104"></script>
+    <script src="./helpers.js?v=1.1.104"></script>
+    <script src="./reports.js?v=1.1.104"></script>
+    <script src="./charts.js?v=1.1.104"></script>
+    <script src="./app.js?v=1.1.104"></script>
   </body>
 </html>
