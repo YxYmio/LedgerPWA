@@ -140,3 +140,114 @@ const calculateCashFlow = (accounts, transactions, startDate, endDate, dateRates
     });
     return { op, inv, fin, net: op + inv + fin, startCash, endCash };
 };
+
+// 本機財務摘要：只認列 Income/Expense 科目，因此轉帳、投資買賣、貸款本金、
+// 代墊應收款不算消費；分帳結算明細的 Expense 借方本來就只有自己份額。
+const calculateFinancialSummary = (input) => {
+    const opts = input || {};
+    const accounts = opts.accounts || [], transactions = opts.transactions || [];
+    const startDate = opts.startDate || '0000-00-00', endDate = opts.endDate || '9999-12-31';
+    const accountMap = reportAccountMap(accounts);
+    const txById = new Map();
+    transactions.forEach(tx => { if (tx && tx.id) txById.set(tx.id, tx); });
+    const parse = s => { const p = String(s || '').split('-').map(Number); return new Date(Date.UTC(p[0] || 1970, (p[1] || 1) - 1, p[2] || 1)); };
+    const iso = d => d.toISOString().slice(0, 10);
+    const start = parse(startDate), end = parse(endDate);
+    const days = Math.max(1, Math.round((end - start) / 86400000) + 1);
+    const priorEnd = new Date(start.getTime() - 86400000);
+    const priorStart = new Date(priorEnd.getTime() - (days - 1) * 86400000);
+    const periodStats = (sd, ed) => {
+        let income = 0, expense = 0, dividends = 0, count = 0;
+        const categories = {}, incomeCategories = {};
+        let largest = null;
+        transactions.forEach(tx => {
+            if (!tx || tx.date < sd || tx.date > ed || tx.is_refunded || tx.is_rollover_opening) return;
+            if (tx.is_refund && tx.ref_tx_id && (!txById.has(tx.ref_tx_id) || txById.get(tx.ref_tx_id).is_refunded)) return;
+            let txExpense = 0, touched = false;
+            const add = (entry, sign) => {
+                const a = entry && accountMap.get(entry.account_id); if (!a) return;
+                const amount = sign * (Number(entry.amount) || 0);
+                if (a.type === 'Income') {
+                    income += amount; touched = true;
+                    const cat = a.category || a.name || '未分類';
+                    incomeCategories[cat] = (incomeCategories[cat] || 0) + amount;
+                    if (a.id === '4202') dividends += amount;
+                } else if (a.type === 'Expense') {
+                    expense += amount; txExpense += amount; touched = true;
+                    const cat = a.category || a.name || '未分類';
+                    categories[cat] = (categories[cat] || 0) + amount;
+                }
+            };
+            (tx.credits || []).forEach(c => add(c, accountMap.get(c && c.account_id) && accountMap.get(c.account_id).type === 'Expense' ? -1 : 1));
+            (tx.debits || []).forEach(d => add(d, accountMap.get(d && d.account_id) && accountMap.get(d.account_id).type === 'Expense' ? 1 : -1));
+            if (touched) count++;
+            if (txExpense > 0 && (!largest || txExpense > largest.amount)) {
+                const firstExpense = (tx.debits || []).map(d => accountMap.get(d && d.account_id)).find(a => a && a.type === 'Expense');
+                largest = { amount: txExpense, desc: String(tx.desc || '').replace(/#\S+/g, '').trim(), category: firstExpense ? (firstExpense.category || firstExpense.name || '未分類') : '未分類', date: tx.date };
+            }
+        });
+        Object.keys(categories).forEach(k => { if (categories[k] <= 0) delete categories[k]; });
+        Object.keys(incomeCategories).forEach(k => { if (incomeCategories[k] <= 0) delete incomeCategories[k]; });
+        return { income, expense, net: income - expense, dividends, count, categories, incomeCategories, largest };
+    };
+    const current = periodStats(startDate, endDate);
+    const prior = periodStats(iso(priorStart), iso(priorEnd));
+    const topCategories = Object.keys(current.categories).map(category => {
+        const amount = current.categories[category], previous = prior.categories[category] || 0;
+        return { category, amount, share: current.expense > 0 ? Math.round(amount / current.expense * 1000) / 10 : 0,
+            previous, change: amount - previous, changePct: previous > 0 ? Math.round((amount - previous) / previous * 100) : null };
+    }).sort((a, b) => b.amount - a.amount);
+    const biggestIncrease = topCategories.filter(x => x.change > 0).sort((a, b) => b.change - a.change)[0] || null;
+    const months = Math.max(1, Math.round(days / 30.4375));
+    const budgets = opts.budgets || {};
+    let budgetLimit = 0, budgetSpent = 0; const overBudget = [];
+    Object.keys(budgets).forEach(cat => {
+        const monthly = Number(budgets[cat]) || 0; if (monthly <= 0) return;
+        const limit = monthly * months, spent = current.categories[cat] || 0;
+        budgetLimit += limit; budgetSpent += spent;
+        if (spent > limit) overBudget.push({ category: cat, limit, spent, over: spent - limit });
+    });
+    overBudget.sort((a, b) => b.over - a.over);
+    const trailingEnd = endDate < (opts.today || endDate) ? endDate : (opts.today || endDate);
+    const trailingStart = iso(new Date(parse(trailingEnd).getTime() - 89 * 86400000));
+    const trailing = periodStats(trailingStart, trailingEnd);
+    const avgMonthlyNet = trailing.net / 3;
+    const goals = (opts.savingsGoals || []).filter(g => g && Number(g.target) > 0).map(g => {
+        const target = Number(g.target) || 0, saved = Number(g.saved) || 0, remaining = Math.max(0, target - saved);
+        return { name: g.name || g.tag || '儲蓄目標', target, saved, remaining,
+            pct: target > 0 ? Math.min(100, Math.round(saved / target * 100)) : 0,
+            deadline: g.deadline || '', monthsToGoal: remaining > 0 && avgMonthlyNet > 0 ? Math.ceil(remaining / avgMonthlyNet) : (remaining === 0 ? 0 : null) };
+    }).sort((a, b) => b.remaining - a.remaining);
+    const rates = opts.currencyRates || { TWD: 1 };
+    const bsEnd = calculateBalanceSheet(accounts, transactions, opts.investments || [], rates, endDate);
+    const bsStart = calculateBalanceSheet(accounts, transactions, opts.investments || [], rates, iso(priorEnd));
+    const netWorthEnd = bsEnd.totalAssets - bsEnd.totalLiab;
+    const bookNetWorth = (dateStr) => {
+        const raw = reportRawBalances(transactions, dateStr); let total = 0;
+        accounts.forEach(a => {
+            if (!a || (a.type !== 'Asset' && a.type !== 'Liability')) return;
+            const bal = reportSignedBalance(a, raw.get(a.id) || 0) * ((rates && rates[a.currency || 'TWD']) || 1);
+            total += a.type === 'Asset' ? bal : -bal;
+        });
+        return total;
+    };
+    // 期末淨資產用市值口徑；期間變化用帳面口徑，避免把目前持股市值倒灌到期初。
+    const netWorthStart = bookNetWorth(iso(priorEnd));
+    const netWorthBookEnd = bookNetWorth(endDate);
+    const oneOff = current.largest && current.expense > 0 && current.largest.amount >= 10000 && current.largest.amount / current.expense >= 0.3
+        ? current.largest : null;
+    const archived = transactions.some(tx => tx && tx.is_rollover_opening && tx.rollover_cutoff && tx.rollover_cutoff >= iso(priorStart));
+    return {
+        startDate, endDate, priorStart: iso(priorStart), priorEnd: iso(priorEnd), days, months,
+        income: current.income, expense: current.expense, net: current.net,
+        savingsRate: current.income > 0 ? Math.round(current.net / current.income * 1000) / 10 : null,
+        priorIncome: prior.income, priorExpense: prior.expense, priorNet: prior.net,
+        expenseChange: current.expense - prior.expense, netChange: current.net - prior.net,
+        txCount: current.count, insufficient: current.count < 3 || (current.income === 0 && current.expense === 0),
+        topCategories: topCategories.slice(0, 5), biggestIncrease, oneOff, archived,
+        budget: { limit: budgetLimit, spent: budgetSpent, remaining: budgetLimit - budgetSpent,
+            pct: budgetLimit > 0 ? Math.round(budgetSpent / budgetLimit * 100) : null, overBudget },
+        goals, avgMonthlyNet, upcomingDues: Number(opts.upcomingDues) || 0,
+        dividends: current.dividends, netWorthStart, netWorthEnd, netWorthChange: netWorthBookEnd - netWorthStart
+    };
+};
