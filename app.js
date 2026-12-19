@@ -1,5 +1,5 @@
-// v1.1.97 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.97";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.98 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.98";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -22,7 +22,7 @@ const app = createApp({
     let suppressQuotaAlert = false; // persistWithFeedback 已有重試對話框時不重複彈
     let lastSettingsSaveAlertAt = 0;
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.97"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.98"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -264,7 +264,7 @@ return { pct: pct, label: "未設期限", overdue: false};
         !(Number(editFAForm.months) > 0) ||
         !Number.isInteger(Number(editFAForm.months))
       )
-        return alert("請填寫完整資訊，成本與月數必須大於 0，日期必須有效");
+        return alert(!editFAForm.name ? "請輸入固定資產名稱" : !isValidDateString(editFAForm.date) ? "請選擇有效日期" : !(Number(editFAForm.cost) > 0) ? "請輸入成本（必須大於 0）" : "請輸入折舊月數（必須是大於 0 的整數）");
       let fa = data.fixed_assets.find((f) => f && f.id === editFAForm.id);
       if (!fa) return;
 
@@ -388,7 +388,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showOnboardingModal = ref(false);
     const onboardingStep = ref(0);
     const appIntroTour = [
-      { title: "歡迎使用卡度記帳", page: "日常帳本", body: "卡度以複式記帳為核心：每一筆同時記借方與貸方，資產、負債與損益自動對得起來。", nav: "總覽", sample: [{label:"本月結餘",value:"$12,800",sub:"收入 $58,000・支出 $45,200"},{label:"淨資產",value:"$386,420",sub:"資產 $412,420・負債 $26,000"},{label:"借方＝貸方",value:"已平衡",sub:"複式記帳自動檢核"}] },
+      { title: "歡迎使用卡度記帳", page: "日常帳本", body: "記下每一筆，就能看清本月結餘、淨資產與錢的流向，不用自己對帳。背後以複式記帳為核心：每一筆同時記借方與貸方，資產、負債與損益自動對得起來。", nav: "總覽", sample: [{label:"本月結餘",value:"$12,800",sub:"收入 $58,000・支出 $45,200"},{label:"淨資產",value:"$386,420",sub:"資產 $412,420・負債 $26,000"},{label:"借方＝貸方",value:"已平衡",sub:"複式記帳自動檢核"}] },
       { title: "總覽", page: "總覽", body: "看本月結餘、預算、支出分類、淨資產與資產配置，右上角鈴鐺集中提醒。", nav: "總覽", sample: [{label:"本月結餘",value:"$12,800",sub:"預算使用 42%",pct:42},{label:"支出分類",value:"飲食 $8,640",sub:"交通 $2,310・居家 $4,120"},{label:"資產配置",value:"活存 46%",sub:"投資 38%・應收款 16%"}] },
       { title: "記帳", page: "記帳", body: "支出、收入、轉帳都在這裡；可用語音、掃描發票、常用範本快速完成。", nav: "記帳", sample: [{label:"支出｜午餐",value:"$120",sub:"飲食／午餐・現金"},{label:"常用範本",value:"便當 $120",sub:"咖啡 $65・捷運 $30"},{label:"收據照片",value:"已附上",sub:"明細標題旁點圖示放大"}] },
       { title: "明細", page: "明細", body: "搜尋與篩選每一筆，收據照片點標題旁小圖示放大，左滑可編輯或刪除。", nav: "明細", sample: [{label:"午餐",value:"-$120",sub:"12/18・飲食／午餐・現金"},{label:"薪水",value:"+$58,000",sub:"12/05・薪資・銀行帳戶"},{label:"捷運",value:"-$30",sub:"12/18・交通・悠遊卡"}] },
@@ -1042,7 +1042,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 收據圖片放大預覽（v1.1.97 安全恢復）---
+    // --- 收據圖片放大預覽（v1.1.98 安全恢復）---
     // 防卡住原則：彈窗在 #app 內由 Vue 控制、狀態不持久化、只開真實可解碼圖片、
     // X／背景／Esc／返回鍵皆可關閉、壞圖不開啟、還原頁面(pageshow)自動關閉。
     const previewImageUrl = ref("");
@@ -1230,6 +1230,7 @@ data.fixed_assets = data.fixed_assets.filter(
       pinHint: "",
       notificationsEnabled: false,
       notificationTime: "20:00",
+      showDebitCreditLabels: true, // 明細借/貸標籤預設顯示（維持借貸用詞），使用者可在設定關閉
       currentBookId: "default",
       booksIndex: [{ id: "default", name: "日常帳本" }],
       billingStartDay: 1,
@@ -2108,7 +2109,7 @@ trackDeletion(id);
         !(Number(groupSplitRecordForm.amount) > 0) ||
         !groupSplitRecordForm.expenseAcc
       )
-        return alert("請填寫完整項目、大於 0 的金額與支出科目");
+        return alert(!groupSplitRecordForm.desc ? "請輸入花費項目" : !(Number(groupSplitRecordForm.amount) > 0) ? "請輸入總金額（必須大於 0）" : "請選擇支出科目");
       if ((groupSplitRecordForm.splits || []).some((s) => !isFinite(Number(s.amount)) || Number(s.amount) < 0))
         return alert("成員分攤金額不可為負數");
       if (
@@ -3964,6 +3965,17 @@ trackDeletion(id);
     const cashflowWarning = computed(
       () => totalLiquidAssets.value < upcomingBillsTotal.value * 1.2,
     );
+    // 尚未設定資產：只有預設現金/銀行且活存為 0 時，不用「現金流風險」嚇新使用者。
+    const noAssetsYet = computed(() => {
+      if (totalLiquidAssets.value > 0.005) return false;
+      const customAsset = (data.accounts || []).some((a) => a && a.type === "Asset" && !a.is_contra && !a.is_hidden && !["1101", "1102", "1103", "1104", "1201"].includes(a.id));
+      if (customAsset) return false;
+      // 曾有入帳/期初設定（借方進資產帳戶）代表已設定過資產，不再用中性文案。
+      const assetIds = assetAccounts.value.map((a) => a && a.id).filter((id) => id && id !== "1104");
+      const everFunded = (data.transactions || []).some((tx) => tx && (tx.debits || []).some((d) => d && assetIds.includes(d.account_id)));
+      return !everFunded;
+    });
+    const cashflowStatusText = computed(() => noAssetsYet.value ? "尚未設定資產" : (cashflowWarning.value ? "現金流風險" : "現金充足"));
 
     const creditCardCycles = computed(() => {
       if (typeof getCreditCardCycle !== "function") return [];
@@ -4497,20 +4509,41 @@ trackDeletion(id);
       return "標籤會跟著這筆明細保存；若要自動計入個人專案，請使用專案的 #標籤。";
     });
 
+    // 提醒時機：空帳本不催促（安裝/同步/JSON/今天還沒記帳先隱藏，鈴鐺內容與未讀數一致）；
+    // 記完第一筆後，同步/JSON 提醒延後到滿 5 筆或隔天才出現。
+    const firstEntryDate = () => {
+      try {
+        const saved = localStorage.getItem("kadu_first_entry_date");
+        if (saved) return saved;
+      } catch (e) {}
+      const dates = (data.transactions || []).map((tx) => tx && tx.date).filter(Boolean).sort();
+      const first = dates.length ? dates[0] : "";
+      if (first) { try { localStorage.setItem("kadu_first_entry_date", first); } catch (e) {} }
+      return first;
+    };
+    const syncRemindersReady = computed(() => {
+      const count = (data.transactions || []).length;
+      if (count === 0) return false;
+      if (count >= 5) return true;
+      const first = firstEntryDate();
+      return !!first && getLocalISODate() > first;
+    });
     const notificationItems = computed(() => {
       const items = [];
       const today = getLocalISODate();
-      if (showInstallBanner.value) items.push({ id: "install", title: "安裝卡度記帳", body: "將卡度記帳安裝至桌面，享受秒開速度與全螢幕。", action: "install", dashboard: false });
-      if (!settings.googleLinked) items.push({ id: "local-bookkeeping", title: "同步備份提醒", body: "建議一週登入 Google 同步備份一次，或換裝置前同步。", action: "settings", dashboard: false });
-      if (backupReminder.value) items.push({ id: "json-backup", title: "JSON 備份提醒", body: backupReminderText.value, action: "settings", dashboard: false });
-      if (googleWeeklySyncDue.value) items.push({ id: "weekly-sync", title: "每週同步提醒", body: googleWeeklySyncText.value, action: "settings", dashboard: false });
+      const txCount = (data.transactions || []).length;
+      const hasEntry = txCount > 0;
+      if (hasEntry && showInstallBanner.value) items.push({ id: "install", title: "安裝卡度記帳", body: "將卡度記帳安裝至桌面，享受秒開速度與全螢幕。", action: "install", dashboard: false });
+      if (syncRemindersReady.value && !settings.googleLinked) items.push({ id: "local-bookkeeping", title: "同步備份提醒", body: "建議一週登入 Google 同步備份一次，或換裝置前同步。", action: "settings", dashboard: false });
+      if (syncRemindersReady.value && backupReminder.value) items.push({ id: "json-backup", title: "JSON 備份提醒", body: backupReminderText.value, action: "settings", dashboard: false });
+      if (syncRemindersReady.value && googleWeeklySyncDue.value) items.push({ id: "weekly-sync", title: "每週同步提醒", body: googleWeeklySyncText.value, action: "settings", dashboard: false });
       if (creditCardReminders.value && creditCardReminders.value.length) {
         const lines = creditCardReminders.value.map((cycle) => cycle.accountName + "｜" + (cycle.isOverdue ? "已逾期" : (cycle.daysUntilDue === 0 ? "今天到期" : cycle.daysUntilDue + " 天後到期")) + "（" + cycle.dueDate + "）$" + displayAmount(cycle.remainingAmount));
         const fingerprint = creditCardReminders.value.map((cycle) => cycle.accountId + ":" + cycle.dueDate + ":" + cycle.remainingAmount).join("|");
         items.push({ id: "credit-card:" + fingerprint, title: "信用卡繳費提醒", body: lines.join("；"), action: "dashboard", dashboard: true });
       }
-      if (upcomingBillsTotal.value > 0) items.push({ id: "payable-30:" + today + ":" + upcomingBillsTotal.value, title: "30 天內應繳", body: "未來 30 天應繳 $" + displayAmount(upcomingBillsTotal.value) + "，活存 $" + displayAmount(totalLiquidAssets.value) + (cashflowWarning.value ? "，請留意現金流風險。" : "，現金充足。"), action: "dashboard", dashboard: true });
-      if (showDailyReminder.value) items.push({ id: "no-entry:" + today, title: "今天還沒記帳", body: "點此快速記一筆。", action: "entry", dashboard: true });
+      if (upcomingBillsTotal.value > 0) items.push({ id: "payable-30:" + today + ":" + upcomingBillsTotal.value, title: "30 天內應繳", body: "未來 30 天應繳 $" + displayAmount(upcomingBillsTotal.value) + "，活存 $" + displayAmount(totalLiquidAssets.value) + (noAssetsYet.value ? "，尚未設定資產。" : (cashflowWarning.value ? "，請留意現金流風險。" : "，現金充足。")), action: "dashboard", dashboard: true });
+      if (hasEntry && showDailyReminder.value) items.push({ id: "no-entry:" + today, title: "今天還沒記帳", body: "點此快速記一筆。", action: "entry", dashboard: true });
       if (!isOnline.value) items.push({ id: "offline:" + today, title: "目前離線", body: "連上網路後自動同步。", action: "dashboard", dashboard: true });
       if (isOnline.value && (syncStatus.value === "warning" || syncStatus.value === "error")) items.push({ id: "sync-warning:" + today + ":" + syncStatus.value, title: "同步需要處理", body: syncStatusText.value + "，點此前往設定檢查同步。", action: "settings", dashboard: true });
       if (dashboardInsights.value && dashboardInsights.value.anomaly) {
@@ -4520,7 +4553,7 @@ trackDeletion(id);
       return items;
     });
     const notificationCount = computed(() => notificationItems.value.length);
-    const unreadNotificationCount = computed(() => (!data.transactions || data.transactions.length === 0) ? 0 : notificationItems.value.filter((item) => !seenNotificationIds.value.includes(item.id)).length); // 記完第一筆後才開始計未讀，第一次使用不被催
+    const unreadNotificationCount = computed(() => notificationItems.value.filter((item) => !seenNotificationIds.value.includes(item.id)).length); // 未讀數與鈴鐺內容一致；空帳本的催促型提醒已在 notificationItems 隱藏
     const openNotificationCenter = () => {
       showNotificationCenter.value = true;
       seenNotificationIds.value = notificationItems.value.map((item) => item.id);
@@ -4670,6 +4703,42 @@ return groups;
         (a) => a && a.id !== "4201" && a.id !== "4202",
       );
     });
+
+    // 記帳負擔：帳戶預選上次使用（無紀錄時現金錢包），只在未選或已失效時帶入，不覆寫使用者選擇。
+    const lastUsedEntryAccountId = (eligible) => {
+      const okId = (id) => !!id && eligible.some((a) => a && a.id === id);
+      try { const saved = localStorage.getItem("kadu_last_entry_account"); if (okId(saved)) return saved; } catch (e) {}
+      const txs = (data.transactions || []).slice().sort((a, b) => String(b && b.date || "").localeCompare(String(a && a.date || "")) || String(b && b.id || "").localeCompare(String(a && a.id || "")));
+      for (const tx of txs) {
+        const legs = [].concat(tx && tx.credits || [], tx && tx.debits || []);
+        for (const leg of legs) { if (leg && okId(leg.account_id)) return leg.account_id; }
+      }
+      const cash = eligible.find((a) => a && a.id === "1101") || eligible.find((a) => a && a.type === "Asset" && /現金/.test(String(a.name || "")));
+      return cash ? cash.id : (eligible[0] ? eligible[0].id : "");
+    };
+    const ensureEntryAccountPreselect = () => {
+      if (entryMode.value === "transfer") {
+        if (!paymentAccounts.value.some((a) => a && a.id === newTx.fromAcc)) newTx.fromAcc = lastUsedEntryAccountId(paymentAccounts.value);
+        return;
+      }
+      const eligible = entryMode.value === "income" ? assetAccounts.value : paymentAccounts.value;
+      if (!eligible.some((a) => a && a.id === newTx.paymentAcc)) newTx.paymentAcc = lastUsedEntryAccountId(eligible);
+    };
+    watch(entryMode, (mode) => {
+      // 切換收入/支出時，主分類若不屬於該模式就帶預設（收入預設第一個收入分類，子類別跟著顯示），避免子類別選單空白。
+      if (mode === "income" && !incomeCategories.value.includes(newTx.mainCategory)) {
+        newTx.mainCategory = incomeCategories.value[0] || "";
+        const sub = (data.accounts || []).find((a) => a && a.id === newTx.subAccount);
+        if (!sub || sub.type !== "Income") newTx.subAccount = "";
+      } else if (mode === "expense" && newTx.mainCategory && !expenseCategories.value.includes(newTx.mainCategory)) {
+        newTx.mainCategory = "";
+        const sub = (data.accounts || []).find((a) => a && a.id === newTx.subAccount);
+        if (!sub || sub.type !== "Expense") newTx.subAccount = "";
+      }
+      ensureEntryAccountPreselect();
+    });
+    watch(activeTab, (tab) => { if (tab === "entry") ensureEntryAccountPreselect(); });
+    watch(dataLoaded, (loaded) => { if (loaded) ensureEntryAccountPreselect(); });
 
     const currentSettingCategories = computed(() =>
       data.main_categories && data.main_categories[settingCategoryMode.value]
@@ -4901,7 +4970,7 @@ return groups;
 const cleanTag = String(tag || "").replace(/#/g, "").trim();
 if (!cleanTag) return;
 const splitProj = (data.split_projects || []).find((p) => p && !p.is_settled && String(p.name || "").replace(/\s+/g, "") === cleanTag);
-if (splitProj && confirm("「" + splitProj.name + "」是分帳群組，需要先付者與成員分攤欄位。要轉到分帳專案記一筆代墊嗎？按取消只加標籤做統計，不進分帳結算。")) {
+if (splitProj && confirm("「" + splitProj.name + "」是分帳群組，需要先付者與成員分攤欄位。要轉到分帳專案記代墊嗎？按取消只加標籤做統計，不進分帳結算。")) {
   activeSplitProjectId.value = splitProj.id;
   openGroupSplitCenter();
   initGroupSplitRecordForm();
@@ -4958,7 +5027,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.97");
+      reportWorker = new Worker("./worker.js?v=1.1.98");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -5045,7 +5114,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
       if (!isValidDateString(newTx.date)) return (txError.value = "日期無效，請重新選擇日期");
       txError.value = "";
       if (entryMode.value !== "invest" && (!isFinite(Number(newTx.amount)) || Number(newTx.amount) <= 0))
-        return (txError.value = "金額必須大於 0");
+        return (txError.value = "請輸入金額（金額必須大於 0）");
       if (newTx.isFA && (!Number.isInteger(Number(newTx.faMonths)) || Number(newTx.faMonths) <= 0))
         return (txError.value = "固定資產折舊月數必須是大於 0 的整數");
       let baseAmt = newTxBaseAmount.value;
@@ -5125,10 +5194,10 @@ id: makeUniqueId("tx_"),
       };
 
       if (entryMode.value === "expense") {
-        if (!newTx.paymentAcc || !baseAmt)
-          return (txError.value = "請填寫完整金額與扣款帳戶");
+        if (!baseAmt) return (txError.value = "請輸入金額");
+        if (!newTx.paymentAcc) return (txError.value = "請選擇扣款帳戶");
         let debitAcc = newTx.isReimbursement ? "1104" : newTx.subAccount;
-        if (!debitAcc) return (txError.value = "請選擇分類或勾選代墊");
+        if (!debitAcc) return (txError.value = "請選擇支出子類別（或勾選公款代墊）");
         if (!newTx.isReimbursement && newTx.desc) {
           if (!data.smart_tags) data.smart_tags = {};
           data.smart_tags[newTx.desc] = newTx.paymentAcc;
@@ -5161,6 +5230,7 @@ id: makeUniqueId("tx_"),
             savings_goal_ids: savingsGoalIdsForTags(),
           });
           runAutoTasks();
+          try { if (newTx.paymentAcc) localStorage.setItem("kadu_last_entry_account", newTx.paymentAcc); } catch (e) {}
           newTx.amount = null;
           newTx.desc = "";
           newTx.isInst = false;
@@ -5195,8 +5265,9 @@ id: makeUniqueId("tx_"),
           newTx.faName = "";
         }
       } else if (entryMode.value === "income") {
-        if (!newTx.subAccount || !newTx.paymentAcc || !baseAmt)
-          return (txError.value = "欄位不完整");
+        if (!baseAmt) return (txError.value = "請輸入金額");
+        if (!newTx.subAccount) return (txError.value = "請選擇收入子類別");
+        if (!newTx.paymentAcc) return (txError.value = "請選擇入帳帳戶");
         if (newTx.desc) {
           if (!data.smart_tags) data.smart_tags = {};
           data.smart_tags[newTx.desc] = newTx.paymentAcc;
@@ -5204,8 +5275,9 @@ id: makeUniqueId("tx_"),
         txObj.debits.push({ account_id: newTx.paymentAcc, amount: amountForAccount(newTx.paymentAcc, baseAmt) });
         txObj.credits.push({ account_id: newTx.subAccount, amount: baseAmt });
       } else if (entryMode.value === "transfer") {
-        if (!newTx.fromAcc || !newTx.toAcc || !baseAmt)
-          return (txError.value = "欄位不完整");
+        if (!baseAmt) return (txError.value = "請輸入金額");
+        if (!newTx.fromAcc) return (txError.value = "請選擇轉出帳戶");
+        if (!newTx.toAcc) return (txError.value = "請選擇轉入帳戶");
         if (newTx.fromAcc === newTx.toAcc)
           return (txError.value = "轉出入不可相同");
         txObj.debits.push({ account_id: newTx.toAcc, amount: amountForAccount(newTx.toAcc, baseAmt) });
@@ -5252,9 +5324,9 @@ id: makeUniqueId("tx_"),
           let feeAmt = Math.round((Number(newTx.fee) || 0) * dividendRate * 100) / 100;
           let netAmt = grossAmt - feeAmt;
 
-          if (netAmt <= 0 || !newTx.paymentAcc)
-            return (txError.value =
-              "請確認配息標的、入帳帳戶，且實收淨額必須大於 0");
+          if (!newTx.paymentAcc) return (txError.value = "請選擇入帳帳戶");
+          if (netAmt <= 0)
+            return (txError.value = "配息實收淨額必須大於 0，請檢查配息金額與手續費");
 
           // 智慧尋找手續費科目
           let feeAcc = (data.accounts || []).find(
@@ -5286,8 +5358,8 @@ id: makeUniqueId("tx_"),
           if (finalSym) txObj.invest_symbol = finalSym;
         } else if (newTx.investAction === "stock_dividend") {
           // --- 配股專用邏輯 ---
-          if (!newTx.symbol || !newTx.shares)
-            return (txError.value = "請確認配股標的與股數");
+          if (!newTx.symbol) return (txError.value = "請輸入配股股票代號");
+          if (!newTx.shares) return (txError.value = "請輸入配股股數");
           let inv = (data.investments || []).find(
             (i) => i && i.symbol === newTx.symbol,
           );
@@ -5314,13 +5386,10 @@ id: makeUniqueId("tx_"),
           }
         } else {
           // --- 買賣邏輯 ---
-          if (
-            !newTx.symbol ||
-            !newTx.shares ||
-            !newTx.price ||
-            !newTx.paymentAcc
-          )
-            return (txError.value = "欄位不完整");
+          if (!newTx.symbol) return (txError.value = "請輸入股票代號");
+          if (!newTx.shares) return (txError.value = "請輸入股數");
+          if (!newTx.price) return (txError.value = "請輸入價格");
+          if (!newTx.paymentAcc) return (txError.value = "請選擇扣款／入帳帳戶");
           let nativeTotalAmt = getInvestTotalAmount();
           let inv = (data.investments || []).find(
             (i) => i && i.symbol === newTx.symbol,
@@ -5432,6 +5501,8 @@ id: makeUniqueId("tx_"),
       applySavingsGoalContributions(txObj, baseAmt);
       txObj.updated_at = Date.now();
       data.transactions.unshift(txObj);
+      try { const lastAcc = entryMode.value === "transfer" ? newTx.fromAcc : newTx.paymentAcc; if (lastAcc) localStorage.setItem("kadu_last_entry_account", lastAcc); } catch (e) {}
+      try { if (!localStorage.getItem("kadu_first_entry_date")) localStorage.setItem("kadu_first_entry_date", newTx.date || getLocalISODate()); } catch (e) {}
       newTx.amount = null;
       newTx.desc = "";
       newTx.isReimbursement = false;
@@ -8042,7 +8113,7 @@ tx.scope = editingTx.scope;
         s <= 0 ||
         !(initStock.cost > 0 || initStock.price > 0)
       )
-        return alert("請填寫完整股票代號、股數，以及單價或總成本");
+        return alert(!initStock.symbol ? "請輸入股票代號" : s <= 0 ? "請輸入股數（必須大於 0）" : "請輸入單價或總成本（擇一，必須大於 0）");
       let p = Number(initStock.price) || 0;
       let c = Number(initStock.cost) || 0;
       if (c <= 0 && p > 0) c = Math.round(s * p);
@@ -8115,7 +8186,7 @@ tx.scope = editingTx.scope;
     const submitFixedAsset = () => {
       initFA.name = String(initFA.name || "").trim();
       if (!initFA.name || !(Number(initFA.cost) > 0) || !(Number(initFA.months) > 0) || !Number.isInteger(Number(initFA.months)) || (initFA.date && !isValidDateString(initFA.date)))
-        return alert("請填寫完整，成本與月數必須大於 0，日期必須有效");
+        return alert(!initFA.name ? "請輸入固定資產名稱" : !(Number(initFA.cost) > 0) ? "請輸入成本（必須大於 0）" : !(Number(initFA.months) > 0) || !Number.isInteger(Number(initFA.months)) ? "請輸入折舊月數（必須是大於 0 的整數）" : "請選擇有效日期");
       let monthlyDep = Math.round(initFA.cost / initFA.months);
       let newFaId = makeUniqueId("fa_");
       data.fixed_assets.push({
@@ -11984,6 +12055,10 @@ getGoalStatus,
       portfolioStats,
       upcomingBillsTotal,
       cashflowWarning,
+      noAssetsYet,
+      cashflowStatusText,
+      syncRemindersReady,
+      ensureEntryAccountPreselect,
       totalAssets,
       totalLiabilities,
       netWorth,

@@ -33,11 +33,11 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>html{background:#FAFAF8}[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}html.kadu-update-reload{background:#FAFAF8}html.kadu-update-reload #dashboard-skeleton{display:none!important}html.kadu-update-reload #native-loading{display:none!important}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.97";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
+    <script>window.__KADU_INDEX_VERSION="1.1.98";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
 try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__upd&&Date.now()-__upd<30000){window.__kaduUpdateReload=true;document.documentElement.classList.add("kadu-update-reload");}sessionStorage.removeItem("kadu_update_splash_at");}catch(e){}
     if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;var __kaduReloading=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!__kaduHadController||__kaduReloading)return;try{var __last=Number(sessionStorage.getItem("kadu_sw_reload_at")||0);if(Date.now()-__last<60000)return;sessionStorage.setItem("kadu_sw_reload_at",String(Date.now()));sessionStorage.setItem("kadu_update_splash_at",String(Date.now()));}catch(e){}__kaduReloading=true;location.reload();});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.97" />
+    <link rel="manifest" href="./manifest.json?v=1.1.98" />
 
     <script>
       (function () {
@@ -52,7 +52,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.97" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.98" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -195,7 +195,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.97"></script>
+    <script src="./syncService.js?v=1.1.98"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -1085,8 +1085,8 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
           </div>
           <div class="min-w-0">
             <div class="text-[0.6875rem] font-bold text-slate-500">30天內應繳</div>
-            <div class="font-mono font-black text-lg mt-1" :class="cashflowWarning ? 'text-red-600' : 'text-slate-800 dark:text-white'">${{ displayAmount(upcomingBillsTotal) }}</div>
-            <div class="text-[0.6875rem] text-slate-500">活存 ${{ displayAmount(totalLiquidAssets) }}｜{{ cashflowWarning ? '現金流風險' : '現金充足' }}</div>
+            <div class="font-mono font-black text-lg mt-1" :class="cashflowWarning && !noAssetsYet ? 'text-red-600' : 'text-slate-800 dark:text-white'">${{ displayAmount(upcomingBillsTotal) }}</div>
+            <div class="text-[0.6875rem] text-slate-500">活存 ${{ displayAmount(totalLiquidAssets) }}｜{{ cashflowStatusText }}</div>
           </div>
         </div>
 
@@ -2523,7 +2523,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     備忘錄 (僅增加庫存股數)
                   </div>
                   <div
-                    v-else
+                    v-else-if="settings.showDebitCreditLabels !== false"
                     class="text-[11px] text-slate-600 dark:text-slate-400 mt-1.5 bg-slate-100 dark:bg-slate-900 inline-block px-1.5 py-0.5 rounded border dark:border-slate-700"
                   >
                     借: {{ getDebitAccName(tx) }} / 貸: {{ getCreditAccName(tx)
@@ -2876,7 +2876,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 </h2>
                 <button
                   @click="openShareOptions"
-                  class="p-2 bg-indigo-100 text-indigo-700 rounded-full dark:bg-indigo-900/40 dark:text-indigo-300"
+                  class="px-3 py-2 bg-indigo-100 text-indigo-700 rounded-full dark:bg-indigo-900/40 dark:text-indigo-300 flex items-center gap-1 text-xs font-bold shrink-0"
                  aria-label="開啟分享選項">
                   <svg
                     class="w-4 h-4"
@@ -2894,6 +2894,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     <line x1="8.59" x2="15.42" y1="13.51" y2="17.49" />
                     <line x1="15.41" x2="8.59" y1="6.51" y2="10.49" />
                   </svg>
+                                  <span>分享</span>
                 </button>
               </div>
 
@@ -3029,7 +3030,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   @click="initGroupSplitRecordForm"
                   class="text-xs bg-indigo-50 text-indigo-600 border border-indigo-200 dark:bg-indigo-900/30 dark:border-indigo-700 dark:text-indigo-300 px-2.5 py-1.5 rounded-lg font-bold shadow-sm transition"
                 >
-                  + 記一筆
+                  + 記代墊
                 </button>
               </div>
 
@@ -3872,10 +3873,16 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 </div>
 
                 <div class="text-[11px] text-slate-500 dark:text-slate-400 mb-2">資料來源：FinMind</div>
-                <div v-if="showInvestmentIntro" class="mb-3 bg-indigo-50 dark:bg-indigo-900/30 border border-indigo-100 dark:border-indigo-800 rounded-xl p-3 text-xs text-indigo-900 dark:text-indigo-100 leading-relaxed">
-                  <div class="flex items-center justify-between gap-2 mb-1"><div class="font-black text-sm">股票投資紀錄</div><button type="button" @click="dismissInvestmentIntro" class="px-2 py-1 rounded-lg bg-white/70 dark:bg-slate-800/70 font-bold">知道了</button></div>
-                  <div>已有持股先按「期初建倉」補登股數與均價；之後買賣、配息在記帳頁「投資」模式記錄，資金會連動銀行帳戶。這裡更新現價看市值與損益。</div>
+                <div v-if="!enrichedInvestments || enrichedInvestments.length === 0" class="mb-3 bg-indigo-50 dark:bg-indigo-900/30 border border-indigo-100 dark:border-indigo-800 rounded-xl p-4 text-xs text-indigo-900 dark:text-indigo-100 leading-relaxed">
+                  <div class="font-black text-sm mb-1">股票投資紀錄</div>
+                  <div>目前尚無持股。已有持股先按「期初建倉」補登股數與均價；之後買賣、配息在記帳頁「投資」模式記錄，資金會連動銀行帳戶。這裡更新現價看市值與損益。</div>
+                  <div class="mt-2 font-bold">持有市值 ${{ displayAmount(portfolioStats ? portfolioStats.totalMV : 0) }}・已實現損益 ${{ displayAmount(portfolioStats ? portfolioStats.realizedGain : 0) }}・累計配息 ${{ displayAmount(portfolioStats ? portfolioStats.totalDiv : 0) }}</div>
+                  <div class="flex gap-2 mt-3">
+                    <button type="button" @click="showInitialStockModal = true" class="flex-1 px-4 py-2.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold shadow">期初建倉</button>
+                    <button type="button" @click="changeTab('entry'); entryMode = 'invest'" class="flex-1 px-4 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold shadow">新增投資</button>
+                  </div>
                 </div>
+                <template v-if="enrichedInvestments && enrichedInvestments.length">
                 <div
                   class="theme-gradient rounded-2xl p-5 shadow-lg border border-blue-500/20 dark:border-slate-700 relative overflow-hidden mb-4 transition-all duration-300"
                 >
@@ -4006,6 +4013,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   </div>
                 </div>
               </div>
+                </template>
             </div>
           </div>
           <!-- ================= 6. 財務報表 Tab (Reports) ================= -->
@@ -5398,6 +5406,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   <select :value="settings.appearanceTheme" @change="selectAppearanceTheme($event.target.value)" class="border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm font-bold bg-slate-50 dark:text-white w-36 text-center cursor-pointer" aria-label="輸入欄位">
                     <option v-for="option in appearanceOptions" :key="option.id" :value="option.id">{{ option.name }}</option>
                   </select>
+                </div>
+                <div class="flex items-center justify-between gap-3">
+                  <span class="text-sm font-bold text-slate-700 dark:text-slate-300">顯示借貸標籤<span class="block text-xs font-normal text-slate-500 dark:text-slate-400 mt-0.5">明細下方顯示「借／貸」科目；關閉只隱藏標籤，不影響帳務。</span></span>
+                  <input type="checkbox" v-model="settings.showDebitCreditLabels" @change="saveSettings(false)" class="w-5 h-5 shrink-0 accent-emerald-600 cursor-pointer" aria-label="顯示借貸標籤" />
                 </div>
               </div>
             </section>
@@ -8153,6 +8165,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
             <div class="flex items-center justify-center gap-1.5 mb-4" aria-label="導覽進度">
               <span v-for="(step, stepIndex) in appIntroTour" :key="step.title" class="h-2 rounded-full" :class="stepIndex === onboardingStep ? 'w-6 bg-blue-600' : 'w-2 bg-slate-300 dark:bg-slate-600'"></span>
             </div>
+            <div v-if="!isLastOnboardingStep" class="w-full flex items-center justify-between gap-2 mb-1">
+              <button @click="prevOnboardingStep" :disabled="onboardingStep === 0" class="px-4 py-2 rounded-xl text-sm font-bold bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-200 disabled:opacity-40">上一步</button>
+              <button @click="nextOnboardingStep" class="px-5 py-2 rounded-xl text-sm font-bold bg-blue-600 hover:bg-blue-700 text-white shadow">下一步</button>
+            </div>
             <div v-if="isLastOnboardingStep" class="w-full space-y-2">
               <button @click="startOnboardingEntry" class="w-full bg-blue-600 hover:bg-blue-700 text-white p-3.5 rounded-xl font-bold shadow-lg">先記第一筆</button>
               <button @click="completeOnboarding" class="w-full bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-white p-3 rounded-xl font-bold">前往設定資產</button>
@@ -8485,7 +8501,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 <path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8" />
                 <path d="M12 17V7" />
               </svg>
-              記一筆代墊
+              記代墊
             </h3>
             <div class="space-y-4 text-sm">
               <div class="flex flex-wrap items-center gap-2">
@@ -9318,10 +9334,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.97"></script>
-    <script src="./helpers.js?v=1.1.97"></script>
-    <script src="./reports.js?v=1.1.97"></script>
-    <script src="./charts.js?v=1.1.97"></script>
-    <script src="./app.js?v=1.1.97"></script>
+    <script src="./constants.js?v=1.1.98"></script>
+    <script src="./helpers.js?v=1.1.98"></script>
+    <script src="./reports.js?v=1.1.98"></script>
+    <script src="./charts.js?v=1.1.98"></script>
+    <script src="./app.js?v=1.1.98"></script>
   </body>
 </html>
