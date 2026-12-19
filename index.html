@@ -33,11 +33,11 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>html{background:#FAFAF8}[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}html.kadu-update-reload{background:#FAFAF8}html.kadu-update-reload #dashboard-skeleton{display:none!important}html.kadu-update-reload #native-loading{display:none!important}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.101";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
+    <script>window.__KADU_INDEX_VERSION="1.1.102";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
 try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__upd&&Date.now()-__upd<30000){window.__kaduUpdateReload=true;document.documentElement.classList.add("kadu-update-reload");}sessionStorage.removeItem("kadu_update_splash_at");}catch(e){}
     if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;var __kaduReloading=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!__kaduHadController||__kaduReloading)return;try{var __last=Number(sessionStorage.getItem("kadu_sw_reload_at")||0);if(Date.now()-__last<60000)return;sessionStorage.setItem("kadu_sw_reload_at",String(Date.now()));sessionStorage.setItem("kadu_update_splash_at",String(Date.now()));}catch(e){}__kaduReloading=true;location.reload();});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.101" />
+    <link rel="manifest" href="./manifest.json?v=1.1.102" />
 
     <script>
       (function () {
@@ -60,7 +60,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.101" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.102" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -202,7 +202,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     <script src="./lib/tailwindcss.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.101"></script>
+    <script src="./syncService.js?v=1.1.102"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -2224,7 +2224,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   />
                   <button
                     @click="newTx.receiptImage = null; newTx.receiptImageId = null"
-                    class="absolute -top-1 -right-1 bg-red-500 text-white rounded-full p-0.5 shadow"
+                    class="kadu-badge-btn absolute -top-1 -right-1 bg-red-500 text-white rounded-full shadow"
                    aria-label="移除收據照片">
                     <svg
                       class="w-3 h-3"
@@ -2377,11 +2377,11 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 <button type="button" @click="showHistoryFilterPanel = !showHistoryFilterPanel" :class="showHistoryFilterPanel ? 'bg-blue-600 text-white border-blue-600' : 'bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-600'" class="px-3 py-2 rounded-lg border text-xs font-bold whitespace-nowrap">篩選</button>
               </div>
               <div v-if="historyFilter.scope !== 'all' || historyFilter.dateFrom || historyFilter.dateTo || historyFilter.category || historyFilter.filterAccountId || historyFilter.amountMin || historyFilter.amountMax" class="flex flex-wrap items-center gap-1.5">
-                <span v-if="historyFilter.scope === 'personal'" class="px-2 py-1 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">僅個人 <button type="button" @click="historyFilter.scope = 'all'" aria-label="移除個人篩選">×</button></span>
-                <span v-if="historyFilter.scope === 'family'" class="px-2 py-1 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">僅家庭 <button type="button" @click="historyFilter.scope = 'all'" aria-label="移除家庭篩選">×</button></span>
-                <span v-if="historyFilter.category" class="px-2 py-1 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">{{ historyFilter.category }} <button type="button" @click="historyFilter.category = ''" aria-label="移除分類篩選">×</button></span>
-                <span v-if="historyFilter.dateFrom || historyFilter.dateTo" class="px-2 py-1 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">{{ historyFilter.dateFrom || '…' }} 至 {{ historyFilter.dateTo || '…' }} <button type="button" @click="historyFilter.dateFrom = ''; historyFilter.dateTo = ''" aria-label="移除日期篩選">×</button></span>
-                <span v-if="historyFilter.amountMin || historyFilter.amountMax" class="px-2 py-1 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">${{ historyFilter.amountMin || '0' }}–${{ historyFilter.amountMax || '∞' }} <button type="button" @click="historyFilter.amountMin = ''; historyFilter.amountMax = ''" aria-label="移除金額篩選">×</button></span>
+                <span v-if="historyFilter.scope === 'personal'" class="px-2 py-1 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">僅個人 <button type="button" class="kadu-chip-x" @click="historyFilter.scope = 'all'" aria-label="移除個人篩選">×</button></span>
+                <span v-if="historyFilter.scope === 'family'" class="px-2 py-1 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">僅家庭 <button type="button" class="kadu-chip-x" @click="historyFilter.scope = 'all'" aria-label="移除家庭篩選">×</button></span>
+                <span v-if="historyFilter.category" class="px-2 py-1 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">{{ historyFilter.category }} <button type="button" class="kadu-chip-x" @click="historyFilter.category = ''" aria-label="移除分類篩選">×</button></span>
+                <span v-if="historyFilter.dateFrom || historyFilter.dateTo" class="px-2 py-1 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">{{ historyFilter.dateFrom || '…' }} 至 {{ historyFilter.dateTo || '…' }} <button type="button" class="kadu-chip-x" @click="historyFilter.dateFrom = ''; historyFilter.dateTo = ''" aria-label="移除日期篩選">×</button></span>
+                <span v-if="historyFilter.amountMin || historyFilter.amountMax" class="px-2 py-1 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">${{ historyFilter.amountMin || '0' }}–${{ historyFilter.amountMax || '∞' }} <button type="button" class="kadu-chip-x" @click="historyFilter.amountMin = ''; historyFilter.amountMax = ''" aria-label="移除金額篩選">×</button></span>
                 <button type="button" @click="clearHistoryFilters" class="px-2 py-1 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300 text-xs font-bold">清除全部</button>
               </div>
               <div v-if="showHistoryFilterPanel" class="space-y-3 pt-1">
@@ -2824,8 +2824,8 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     <span v-else class="text-sm font-bold text-slate-400 whitespace-nowrap">我已結清</span>
                     <span v-if="proj && proj.is_settled" class="text-[0.6875rem] bg-green-100 text-green-700 px-2 py-1 rounded font-bold whitespace-nowrap">已結帳</span>
                     <span v-else class="text-[0.6875rem] bg-orange-100 text-orange-700 px-2 py-1 rounded font-bold whitespace-nowrap">進行中</span>
-                    <button @click.stop="editGroupSplitProject(proj)" class="text-blue-400 shrink-0 p-2 sm:p-3 -m-1 text-lg sm:text-2xl leading-none" aria-label="編輯分帳專案">✎</button>
-                    <button @click.stop="deleteGroupSplitProject(proj && proj.id ? proj.id : '')" class="text-slate-400 hover:text-red-500 shrink-0" aria-label="刪除分帳專案">🗑</button>
+                    <button @click.stop="editGroupSplitProject(proj)" class="text-blue-400 shrink-0 p-1.5" aria-label="編輯分帳專案"><svg class="w-4 h-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg></button>
+                    <button @click.stop="deleteGroupSplitProject(proj && proj.id ? proj.id : '')" class="text-slate-400 hover:text-red-500 shrink-0 p-1.5" aria-label="刪除分帳專案"><svg class="w-4 h-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg></button>
                   </div>
                 </template>
               </div>
@@ -2845,8 +2845,8 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     <span v-if="proj && proj.isEnded" class="text-[0.6875rem] bg-slate-100 text-slate-500 px-2 py-1 rounded font-bold whitespace-nowrap">已結束</span>
                     <span v-else class="text-[0.6875rem] bg-orange-100 text-orange-700 px-2 py-1 rounded font-bold whitespace-nowrap">進行中</span>
                     <button @click.stop="archiveProjectBudget(proj && proj.id ? proj.id : '')" class="text-xs font-bold text-slate-500 shrink-0" :aria-label="proj && proj.archived_at ? '恢復個人專案' : '封存個人專案'">{{ proj && proj.archived_at ? '恢復' : '封存' }}</button>
-                    <button @click.stop="openEditProjectBudgetModal(proj)" class="text-blue-400 shrink-0 p-2 sm:p-3 -m-1 text-lg sm:text-2xl leading-none" aria-label="編輯專案預算">✎</button>
-                    <button @click.stop="deleteProjectBudget(proj && proj.id ? proj.id : '')" class="text-slate-400 hover:text-red-500 shrink-0" aria-label="刪除專案預算">🗑</button>
+                    <button @click.stop="openEditProjectBudgetModal(proj)" class="text-blue-400 shrink-0 p-1.5" aria-label="編輯專案預算"><svg class="w-4 h-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg></button>
+                    <button @click.stop="deleteProjectBudget(proj && proj.id ? proj.id : '')" class="text-slate-400 hover:text-red-500 shrink-0 p-1.5" aria-label="刪除專案預算"><svg class="w-4 h-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg></button>
                   </div>
                   <div class="w-full bg-slate-200 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden mt-2"><div class="h-full rounded-full transition-all" :class="(proj && proj.remaining < 0) ? 'bg-red-500' : 'bg-indigo-500'" :style="{ width: (proj && proj.pct ? proj.pct : 0) + '%' }"></div></div>
                 </div>
@@ -3373,7 +3373,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 class="bg-white dark:bg-slate-800 p-3.5 rounded-xl border dark:border-slate-700 shadow-sm relative cursor-pointer hover:border-pink-300 transition"
               >
                 <!-- 卡片右上角：編輯與刪除按鈕 -->
-                <div class="absolute top-3 right-3 flex gap-2">
+                <div class="absolute top-2 right-2 flex gap-0.5">
                   <button
                     @click.stop="editGoal(goal)"
                     class="text-blue-400 hover:text-blue-500 transition"
@@ -3646,7 +3646,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     @click.stop="openEditAccountModal(acc)"
                     class="p-1.5 bg-slate-50 dark:bg-slate-900 border dark:border-slate-600 rounded-lg text-slate-400 hover:text-blue-500 transition shadow-sm"
                     aria-label="編輯信用卡"
-                  >✎</button>
+                  ><svg class="w-4 h-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg></button>
                   <div class="font-mono font-bold text-rose-500">
                     ${{ displayAmount(Math.abs(acc && acc.balance ? acc.balance :
                     0)) }}
@@ -9346,10 +9346,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.101"></script>
-    <script src="./helpers.js?v=1.1.101"></script>
-    <script src="./reports.js?v=1.1.101"></script>
-    <script src="./charts.js?v=1.1.101"></script>
-    <script src="./app.js?v=1.1.101"></script>
+    <script src="./constants.js?v=1.1.102"></script>
+    <script src="./helpers.js?v=1.1.102"></script>
+    <script src="./reports.js?v=1.1.102"></script>
+    <script src="./charts.js?v=1.1.102"></script>
+    <script src="./app.js?v=1.1.102"></script>
   </body>
 </html>

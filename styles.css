@@ -515,12 +515,21 @@ input, select, textarea {
 /* v1.1.56 a11y / consistency */
 :focus-visible { outline: 2px solid rgb(var(--primary-500-rgb, 180 85 45)); outline-offset: 2px; }
 button, summary, select, input[type="checkbox"] { touch-action: manipulation; }
+/* 圖示按鈕一律 flex 置中，避免 min-size 撐大外框後圖示貼左上看似變形 */
+.kadu-icon-btn, button:has(> svg:only-child) {
+  display: inline-flex; align-items: center; justify-content: center;
+  line-height: 0; flex-shrink: 0;
+}
 @media (pointer: coarse) {
   button { min-height: 36px; }
-  /* 圖示按鈕（鈴鐺/同步/分享/漢堡/遮罩等）觸控目標至少 44px */
-  .kadu-icon-btn, button:has(> svg:only-child) { min-width: 44px; min-height: 44px; }
+  /* 只有主要圖示按鈕（鈴鐺/同步/漢堡/遮罩）44px；一般編輯/刪除等小圖示 36px，不撐成大方框 */
+  .kadu-icon-btn { min-width: 44px; min-height: 44px; }
+  button:has(> svg:only-child) { min-width: 36px; min-height: 36px; }
   button[role="switch"] { min-height: 24px; min-width: 0; }
 }
+/* 小角標移除鈕維持小圓，不被圖示最小尺寸撐大 */
+button.kadu-chip-x { min-width: 0; min-height: 0; padding: 0 2px; line-height: 1; }
+button.kadu-badge-btn { width: 20px; height: 20px; min-width: 20px; min-height: 20px; padding: 0; }
 /* 常用快捷標籤管理：chip 與 × 白底維持小尺寸，不被 coarse-pointer 44px 圖示規則撐大 */
 .kadu-managed-tag { min-height: 32px; }
 button.kadu-managed-tag-remove {
@@ -543,5 +552,5 @@ html:not(.dark) .placeholder-slate-400::placeholder { color: #6E6E67; }
 html:not(.dark) .text-slate-400.hover\:text-red-500:hover { color: #B45A4A; }
 html:not(.dark) .text-slate-400.hover\:text-blue-500:hover { color: rgb(var(--primary-500-rgb)); }
 html:not(.dark) .text-slate-400.hover\:text-slate-600:hover { color: #4C4C47; }
-svg { flex-shrink: 0; }
+svg { display: block; flex-shrink: 0; aspect-ratio: 1 / 1; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
