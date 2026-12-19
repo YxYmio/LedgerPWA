@@ -33,11 +33,11 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>html{background:#FAFAF8}[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}html.kadu-update-reload{background:#FAFAF8}html.kadu-update-reload #dashboard-skeleton{display:none!important}html.kadu-update-reload #native-loading{display:none!important}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.90";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
+    <script>window.__KADU_INDEX_VERSION="1.1.91";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
 try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__upd&&Date.now()-__upd<30000){window.__kaduUpdateReload=true;document.documentElement.classList.add("kadu-update-reload");}sessionStorage.removeItem("kadu_update_splash_at");}catch(e){}
     if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;var __kaduReloading=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!__kaduHadController||__kaduReloading)return;try{var __last=Number(sessionStorage.getItem("kadu_sw_reload_at")||0);if(Date.now()-__last<60000)return;sessionStorage.setItem("kadu_sw_reload_at",String(Date.now()));sessionStorage.setItem("kadu_update_splash_at",String(Date.now()));}catch(e){}__kaduReloading=true;location.reload();});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.90" />
+    <link rel="manifest" href="./manifest.json?v=1.1.91" />
 
     <script>
       (function () {
@@ -52,7 +52,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.90" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.91" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -195,7 +195,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.90"></script>
+    <script src="./syncService.js?v=1.1.91"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -2772,7 +2772,6 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
 
               <div v-if="showSplitSteps" class="mt-3 bg-indigo-50 dark:bg-indigo-900/30 border border-indigo-100 dark:border-indigo-800 rounded-xl p-3 text-xs text-indigo-900 dark:text-indigo-100 leading-relaxed">
                 <div class="flex items-center justify-between gap-2 mb-1"><div class="font-black text-sm">分帳三步驟</div><button type="button" @click="dismissSplitSteps" class="px-2 py-1 rounded-lg bg-white/70 dark:bg-slate-800/70 font-bold">知道了</button></div>
-                <div class="mb-1">之後可在設定「常見問題」再看。</div>
                 <div>1. 建立群組分帳並加入成員。</div>
                 <div>2. 在專案內記代墊，選先付者與每位成員的分攤金額。</div>
                 <div>3. 查看結算結果，依「誰給誰多少」轉帳，也可分享結算明細。</div>
@@ -8105,7 +8104,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
           v-if="showOnboardingModal"
           class="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-[99999] flex flex-col items-center justify-center p-4"
           role="dialog" aria-modal="true" aria-label="卡度記帳簡介導覽">
-          <div class="bg-white dark:bg-slate-800 w-full max-w-sm max-h-[92vh] overflow-y-auto rounded-3xl p-6 shadow-2xl flex flex-col items-center text-center relative border border-blue-200 dark:border-slate-700">
+          <div @touchstart.passive="onOnboardingTouchStart" @touchend.passive="onOnboardingTouchEnd" class="bg-white dark:bg-slate-800 w-full max-w-sm max-h-[92vh] overflow-y-auto rounded-3xl p-6 shadow-2xl flex flex-col items-center text-center relative border border-blue-200 dark:border-slate-700">
             <button @click="dismissOnboarding" aria-label="關閉簡介導覽" class="absolute top-4 right-4 w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300 font-black">×</button>
             <div class="text-xs font-black tracking-widest text-blue-600 dark:text-blue-300 mb-1">卡度記帳簡介導覽</div>
             <h3 class="text-2xl font-black mb-2 text-slate-800 dark:text-white">{{ currentOnboardingStep.title }}</h3>
@@ -8115,7 +8114,12 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 <div class="font-black">{{ currentOnboardingStep.page }}</div>
               </div>
               <div class="p-3 space-y-2 text-left">
-                <div v-for="line in currentOnboardingStep.preview" :key="line" class="bg-white dark:bg-slate-800 border dark:border-slate-700 rounded-xl px-3 py-2.5 text-sm font-bold text-slate-700 dark:text-slate-100 shadow-sm">{{ line }}</div>
+                <div v-for="row in currentOnboardingStep.sample" :key="row.label" class="bg-white dark:bg-slate-800 border dark:border-slate-700 rounded-xl px-3 py-2.5 shadow-sm">
+                  <div class="flex items-baseline justify-between gap-2"><span class="text-xs font-bold text-slate-500 dark:text-slate-400">{{ row.label }}</span><span class="text-sm font-black text-slate-800 dark:text-slate-100 whitespace-nowrap">{{ row.value }}</span></div>
+                  <div class="text-[0.625rem] text-slate-400 dark:text-slate-500 mt-0.5">{{ row.sub }}</div>
+                  <div v-if="row.pct" class="h-1.5 rounded-full bg-slate-100 dark:bg-slate-700 mt-1.5 overflow-hidden"><div class="h-full rounded-full bg-blue-500" :style="{ width: row.pct + '%' }"></div></div>
+                </div>
+                <div class="text-[0.625rem] text-center text-slate-400">範例資料・左右滑動看下一頁</div>
               </div>
               <div class="grid grid-cols-4 border-t dark:border-slate-700 bg-white dark:bg-slate-800 text-[0.625rem] font-bold text-slate-400">
                 <div class="py-2" :class="currentOnboardingStep.nav === '總覽' ? 'text-blue-600 dark:text-blue-300' : ''">總覽</div>
@@ -9297,10 +9301,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.90"></script>
-    <script src="./helpers.js?v=1.1.90"></script>
-    <script src="./reports.js?v=1.1.90"></script>
-    <script src="./charts.js?v=1.1.90"></script>
-    <script src="./app.js?v=1.1.90"></script>
+    <script src="./constants.js?v=1.1.91"></script>
+    <script src="./helpers.js?v=1.1.91"></script>
+    <script src="./reports.js?v=1.1.91"></script>
+    <script src="./charts.js?v=1.1.91"></script>
+    <script src="./app.js?v=1.1.91"></script>
   </body>
 </html>
