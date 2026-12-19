@@ -33,11 +33,11 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>html{background:#FAFAF8}[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}html.kadu-update-reload{background:#FAFAF8}html.kadu-update-reload #dashboard-skeleton{display:none!important}html.kadu-update-reload #native-loading{display:none!important}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.111";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
+    <script>window.__KADU_INDEX_VERSION="1.1.112";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
 try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__upd&&Date.now()-__upd<30000){window.__kaduUpdateReload=true;document.documentElement.classList.add("kadu-update-reload");}sessionStorage.removeItem("kadu_update_splash_at");}catch(e){}
     if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;var __kaduReloading=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!__kaduHadController||__kaduReloading)return;try{var __last=Number(sessionStorage.getItem("kadu_sw_reload_at")||0);if(Date.now()-__last<60000)return;sessionStorage.setItem("kadu_sw_reload_at",String(Date.now()));sessionStorage.setItem("kadu_update_splash_at",String(Date.now()));}catch(e){}__kaduReloading=true;location.reload();});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.111" />
+    <link rel="manifest" href="./manifest.json?v=1.1.112" />
 
     <script>
       (function () {
@@ -60,7 +60,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.111" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.112" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -202,7 +202,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     <script src="./lib/tailwindcss.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.111"></script>
+    <script src="./syncService.js?v=1.1.112"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -4356,22 +4356,22 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 <div v-if="financialSummary" class="space-y-4 text-sm leading-relaxed text-slate-700 dark:text-slate-200">
                   <section>
                     <h4 class="font-black text-slate-800 dark:text-white mb-2">本期結餘</h4>
-                    <div class="grid grid-cols-2 gap-2 mb-2">
-                      <div class="rounded-xl border border-emerald-100 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-900/20 p-3">
-                        <div class="text-xs font-bold text-emerald-700 dark:text-emerald-300">收入</div>
-                        <div class="font-mono font-black text-lg text-emerald-800 dark:text-emerald-100">${{ displayAmount(financialSummary.income) }}</div>
+                    <div class="grid grid-cols-2 gap-1.5 mb-1.5">
+                      <div class="rounded-lg border border-emerald-100 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-900/20 px-3 py-2">
+                        <div class="text-xs font-bold leading-tight text-emerald-700 dark:text-emerald-300">收入</div>
+                        <div class="font-mono font-black text-base leading-tight mt-0.5 text-emerald-800 dark:text-emerald-100">${{ displayAmount(financialSummary.income) }}</div>
                       </div>
-                      <div class="rounded-xl border border-rose-100 bg-rose-50 dark:border-rose-800 dark:bg-rose-900/20 p-3">
-                        <div class="text-xs font-bold text-rose-700 dark:text-rose-300">支出</div>
-                        <div class="font-mono font-black text-lg text-rose-800 dark:text-rose-100">${{ displayAmount(financialSummary.expense) }}</div>
+                      <div class="rounded-lg border border-rose-100 bg-rose-50 dark:border-rose-800 dark:bg-rose-900/20 px-3 py-2">
+                        <div class="text-xs font-bold leading-tight text-rose-700 dark:text-rose-300">支出</div>
+                        <div class="font-mono font-black text-base leading-tight mt-0.5 text-rose-800 dark:text-rose-100">${{ displayAmount(financialSummary.expense) }}</div>
                       </div>
-                      <div class="rounded-xl border border-indigo-100 bg-indigo-50 dark:border-indigo-800 dark:bg-indigo-900/20 p-3">
-                        <div class="text-xs font-bold text-indigo-700 dark:text-indigo-300">結餘</div>
-                        <div class="font-mono font-black text-lg text-indigo-800 dark:text-indigo-100">${{ displayAmount(financialSummary.net) }}</div>
+                      <div class="rounded-lg border border-indigo-100 bg-indigo-50 dark:border-indigo-800 dark:bg-indigo-900/20 px-3 py-2">
+                        <div class="text-xs font-bold leading-tight text-indigo-700 dark:text-indigo-300">結餘</div>
+                        <div class="font-mono font-black text-base leading-tight mt-0.5 text-indigo-800 dark:text-indigo-100">${{ displayAmount(financialSummary.net) }}</div>
                       </div>
-                      <div class="rounded-xl border border-amber-100 bg-amber-50 dark:border-amber-800 dark:bg-amber-900/20 p-3">
-                        <div class="text-xs font-bold text-amber-700 dark:text-amber-300">存款率</div>
-                        <div class="font-mono font-black text-lg text-amber-800 dark:text-amber-100">{{ financialSummary.savingsRate !== null ? financialSummary.savingsRate + '%' : '—' }}</div>
+                      <div class="rounded-lg border border-amber-100 bg-amber-50 dark:border-amber-800 dark:bg-amber-900/20 px-3 py-2">
+                        <div class="text-xs font-bold leading-tight text-amber-700 dark:text-amber-300">存款率</div>
+                        <div class="font-mono font-black text-base leading-tight mt-0.5 text-amber-800 dark:text-amber-100">{{ financialSummary.savingsRate !== null ? financialSummary.savingsRate + '%' : '—' }}</div>
                       </div>
                     </div>
                     <p>和前期相比，支出{{ financialSummary.expenseChange > 0 ? '增加' : (financialSummary.expenseChange < 0 ? '減少' : '持平') }}<span v-if="financialSummary.expenseChange !== 0"> ${{ displayAmount(Math.abs(financialSummary.expenseChange)) }}</span>，結餘{{ financialSummary.netChange > 0 ? '增加' : (financialSummary.netChange < 0 ? '減少' : '持平') }}<span v-if="financialSummary.netChange !== 0"> ${{ displayAmount(Math.abs(financialSummary.netChange)) }}</span>。</p>
@@ -9223,10 +9223,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.111"></script>
-    <script src="./helpers.js?v=1.1.111"></script>
-    <script src="./reports.js?v=1.1.111"></script>
-    <script src="./charts.js?v=1.1.111"></script>
-    <script src="./app.js?v=1.1.111"></script>
+    <script src="./constants.js?v=1.1.112"></script>
+    <script src="./helpers.js?v=1.1.112"></script>
+    <script src="./reports.js?v=1.1.112"></script>
+    <script src="./charts.js?v=1.1.112"></script>
+    <script src="./app.js?v=1.1.112"></script>
   </body>
 </html>
