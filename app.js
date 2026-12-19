@@ -1,5 +1,5 @@
-// v1.1.102 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.102";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.103 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.103";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -22,7 +22,7 @@ const app = createApp({
     let suppressQuotaAlert = false; // persistWithFeedback 已有重試對話框時不重複彈
     let lastSettingsSaveAlertAt = 0;
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.102"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.103"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -973,6 +973,17 @@ data.fixed_assets = data.fixed_assets.filter(
     const markSwipeTouched = (event) => {
       const el = event && event.currentTarget ? event.currentTarget : null;
       if (el) { el.dataset.swipeTouched = "1"; setTimeout(() => { delete el.dataset.swipeTouched; }, 1200); }
+    };
+
+    // ⋮ 後備入口：點擊滑出/收起左滑操作區（專案中心等列，桌面與不熟左滑者可用）。
+    const toggleSwipeRow = (event) => {
+      const btn = event && event.currentTarget ? event.currentTarget : null;
+      const el = btn && btn.closest ? btn.closest(".swipe-container") : null;
+      if (!el) return;
+      el.dataset.swipeTouched = "1";
+      setTimeout(() => { delete el.dataset.swipeTouched; }, 1500);
+      const target = el.scrollLeft > 24 ? 0 : el.scrollWidth;
+      try { el.scrollTo({ left: target, behavior: "smooth" }); } catch (e) { el.scrollLeft = target; }
     };
 
     const openActionSheet = (tx) => {
@@ -5036,7 +5047,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.102");
+      reportWorker = new Worker("./worker.js?v=1.1.103");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -11882,6 +11893,7 @@ getGoalStatus,
       resetSwipeRows,
       handleSwipeScroll,
       markSwipeTouched,
+      toggleSwipeRow,
       openDeleteTxModal,
       cancelDeleteTx,
       confirmDeleteTx,
