@@ -521,6 +521,12 @@ button, summary, select, input[type="checkbox"] { touch-action: manipulation; }
   .kadu-icon-btn, button:has(> svg:only-child) { min-width: 44px; min-height: 44px; }
   button[role="switch"] { min-height: 24px; min-width: 0; }
 }
+/* 常用快捷標籤管理：chip 與 × 白底維持小尺寸，不被 coarse-pointer 44px 圖示規則撐大 */
+.kadu-managed-tag { min-height: 32px; }
+button.kadu-managed-tag-remove {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 22px; height: 22px; min-width: 22px; min-height: 22px; padding: 0;
+}
 /* 收據 icon：視覺維持標題旁小圖示（20px、深灰低調），點按區 44px 以負 margin 不撐高明細列 */
 .kadu-receipt-btn {
   display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
