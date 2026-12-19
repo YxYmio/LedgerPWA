@@ -72,6 +72,7 @@ const SyncService = {
         if (pkg[field] !== undefined && !Array.isArray(pkg[field])) return label + "欄位「" + field + "」格式錯誤";
       return "";
     };
+    if (typeof sanitizePrototypeKeys === "function") sanitizePrototypeKeys(cloudData);
     const invalidReason = validatePackage(data, "本機資料") || validatePackage(cloudData, "雲端資料");
     if (invalidReason) {
       const invalidError = new Error("資料格式無效（" + invalidReason + "），已停止合併且未變更任何資料");
@@ -179,6 +180,8 @@ const SyncService = {
         // 瘦身基期欄位取兩邊較大值，避免一台裝置結轉後另一台同步遺失股利／折舊基期。
         if (item.base_dividend !== undefined || cloudItem.base_dividend !== undefined)
           winner.base_dividend = Math.max(Number(item.base_dividend) || 0, Number(cloudItem.base_dividend) || 0);
+        winner.archived_dividend_total = Math.max(Number(item.archived_dividend_total) || 0, Number(cloudItem.archived_dividend_total) || 0);
+        winner.dividend_start_date = [item.dividend_start_date || "", cloudItem.dividend_start_date || ""].filter(Boolean).sort()[0] || winner.dividend_start_date;
         if (item.base_accumulated_depreciation !== undefined || cloudItem.base_accumulated_depreciation !== undefined)
           winner.base_accumulated_depreciation = Math.max(Number(item.base_accumulated_depreciation) || 0, Number(cloudItem.base_accumulated_depreciation) || 0);
         if (item.deleted_depreciation_months || cloudItem.deleted_depreciation_months)
@@ -372,6 +375,8 @@ const SyncService = {
         winner.total_cost = Math.max(0, (Number(winner.total_cost) || 0) - sideDerived.cost + union.cost);
         if (winner.shares === 0) winner.total_cost = 0;
         winner.base_dividend = Math.max(Number(local && local.base_dividend) || 0, Number(cloud && cloud.base_dividend) || 0);
+        winner.archived_dividend_total = Math.max(Number(local && local.archived_dividend_total) || 0, Number(cloud && cloud.archived_dividend_total) || 0);
+        winner.dividend_start_date = [(local && local.dividend_start_date) || "", (cloud && cloud.dividend_start_date) || ""].filter(Boolean).sort()[0] || winner.dividend_start_date;
         let localPriceAt = Number(local && local.last_price_at) || 0;
         let cloudPriceAt = Number(cloud && cloud.last_price_at) || 0;
         let priceSource = localPriceAt > cloudPriceAt ? local : cloudPriceAt > localPriceAt ? cloud : winner;
@@ -406,6 +411,13 @@ const SyncService = {
         Number(data.archived_dividends_by_symbol[key]) || 0,
         Number(cloudData.archived_dividends_by_symbol[key]) || 0,
       );
+    });
+    if (!data.archived_dividend_meta_by_symbol) data.archived_dividend_meta_by_symbol = {};
+    Object.keys(cloudData.archived_dividend_meta_by_symbol || {}).forEach((key) => {
+      const incoming = cloudData.archived_dividend_meta_by_symbol[key] || {};
+      const current = data.archived_dividend_meta_by_symbol[key] || (data.archived_dividend_meta_by_symbol[key] = { start_date: "", total: 0 });
+      if (incoming.start_date && (!current.start_date || incoming.start_date < current.start_date)) current.start_date = incoming.start_date;
+      current.total = Math.max(Number(current.total) || 0, Number(incoming.total) || 0, Number(data.archived_dividends_by_symbol[key]) || 0);
     });
     if (!data.main_categories) data.main_categories = { Expense: [], Income: [] };
     ["Expense", "Income"].forEach((type) => {
