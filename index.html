@@ -33,11 +33,11 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>html{background:#FAFAF8}[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}html.kadu-update-reload{background:#FAFAF8}html.kadu-update-reload #dashboard-skeleton{display:none!important}html.kadu-update-reload #native-loading{display:none!important}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.95";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
+    <script>window.__KADU_INDEX_VERSION="1.1.96";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
 try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__upd&&Date.now()-__upd<30000){window.__kaduUpdateReload=true;document.documentElement.classList.add("kadu-update-reload");}sessionStorage.removeItem("kadu_update_splash_at");}catch(e){}
     if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;var __kaduReloading=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!__kaduHadController||__kaduReloading)return;try{var __last=Number(sessionStorage.getItem("kadu_sw_reload_at")||0);if(Date.now()-__last<60000)return;sessionStorage.setItem("kadu_sw_reload_at",String(Date.now()));sessionStorage.setItem("kadu_update_splash_at",String(Date.now()));}catch(e){}__kaduReloading=true;location.reload();});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.95" />
+    <link rel="manifest" href="./manifest.json?v=1.1.96" />
 
     <script>
       (function () {
@@ -52,7 +52,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.95" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.96" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -195,7 +195,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.95"></script>
+    <script src="./syncService.js?v=1.1.96"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -1446,8 +1446,11 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
 
               <!-- 貸款模式 -->
               <template v-if="entryMode === 'loan_repay'">
-                <div class="text-xs text-slate-500 dark:text-slate-400 bg-rose-50 dark:bg-rose-900/20 border border-rose-100 dark:border-rose-800 rounded-lg p-2.5 mb-2 leading-relaxed">借貸說明：借入本金會先記為負債；還款時系統會拆分歸還本金與利息費用，本金減少負債、利息計入支出。</div>
-                <div class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mb-2 px-1">貸款還款會自動拆本金和利息，本金減少負債，利息計入支出。寬限期先還利息，本金不減少。</div>
+                <div v-if="showEntryLoanIntro" class="bg-rose-50 dark:bg-rose-900/20 border border-rose-100 dark:border-rose-800 rounded-xl p-3 mb-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  <div class="flex items-center justify-between gap-2 mb-1"><div class="font-black text-sm">貸款說明</div><button type="button" @click="dismissEntryLoanIntro" class="px-2 py-1 rounded-lg bg-white/70 dark:bg-slate-800/70 font-bold">知道了</button></div>
+                  <div>借貸說明：借入本金會先記為負債；還款時系統會拆分歸還本金與利息費用，本金減少負債、利息計入支出。</div>
+                  <div class="mt-1">貸款還款會自動拆本金和利息，本金減少負債，利息計入支出。寬限期先還利息，本金不減少。</div>
+                </div>
                 <div class="flex gap-2 mb-2">
                   <select
                     v-model="newTx.loanId" @change="onLoanSelect"
@@ -1557,7 +1560,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               <!-- 投資模式 -->
               <!-- 投資模式 -->
               <template v-if="entryMode === 'invest'">
-                <div class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mb-2 px-1">買賣股票會記錄持股和成本，配息自動計入收入。買入選股票代號和股數，賣出自動計算損益，配息選現金或股票，股價可自動更新。</div>
+                <div v-if="showEntryInvestIntro" class="bg-indigo-50 dark:bg-indigo-900/30 border border-indigo-100 dark:border-indigo-800 rounded-xl p-3 mb-2 text-xs text-indigo-900 dark:text-indigo-100 leading-relaxed">
+                  <div class="flex items-center justify-between gap-2 mb-1"><div class="font-black text-sm">投資說明</div><button type="button" @click="dismissEntryInvestIntro" class="px-2 py-1 rounded-lg bg-white/70 dark:bg-slate-800/70 font-bold">知道了</button></div>
+                  <div>買賣股票會記錄持股和成本，配息自動計入收入。買入選股票代號和股數，賣出自動計算損益，配息選現金或股票，股價可自動更新。</div>
+                </div>
                 <div
                   class="flex bg-slate-100 dark:bg-slate-700 rounded-lg p-1 mb-2"
                 >
@@ -9312,10 +9318,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.95"></script>
-    <script src="./helpers.js?v=1.1.95"></script>
-    <script src="./reports.js?v=1.1.95"></script>
-    <script src="./charts.js?v=1.1.95"></script>
-    <script src="./app.js?v=1.1.95"></script>
+    <script src="./constants.js?v=1.1.96"></script>
+    <script src="./helpers.js?v=1.1.96"></script>
+    <script src="./reports.js?v=1.1.96"></script>
+    <script src="./charts.js?v=1.1.96"></script>
+    <script src="./app.js?v=1.1.96"></script>
   </body>
 </html>
