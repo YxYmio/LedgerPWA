@@ -1,5 +1,5 @@
-// v1.1.109 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.109";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.110 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.110";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -22,7 +22,7 @@ const app = createApp({
     let suppressQuotaAlert = false; // persistWithFeedback 已有重試對話框時不重複彈
     let lastSettingsSaveAlertAt = 0;
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.109"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.110"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -4536,6 +4536,40 @@ trackDeletion(id);
       };
     });
 
+
+    const financialSummary = computed(() => {
+      if (typeof calculateFinancialSummary !== "function") return null;
+      return calculateFinancialSummary({
+        accounts: data.accounts || [], transactions: data.transactions || [],
+        investments: data.investments || [], currencyRates: data.currencyRates || { TWD: 1 },
+        startDate: reportStartDate.value, endDate: reportEndDate.value, today: getLocalISODate(),
+        budgets: data.budgets || {}, savingsGoals: data.savings_goals || [],
+        upcomingDues: upcomingBillsTotal.value,
+      });
+    });
+    const financialSummaryAdvice = computed(() => {
+      const s = financialSummary.value;
+      if (!s) return [];
+      const money = (v) => "$" + displayAmount(Math.abs(Number(v) || 0));
+      if (s.insufficient) return ["本期資料還太少，先累積幾筆收入與支出，摘要才會準確。"];
+      const lines = [];
+      const top = s.topCategories && s.topCategories.length ? s.topCategories[0] : null;
+      if (s.net < 0 && top) lines.push("本期結餘為負，先看最大支出「" + top.category + "」" + money(top.amount) + "，它是目前最值得調整的一項。");
+      else if (s.biggestIncrease && s.biggestIncrease.change >= 500 && s.biggestIncrease.changePct !== null && s.biggestIncrease.changePct >= 20) {
+        const cut = Math.max(100, Math.round(s.biggestIncrease.change / 2 / 100) * 100);
+        lines.push("「" + s.biggestIncrease.category + "」比前期增加 " + money(s.biggestIncrease.change) + "；若每月少花 " + money(cut) + "，一年約可多存 " + money(cut * 12) + "。");
+      }
+      const goal = s.goals && s.goals.length ? s.goals[0] : null;
+      if (goal && goal.remaining > 0 && s.upcomingDues > 0) lines.push("未來 30 天應繳 " + money(s.upcomingDues) + " 先保留，再把結餘投入「" + goal.name + "」，還差 " + money(goal.remaining) + "。");
+      else if (goal && goal.remaining > 0 && goal.monthsToGoal) lines.push("照近 3 個月平均結餘，「" + goal.name + "」約 " + goal.monthsToGoal + " 個月可達成。");
+      if (s.budget && s.budget.overBudget && s.budget.overBudget.length) {
+        const over = s.budget.overBudget[0];
+        lines.push("「" + over.category + "」已超過預算 " + money(over.over) + "，下期先把這一類控制在預算內。");
+      }
+      if (!lines.length) lines.push(s.net >= 0 ? "本期收支穩定，沒有明顯異常增加的分類，維持目前節奏即可。" : "本期支出高於收入，建議先找出最大支出分類再調整。");
+      return lines.slice(0, 3);
+    });
+
     const isDashboardEmpty = computed(() => !data.transactions || data.transactions.length === 0);
     const entryProjectTagHint = computed(() => {
       const tags = (String(newTx.desc || "").match(/#[^\s#，。,.!?;；:：]+/g) || []).map((tag) => tag.substring(1));
@@ -5091,7 +5125,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.109");
+      reportWorker = new Worker("./worker.js?v=1.1.110");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -12172,6 +12206,8 @@ groupedPaginatedTransactions,
       ytdDividend,
       dashboardBudgets,
       budgetStats,
+      financialSummary,
+      financialSummaryAdvice,
       dashboardInsights,
       isDashboardEmpty,
       entryProjectTagHint,
