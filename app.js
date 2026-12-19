@@ -1,5 +1,5 @@
-// v1.1.93 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.93";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.94 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.94";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -19,7 +19,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.93"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.94"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -388,7 +388,7 @@ data.fixed_assets = data.fixed_assets.filter(
       { title: "資產與貸款", page: "資產與貸款", body: "管理現金、銀行、信用卡、投資與貸款，完整呈現資產與負債狀況。", nav: "資產", sample: [{label:"銀行帳戶",value:"$186,420",sub:"活存・薪轉戶"},{label:"信用卡",value:"-$8,640",sub:"本期應繳・1/5 到期"},{label:"車貸",value:"-$174,000",sub:"剩 29 期・本息自動拆分"}] },
       { title: "股票投資紀錄", page: "股票投資總覽", body: "記錄買賣、配息與配股，更新現價看市值與損益；期初建倉可補登既有持股。", nav: "資產", sample: [{label:"台積電 2330",value:"1,000 股",sub:"均價 $980・現價 $1,050"},{label:"未實現損益",value:"+$70,000",sub:"市值 $1,050,000"},{label:"配息紀錄",value:"$12,000",sub:"已入帳銀行帳戶"}] },
       { title: "三大財務表", page: "會計財務報表", body: "複式記帳自動產生資產負債表、損益表與現金流量表，看懂錢在哪裡、賺賠多少、現金怎麼流動。", nav: "總覽", sample: [{label:"資產負債表",value:"淨資產 $386,420",sub:"資產 $412,420・負債 $26,000"},{label:"損益表",value:"本月淨利 $12,800",sub:"收入 $58,000・支出 $45,200"},{label:"現金流量表",value:"淨流入 $9,300",sub:"營業 $12,800・投資 -$3,500"}] },
-      { title: "設定與備份", page: "系統設定", body: "不用登入也能記帳，資料存在瀏覽器中；Google 是備份／同步。帳本存在瀏覽器網站資料中。清除 cookie 或網站資料，會連帳本和收據照片一起清掉。清除前請先登入 Google 同步備份，或匯出 JSON 備份。", nav: "設定", sample: [{label:"Google 同步",value:"本週已同步",sub:"上次同步今天・建議一週一次"},{label:"JSON 備份",value:"已匯出",sub:"重大修改前先備份"},{label:"PIN 防窺鎖",value:"已開啟",sub:"進階加密在安全區"}] },
+      { title: "設定與備份", page: "系統設定", body: "不用登入也能記帳，資料存在瀏覽器網站資料中。清除 cookie 或網站資料，會連帳本和收據照片一起清掉；清除前請先登入 Google 同步備份，或匯出 JSON 備份。", nav: "設定", sample: [{label:"Google 同步",value:"本週已同步",sub:"上次同步今天・建議一週一次"},{label:"JSON 備份",value:"已匯出",sub:"重大修改前先備份"},{label:"PIN 防窺鎖",value:"已開啟",sub:"進階加密在安全區"}] },
       { title: "開始使用", page: "開始使用", body: "可以先記第一筆，之後再補資產；也可以先前往設定資產。", nav: "總覽", sample: [{label:"先記第一筆",value:"午餐 $120",sub:"記完再補資產也可以"},{label:"設定資產",value:"現金・銀行・信用卡",sub:"之後再補也可以"},{label:"一週同步一次",value:"Google 備份",sub:"換裝置前記得同步"}] },
     ];
     const currentOnboardingStep = computed(() => appIntroTour[Math.min(Math.max(onboardingStep.value, 0), appIntroTour.length - 1)]);
@@ -1027,7 +1027,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 收據圖片放大預覽（v1.1.93 安全恢復）---
+    // --- 收據圖片放大預覽（v1.1.94 安全恢復）---
     // 防卡住原則：彈窗在 #app 內由 Vue 控制、狀態不持久化、只開真實可解碼圖片、
     // X／背景／Esc／返回鍵皆可關閉、壞圖不開啟、還原頁面(pageshow)自動關閉。
     const previewImageUrl = ref("");
@@ -4483,7 +4483,7 @@ trackDeletion(id);
       const items = [];
       const today = getLocalISODate();
       if (showInstallBanner.value) items.push({ id: "install", title: "安裝卡度記帳", body: "將卡度記帳安裝至桌面，享受秒開速度與全螢幕。", action: "install", dashboard: false });
-      if (!settings.googleLinked) items.push({ id: "local-bookkeeping", title: "資料存在瀏覽器中", body: "不用登入也能記帳；Google 備份／同步是選用功能，建議一週同步一次。", action: "settings", dashboard: false });
+      if (!settings.googleLinked) items.push({ id: "local-bookkeeping", title: "同步備份提醒", body: "建議一週登入 Google 同步備份一次，或換裝置前同步。", action: "settings", dashboard: false });
       if (backupReminder.value) items.push({ id: "json-backup", title: "JSON 備份提醒", body: backupReminderText.value, action: "settings", dashboard: false });
       if (googleWeeklySyncDue.value) items.push({ id: "weekly-sync", title: "每週同步提醒", body: googleWeeklySyncText.value, action: "settings", dashboard: false });
       if (creditCardReminders.value && creditCardReminders.value.length) {
@@ -4493,7 +4493,7 @@ trackDeletion(id);
       }
       if (upcomingBillsTotal.value > 0) items.push({ id: "payable-30:" + today + ":" + upcomingBillsTotal.value, title: "30 天內應繳", body: "未來 30 天應繳 $" + displayAmount(upcomingBillsTotal.value) + "，活存 $" + displayAmount(totalLiquidAssets.value) + (cashflowWarning.value ? "，請留意現金流風險。" : "，現金充足。"), action: "dashboard", dashboard: true });
       if (showDailyReminder.value) items.push({ id: "no-entry:" + today, title: "今天還沒記帳", body: "點此快速記一筆。", action: "entry", dashboard: true });
-      if (!isOnline.value) items.push({ id: "offline:" + today, title: "目前離線", body: "資料存在瀏覽器中，連上網路後自動同步。", action: "dashboard", dashboard: true });
+      if (!isOnline.value) items.push({ id: "offline:" + today, title: "目前離線", body: "連上網路後自動同步。", action: "dashboard", dashboard: true });
       if (isOnline.value && (syncStatus.value === "warning" || syncStatus.value === "error")) items.push({ id: "sync-warning:" + today + ":" + syncStatus.value, title: "同步需要處理", body: syncStatusText.value + "，點此前往設定檢查同步。", action: "settings", dashboard: true });
       if (dashboardInsights.value && dashboardInsights.value.anomaly) {
         const anomaly = dashboardInsights.value.anomaly;
@@ -4928,7 +4928,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.93");
+      reportWorker = new Worker("./worker.js?v=1.1.94");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -7739,7 +7739,7 @@ tx.scope = editingTx.scope;
     };
 
     const replaceExactHashtag = (desc, oldTag, newTag) => String(desc || "").replace(/#([^\s#]+)/g, (m, tag) => tag === oldTag ? "#" + newTag : m);
-    // 舊 bug 疊加標籤（如 烏拉嘎嘎嘎嘎）：基底 + 同一尾段重複 2 次以上。
+    // 舊 bug 疊加標籤：基底 + 同一尾段重複 2 次以上。
     const stackedTagBase = (tag) => {
       const t = String(tag || "").replace(/#/g, "").trim();
       for (let tailLen = 1; tailLen <= Math.floor(t.length / 3); tailLen++) {
