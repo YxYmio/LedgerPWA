@@ -1,5 +1,5 @@
-// v1.1.94 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.94";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.95 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.95";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -19,7 +19,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.94"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.95"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -1027,7 +1027,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 收據圖片放大預覽（v1.1.94 安全恢復）---
+    // --- 收據圖片放大預覽（v1.1.95 安全恢復）---
     // 防卡住原則：彈窗在 #app 內由 Vue 控制、狀態不持久化、只開真實可解碼圖片、
     // X／背景／Esc／返回鍵皆可關閉、壞圖不開啟、還原頁面(pageshow)自動關閉。
     const previewImageUrl = ref("");
@@ -1117,7 +1117,7 @@ data.fixed_assets = data.fixed_assets.filter(
       },
       {
         q: "Q11：車貸或房貸該如何記帳？",
-        a: "建議先在「資產與貸款」中新增「貸款項目」，輸入您的本金與利率。接著在記帳頁面選擇「貸款」模式進行每月還款，系統內建的「智慧本息自動拆分預覽」會自動幫您算出這筆錢有多少是用來還本金、多少是被扣除的利息費用！",
+        a: "建議先在「資產與貸款」中新增「貸款項目」，輸入您的本金與利率。接著在記帳頁面選擇「貸款」模式進行每月還款，系統內建的「智慧本息自動拆分預覽」會自動幫您算出這筆錢有多少是用來還本金、多少是被扣除的利息費用！若貸款有寬限期，建立時選「寬限期（先還利息，再還本金）」並填月數，寬限期內只還利息、本金不減少，期滿後自動改為本息一起還；記帳時也可手動切換還款方式。",
       },
       {
         q: "Q12：買了手機或電腦，如何使用「折舊」功能？",
@@ -1414,6 +1414,7 @@ data.fixed_assets = data.fixed_assets.filter(
       faName: "",
       faMonths: 60,
       loanId: "",
+      loanRepayType: "principal_interest",
       isReimbursement: false,
       investDividendSymbol: "",
       investCurrency: "TWD",
@@ -1498,6 +1499,8 @@ data.fixed_assets = data.fixed_assets.filter(
       autoDeduct: false,
       deductDay: 1,
       deductAccountId: "",
+      repayType: "principal_interest",
+      graceMonths: null,
     });
     const activeLoan = ref(null);
     const rateData = reactive({ rate: null });
@@ -4807,13 +4810,15 @@ return groups;
       );
       // 還款不足利息時只認列實際支付利息；超額部分轉應收款項，避免借貸不平衡。
       let interest = Math.min(baseAmt, interestDue);
-      let principal = Math.min(Math.max(baseAmt - interest, 0), cp);
+      let grace = newTx.loanRepayType === "grace_interest";
+      let principal = grace ? 0 : Math.min(Math.max(baseAmt - interest, 0), cp);
       let excess = Math.max(baseAmt - interest - principal, 0);
       return {
         interest,
         interestDue,
         principal,
         excess,
+        grace,
         current_principal: cp,
       };
     });
@@ -4831,6 +4836,16 @@ return groups;
       return { initial: initial, repaidPrincipal: Math.max(0, initial - balance), balance: balance };
     };
     const selectedLoanInfo = computed(() => getLoanBalanceInfo((data.loans || []).find((l) => l && l.id === newTx.loanId)));
+    const onLoanSelect = () => {
+      let loan = (data.loans || []).find((l) => l && l.id === newTx.loanId);
+      newTx.loanRepayType = "principal_interest";
+      if (loan && Number(loan.grace_months) > 0 && loan.grace_start_month) {
+        let cur = String(newTx.date || getLocalISODate()).substring(0, 7).split("-");
+        let start = String(loan.grace_start_month).split("-");
+        let elapsed = (Number(cur[0]) - Number(start[0])) * 12 + (Number(cur[1]) - Number(start[1]));
+        if (elapsed >= 0 && elapsed < Number(loan.grace_months)) newTx.loanRepayType = "grace_interest";
+      }
+    };
     const getTxColorBand = (tx) => {
       let tD = null,
         tC = null;
@@ -4928,7 +4943,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.94");
+      reportWorker = new Worker("./worker.js?v=1.1.95");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -5373,6 +5388,7 @@ id: makeUniqueId("tx_"),
         if (!loan) return (txError.value = "貸款資料錯誤");
         let preview = loanRepayPreview.value;
         txObj.loan_id = loan.id;
+        txObj.loan_repay_type = preview.grace ? "grace_interest" : "principal_interest";
         txObj.desc = newTx.desc || `貸款還款: ${loan.name}`;
         if (newTx.currency !== "TWD")
           txObj.desc += ` (${newTx.currency} ${newTx.amount})`;
@@ -5413,6 +5429,7 @@ id: makeUniqueId("tx_"),
       newTx.fee = null;
       newTx.tax = null;
       newTx.loanId = "";
+      newTx.loanRepayType = "principal_interest";
       newTx.manualSymbol = "";
       newTx.manualName = "";
       newTx.investCurrency = "TWD";
@@ -8213,6 +8230,8 @@ tx.scope = editingTx.scope;
         (!initLoan.deductDay || !initLoan.deductAccountId)
       )
         return alert("請填寫自動扣款日與扣繳帳戶");
+      if (initLoan.repayType === "grace_interest" && (!isFinite(Number(initLoan.graceMonths)) || Number(initLoan.graceMonths) < 1))
+        return alert("請填寫寬限期月數");
 
       let accId = makeUniqueId("loan_liab_");
       let loanId = makeUniqueId("loan_");
@@ -8234,6 +8253,9 @@ tx.scope = editingTx.scope;
         deduct_day: initLoan.deductDay,
         deduct_account_id: initLoan.deductAccountId,
         last_exec_month: "",
+        repay_type: initLoan.repayType,
+        grace_months: initLoan.repayType === "grace_interest" ? Math.floor(Number(initLoan.graceMonths)) : 0,
+        grace_start_month: initLoan.repayType === "grace_interest" ? getLocalISODate().substring(0, 7) : "",
       });
 
       data.transactions.unshift({
@@ -8254,6 +8276,8 @@ tx.scope = editingTx.scope;
       initLoan.autoDeduct = false;
       initLoan.deductDay = 1;
       initLoan.deductAccountId = "";
+      initLoan.repayType = "principal_interest";
+      initLoan.graceMonths = null;
       showAddLoanModal.value = false;
       autoBackup(true, true);
       updateCharts();
@@ -8771,8 +8795,10 @@ tx.scope = editingTx.scope;
             let cp = Math.abs(calculateBalance(loan.liability_acc_id, "all"));
             if (cp > 0) {
               let interest = Math.round(cp * ((Number(loan.interest_rate) || 0) / 100 / 12));
+              let graceElapsed = loan.grace_start_month ? (Number(cursor.substring(0,4)) - Number(String(loan.grace_start_month).substring(0,4))) * 12 + (Number(cursor.substring(5,7)) - Number(String(loan.grace_start_month).substring(5,7))) : -1;
+              let inGrace = Number(loan.grace_months) > 0 && graceElapsed >= 0 && graceElapsed < Number(loan.grace_months);
               interest = Math.min(loan.monthly_payment, interest);
-              let principal = Math.min(Math.max(loan.monthly_payment - interest, 0), cp);
+              let principal = inGrace ? 0 : Math.min(Math.max(loan.monthly_payment - interest, 0), cp);
               let totalDeduct = principal + interest;
               let txId = "tx_loan_auto_" + loan.id + "_" + cursor;
               if (totalDeduct > 0 && !(data.transactions || []).some((tx) => tx && tx.id === txId) && !(data.deleted_ids || []).includes(txId)) {
@@ -8788,6 +8814,7 @@ tx.scope = editingTx.scope;
                   credits: [{ account_id: loan.deduct_account_id, amount: amountForAccount(loan.deduct_account_id, totalDeduct) }],
                   auto_generated: true,
                   loan_id: loan.id,
+                  loan_repay_type: inGrace ? "grace_interest" : "principal_interest",
                 });
               }
             }
@@ -11913,6 +11940,7 @@ groupedPaginatedTransactions,
       loanRepayPreview,
       getLoanBalanceInfo,
       selectedLoanInfo,
+      onLoanSelect,
       getTxColorBand,
       getTxAmountColor,
       applyQuickTag,
