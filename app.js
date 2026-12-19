@@ -1,5 +1,5 @@
-// v1.1.108 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.108";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.109 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.109";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -22,7 +22,7 @@ const app = createApp({
     let suppressQuotaAlert = false; // persistWithFeedback 已有重試對話框時不重複彈
     let lastSettingsSaveAlertAt = 0;
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.108"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.109"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -3545,6 +3545,7 @@ trackDeletion(id);
       data.smart_tags_updated_at = 0;
       data.currencyRates_updated_at = 0;
       data.archived_dividends_by_symbol = {};
+      data.archived_dividend_meta_by_symbol = {};
       data.archived_realized_by_symbol = {};
       data.quick_entries = [
         { id: "qe_1", name: "咖啡", amount: 100, desc: "買咖啡", type: "expense" },
@@ -3602,6 +3603,8 @@ trackDeletion(id);
           existing.shares = (Number(existing.shares) || 0) + (Number(inv.shares) || 0);
           existing.total_cost = (Number(existing.total_cost) || 0) + (Number(inv.total_cost) || 0);
           existing.base_dividend = (Number(existing.base_dividend) || 0) + (Number(inv.base_dividend) || 0);
+          existing.archived_dividend_total = (Number(existing.archived_dividend_total) || 0) + (Number(inv.archived_dividend_total) || 0);
+          if (inv.dividend_start_date && (!existing.dividend_start_date || inv.dividend_start_date < existing.dividend_start_date)) existing.dividend_start_date = inv.dividend_start_date;
           existing.base_realized_gain = (Number(existing.base_realized_gain) || 0) + (Number(inv.base_realized_gain) || 0);
           existing.base_sold_cost = (Number(existing.base_sold_cost) || 0) + (Number(inv.base_sold_cost) || 0);
           if ((Number(inv.last_price_at) || 0) >= (Number(existing.last_price_at) || 0) && Number(inv.last_price) > 0) {
@@ -4164,6 +4167,16 @@ trackDeletion(id);
     });
 
     const enrichedInvestments = computed(() => {
+      const dividendBySymbol = {};
+      (data.transactions || []).forEach((tx) => {
+        if (!tx || tx.is_refunded || tx.is_refund || !tx.invest_symbol) return;
+        let amount = 0;
+        (tx.credits || []).forEach((c) => { if (c && c.account_id === "4202") amount += Number(c.amount) || 0; });
+        if (!amount) return;
+        const item = dividendBySymbol[tx.invest_symbol] || (dividendBySymbol[tx.invest_symbol] = { amount: 0, startDate: "" });
+        item.amount += amount;
+        if (tx.date && (!item.startDate || tx.date < item.startDate)) item.startDate = tx.date;
+      });
       return (safeInvestments.value || [])
         .filter((i) => i && i.shares > 0)
         .map((inv) => {
@@ -4175,21 +4188,13 @@ trackDeletion(id);
           let unrealized = marketValue - totalCost;
 
           // [核心修復] 確保 base_dividend 被正確讀取與加總
-          let totalDiv = Number(inv.base_dividend) || 0;
           let sym = inv.symbol || "";
-          let sName = (inv.name || "").replace(/^\[.*?\]\s*/, "");
-          (data.transactions || []).forEach((tx) => {
-            if (!tx || tx.is_refunded || tx.is_refund) return;
-            // 只認明確 invest_symbol，避免無標的股利依摘要誤歸其他股票。
-            let isMatch = !!sym && tx.invest_symbol === sym;
-            if (isMatch && tx.credits) {
-              tx.credits.forEach((c) => {
-                if (c && c.account_id === "4202") {
-                  totalDiv += Number(c.amount) || 0;
-                }
-              });
-            }
-          });
+          const dividendInfo = dividendBySymbol[sym] || { amount: 0, startDate: "" };
+          let totalDiv = (Number(inv.base_dividend) || 0) + dividendInfo.amount;
+          const dividendStartDate = [inv.dividend_start_date || "", dividendInfo.startDate || ""].filter(Boolean).sort()[0] || "";
+          const archivedDividendTotal = inv.archived_dividend_total !== undefined
+            ? Number(inv.archived_dividend_total) || 0
+            : (inv.div_history_cutoff ? Number(inv.base_dividend) || 0 : 0);
 
           let realizedStats = invRealizedStats(inv);
           let totalReturn = unrealized + totalDiv + realizedStats.gain;
@@ -4202,6 +4207,8 @@ trackDeletion(id);
             unrealized,
             realizedGain: realizedStats.gain,
             totalDiv,
+            dividendStartDate,
+            archivedDividendTotal,
             totalReturn,
             roi,
           };
@@ -4215,11 +4222,15 @@ trackDeletion(id);
       let totalRealized = 0;
       let totalSoldCost = 0;
       let totalBaseDiv = 0; // [新增] 計算所有股票的基期股利總額
+      let dividendStartDate = "";
+      let archivedDividendTotal = 0;
 
       (safeInvestments.value || []).forEach((inv) => {
         if (!inv) return;
         // 已賣出標的的歷史股利仍保留在總股利，不因 shares=0 消失。
         totalBaseDiv += Number(inv.base_dividend) || 0;
+        if (inv.dividend_start_date && (!dividendStartDate || inv.dividend_start_date < dividendStartDate)) dividendStartDate = inv.dividend_start_date;
+        archivedDividendTotal += inv.archived_dividend_total !== undefined ? Number(inv.archived_dividend_total) || 0 : (inv.div_history_cutoff ? Number(inv.base_dividend) || 0 : 0);
         let realizedStats = invRealizedStats(inv);
         totalRealized += realizedStats.gain;
         totalSoldCost += realizedStats.soldCost;
@@ -4232,6 +4243,13 @@ trackDeletion(id);
       });
       Object.keys(data.archived_dividends_by_symbol || {}).forEach((key) => {
         totalBaseDiv += Number(data.archived_dividends_by_symbol[key]) || 0;
+        archivedDividendTotal += Number(data.archived_dividends_by_symbol[key]) || 0;
+        const meta = (data.archived_dividend_meta_by_symbol || {})[key] || {};
+        if (meta.start_date && (!dividendStartDate || meta.start_date < dividendStartDate)) dividendStartDate = meta.start_date;
+      });
+      (data.transactions || []).forEach((tx) => {
+        if (!tx || tx.is_refunded || tx.is_refund || !tx.date) return;
+        if ((tx.credits || []).some((c) => c && c.account_id === "4202") && (!dividendStartDate || tx.date < dividendStartDate)) dividendStartDate = tx.date;
       });
 
       // 取出帳本中所有的股利收入餘額 (4202) 並加上所有股票的基期股利
@@ -4246,7 +4264,7 @@ trackDeletion(id);
       let roiBasis = totalCost + totalSoldCost;
       let roi = roiBasis > 0 ? (totalReturn / roiBasis) * 100 : 0;
 
-      return { totalCost, totalMV, totalDiv, unrealized, realizedGain: totalRealized, totalReturn, roi };
+      return { totalCost, totalMV, totalDiv, dividendStartDate, archivedDividendTotal, unrealized, realizedGain: totalRealized, totalReturn, roi };
     });
 
     const investmentInsights = computed(() => {
@@ -5073,7 +5091,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.108");
+      reportWorker = new Worker("./worker.js?v=1.1.109");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -5610,7 +5628,7 @@ id: makeUniqueId("tx_"),
       settings.currentBookId = newId;
       saveSettings(false);
       resetData();
-      if (targetData) Object.assign(data, targetData);
+      if (targetData) Object.assign(data, sanitizePrototypeKeys(targetData));
       else data.version = "6.4.0";
       dataLoaded.value = true;
       encryptedBackupLocked.value = false;
@@ -5759,6 +5777,7 @@ hasDownloadedBackup.value = !!(await exportData());
       // 結轉前攔截歷史配息：明確標的固化至 base_dividend（含已賣出標的）；
       // 無標的或標的已刪除者封存於 archived_dividends_by_symbol，不誤歸其他股票也不遺失。
       if (!data.archived_dividends_by_symbol) data.archived_dividends_by_symbol = {};
+      if (!data.archived_dividend_meta_by_symbol) data.archived_dividend_meta_by_symbol = {};
       oldTxs.forEach((tx) => {
         if (!tx || tx.is_refunded || tx.is_refund) return;
         let divAmount = 0;
@@ -5771,10 +5790,15 @@ hasDownloadedBackup.value = !!(await exportData());
           : null;
         if (targetInv) {
           targetInv.base_dividend = (Number(targetInv.base_dividend) || 0) + divAmount;
+          targetInv.archived_dividend_total = Number(targetInv.base_dividend) || 0;
+          if (tx.date && (!targetInv.dividend_start_date || tx.date < targetInv.dividend_start_date)) targetInv.dividend_start_date = tx.date;
         } else {
           const key = tx.invest_symbol || "__no_symbol__";
           data.archived_dividends_by_symbol[key] =
             (Number(data.archived_dividends_by_symbol[key]) || 0) + divAmount;
+          const meta = data.archived_dividend_meta_by_symbol[key] || (data.archived_dividend_meta_by_symbol[key] = { start_date: "", total: 0 });
+          if (tx.date && (!meta.start_date || tx.date < meta.start_date)) meta.start_date = tx.date;
+          meta.total = Number(data.archived_dividends_by_symbol[key]) || 0;
         }
       });
 
@@ -10610,7 +10634,7 @@ tx.scope = editingTx.scope;
             });
             if (!importText) return alert("⚠️ 無法解密此備份，請確認救援碼。");
           }
-          const p = JSON.parse(importText);
+          const p = sanitizePrototypeKeys(JSON.parse(importText));
           // 入口驗證（任何 mutation 之前）：null／陣列／非物件或已知欄位
           // 型別錯誤一律明確提示並整包拒絕，不靜默無反應、不變更本機資料。
           const isPlainImportObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
@@ -10833,6 +10857,10 @@ tx.scope = editingTx.scope;
                 // 合併瘦身後備份時，基期股利／累計折舊取較大值，避免明細已結轉但基期遺失。
                 if (item.base_dividend !== undefined)
                   existing.base_dividend = Math.max(Number(existing.base_dividend) || 0, Number(item.base_dividend) || 0);
+                if (item.archived_dividend_total !== undefined)
+                  existing.archived_dividend_total = Math.max(Number(existing.archived_dividend_total) || 0, Number(item.archived_dividend_total) || 0);
+                if (item.dividend_start_date && (!existing.dividend_start_date || item.dividend_start_date < existing.dividend_start_date))
+                  existing.dividend_start_date = item.dividend_start_date;
                 if (item.base_accumulated_depreciation !== undefined)
                   existing.base_accumulated_depreciation = Math.max(Number(existing.base_accumulated_depreciation) || 0, Number(item.base_accumulated_depreciation) || 0);
                 if (item.last_depreciation_date && (!existing.last_depreciation_date || item.last_depreciation_date > existing.last_depreciation_date))
@@ -10844,11 +10872,18 @@ tx.scope = editingTx.scope;
             };
             const mergeArchivedDividends = () => {
               if (!data.archived_dividends_by_symbol) data.archived_dividends_by_symbol = {};
+              if (!data.archived_dividend_meta_by_symbol) data.archived_dividend_meta_by_symbol = {};
               Object.keys(p.archived_dividends_by_symbol || {}).forEach((key) => {
                 data.archived_dividends_by_symbol[key] = Math.max(
                   Number(data.archived_dividends_by_symbol[key]) || 0,
                   Number(p.archived_dividends_by_symbol[key]) || 0,
                 );
+              });
+              Object.keys(p.archived_dividend_meta_by_symbol || {}).forEach((key) => {
+                const incoming = p.archived_dividend_meta_by_symbol[key] || {};
+                const current = data.archived_dividend_meta_by_symbol[key] || (data.archived_dividend_meta_by_symbol[key] = { start_date: "", total: 0 });
+                if (incoming.start_date && (!current.start_date || incoming.start_date < current.start_date)) current.start_date = incoming.start_date;
+                current.total = Math.max(Number(current.total) || 0, Number(incoming.total) || 0, Number(data.archived_dividends_by_symbol[key]) || 0);
               });
             };
 
@@ -10977,9 +11012,9 @@ tx.scope = editingTx.scope;
                 ].forEach((key) => {
                   if (Array.isArray(p[key])) data[key] = JSON.parse(JSON.stringify(p[key]));
                 });
-                ["budgets", "currencyRates", "smart_tags", "archived_dividends_by_symbol"].forEach((key) => {
+                ["budgets", "currencyRates", "smart_tags", "archived_dividends_by_symbol", "archived_dividend_meta_by_symbol"].forEach((key) => {
                   if (p[key] && typeof p[key] === "object") data[key] = JSON.parse(JSON.stringify(p[key]));
-                  else if (key === "archived_dividends_by_symbol") data[key] = {};
+                  else if (key === "archived_dividends_by_symbol" || key === "archived_dividend_meta_by_symbol") data[key] = {};
                 });
                 if (Array.isArray(p.quick_tags)) data.quick_tags = [...p.quick_tags];
                 if (p.main_categories) data.main_categories = JSON.parse(JSON.stringify(p.main_categories));
@@ -11609,7 +11644,7 @@ tx.scope = editingTx.scope;
               saveSettings(false);
             }
             resetData();
-            Object.assign(data, parsed);
+            Object.assign(data, sanitizePrototypeKeys(parsed));
           } else {
             const currentCandidates = candidates.filter((candidate) =>
               CryptoUtils.isCurrentEncryptedPayload(candidate.value),

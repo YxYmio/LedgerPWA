@@ -33,11 +33,11 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>html{background:#FAFAF8}[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}html.kadu-update-reload{background:#FAFAF8}html.kadu-update-reload #dashboard-skeleton{display:none!important}html.kadu-update-reload #native-loading{display:none!important}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.108";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
+    <script>window.__KADU_INDEX_VERSION="1.1.109";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
 try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__upd&&Date.now()-__upd<30000){window.__kaduUpdateReload=true;document.documentElement.classList.add("kadu-update-reload");}sessionStorage.removeItem("kadu_update_splash_at");}catch(e){}
     if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;var __kaduReloading=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!__kaduHadController||__kaduReloading)return;try{var __last=Number(sessionStorage.getItem("kadu_sw_reload_at")||0);if(Date.now()-__last<60000)return;sessionStorage.setItem("kadu_sw_reload_at",String(Date.now()));sessionStorage.setItem("kadu_update_splash_at",String(Date.now()));}catch(e){}__kaduReloading=true;location.reload();});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.108" />
+    <link rel="manifest" href="./manifest.json?v=1.1.109" />
 
     <script>
       (function () {
@@ -60,7 +60,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.108" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.109" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -202,7 +202,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     <script src="./lib/tailwindcss.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.108"></script>
+    <script src="./syncService.js?v=1.1.109"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -1924,7 +1924,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                         9
                       </button>
                       <button
-                        @click="calcAppend('/')"
+                        @click="calcAppend('/')" aria-label="計算機除法"
                         class="bg-indigo-100 text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-400 p-2 rounded-lg shadow-sm font-black text-xl"
                       >
                         ÷
@@ -1949,7 +1949,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                         6
                       </button>
                       <button
-                        @click="calcAppend('*')"
+                        @click="calcAppend('*')" aria-label="計算機乘法"
                         class="bg-indigo-100 text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-400 p-2 rounded-lg shadow-sm font-black text-xl"
                       >
                         ×
@@ -1974,14 +1974,14 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                         3
                       </button>
                       <button
-                        @click="calcAppend('-')"
+                        @click="calcAppend('-')" aria-label="計算機減法"
                         class="bg-indigo-100 text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-400 p-2 rounded-lg shadow-sm font-black text-xl"
                       >
                         -
                       </button>
 
                       <button
-                        @click="calcClear()"
+                        @click="calcClear()" aria-label="計算機清除"
                         class="bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400 p-2 rounded-lg shadow-sm font-black text-lg"
                       >
                         C
@@ -1993,20 +1993,20 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                         0
                       </button>
                       <button
-                        @click="calcAppend('.')"
+                        @click="calcAppend('.')" aria-label="計算機小數點"
                         class="bg-white dark:bg-slate-700 p-2 rounded-lg shadow-sm font-black text-slate-700 dark:text-white hover:bg-slate-50 transition text-lg font-mono"
                       >
                         .
                       </button>
                       <button
-                        @click="calcAppend('+')"
+                        @click="calcAppend('+')" aria-label="計算機加法"
                         class="bg-indigo-100 text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-400 p-2 rounded-lg shadow-sm font-black text-xl"
                       >
                         +
                       </button>
 
                       <button
-                        @click="calcBackspace()"
+                        @click="calcBackspace()" aria-label="計算機退格"
                         class="bg-slate-200 text-slate-700 dark:bg-slate-600 dark:text-slate-300 p-2 rounded-lg shadow-sm font-black text-lg col-span-2"
                       >
                         ⌫
@@ -3766,6 +3766,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                       <div class="text-base font-bold font-mono text-[#FFF3D6]">
                         +${{ displayAmount(portfolioStats ? portfolioStats.totalDiv : 0) }}
                       </div>
+                      <div v-if="portfolioStats && portfolioStats.dividendStartDate" class="text-[0.625rem] text-white/80 mt-0.5">自 {{ portfolioStats.dividendStartDate }} 累積<span v-if="portfolioStats.archivedDividendTotal">・封存前 ${{ displayAmount(portfolioStats.archivedDividendTotal) }}</span></div>
                     </div>
                   </div>
                   
@@ -3858,6 +3859,8 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                       <span class="font-mono font-bold text-yellow-600 dark:text-yellow-500">
                         +${{ typeof displayAmount === 'function' ? displayAmount(inv.totalDiv) : inv.totalDiv }}
                       </span>
+                      <span v-if="inv && inv.dividendStartDate" class="text-[0.625rem] text-slate-400 text-center">自 {{ inv.dividendStartDate }} 累積</span>
+                      <span v-if="inv && inv.archivedDividendTotal" class="text-[0.625rem] text-slate-400 text-center">封存前 ${{ displayAmount(inv.archivedDividendTotal) }}</span>
                     </div>
                     <div class="flex flex-col items-end">
                       <span class="text-[0.6875rem] text-slate-400 font-bold">含息總報酬率</span>
@@ -4739,7 +4742,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     class="border p-2 rounded-lg flex-1 dark:bg-slate-900 outline-none text-sm bg-white dark:text-white"
                    aria-label="輸入名稱 (如: 晚餐)" />
                   <button
-                    @click="addSubCategory"
+                    @click="addSubCategory" aria-label="新增子分類"
                     class="bg-blue-600 hover:bg-blue-700 transition text-white px-3.5 rounded-lg font-bold text-sm shadow-sm"
                   >
                     +
@@ -9152,10 +9155,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.108"></script>
-    <script src="./helpers.js?v=1.1.108"></script>
-    <script src="./reports.js?v=1.1.108"></script>
-    <script src="./charts.js?v=1.1.108"></script>
-    <script src="./app.js?v=1.1.108"></script>
+    <script src="./constants.js?v=1.1.109"></script>
+    <script src="./helpers.js?v=1.1.109"></script>
+    <script src="./reports.js?v=1.1.109"></script>
+    <script src="./charts.js?v=1.1.109"></script>
+    <script src="./app.js?v=1.1.109"></script>
   </body>
 </html>

@@ -14,6 +14,23 @@ const getLocalISODate = (d = new Date()) => {
   return new Date(d.getTime() - offset).toISOString().split("T")[0];
 };
 
+// 匯入／雲端資料防原型污染：遞迴移除危險鍵，不改變其他資料格式。
+const sanitizePrototypeKeys = (value, seen) => {
+  if (!value || typeof value !== "object") return value;
+  const visited = seen || new WeakSet();
+  if (visited.has(value)) return value;
+  visited.add(value);
+  if (Array.isArray(value)) {
+    value.forEach((item) => sanitizePrototypeKeys(item, visited));
+    return value;
+  }
+  ["__proto__", "constructor", "prototype"].forEach((key) => {
+    if (Object.prototype.hasOwnProperty.call(value, key)) delete value[key];
+  });
+  Object.keys(value).forEach((key) => sanitizePrototypeKeys(value[key], visited));
+  return value;
+};
+
 const formatNumber = (num) => {
   let n = Number(num);
   return isNaN(n)
