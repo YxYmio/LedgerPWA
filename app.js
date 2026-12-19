@@ -1,5 +1,5 @@
-// v1.1.112 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.112";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.113 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.113";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -22,7 +22,7 @@ const app = createApp({
     let suppressQuotaAlert = false; // persistWithFeedback 已有重試對話框時不重複彈
     let lastSettingsSaveAlertAt = 0;
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.112"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.113"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -1119,7 +1119,7 @@ data.fixed_assets = data.fixed_assets.filter(
       },
       {
         q: "Q5：什麼時候該使用「封存舊資料」？",
-        a: "當明細超過 5,000 筆，或最早的明細已超過 3 年時，鈴鐺會提醒您考慮封存。建議保留最近 2 年明細，將更早的損益與資產負債結算為一筆「期初結轉」並刪除舊明細以釋放空間；總資產與帳戶餘額會保留。執行前請先匯出 JSON 備份。",
+        a: "當明細超過 5,000 筆時，鈴鐺會提醒您考慮封存；資料年份較久但筆數不多時不會提醒。建議保留最近 2 年明細，將更早的損益與資產負債結算為一筆「期初結轉」並刪除舊明細以釋放空間；總資產與帳戶餘額會保留。執行前請先匯出 JSON 備份。",
       },
       {
         q: "Q6：忘記 PIN 碼防窺鎖怎麼辦？",
@@ -4600,28 +4600,14 @@ trackDeletion(id);
       const first = firstEntryDate();
       return !!first && getLocalISODate() > first;
     });
-    // 封存提醒門檻：明細 >5,000 筆或最早明細 >3 年；鈴鐺專屬（不上總覽、不跳窗），
-    // id 固定，開過鈴鐺後不再亮未讀，條件解除後 seen 會被修剪、再觸發時重新提醒。
+    // 封存提醒門檻：只看明細筆數 >5,000，年份較久但筆數不多不提醒；
+    // 鈴鐺專屬（不上總覽、不跳窗），id 固定，開過鈴鐺後不再亮未讀。
     const archiveReminder = computed(() => {
-      const txs = data.transactions || [];
-      const count = txs.length;
-      let oldest = "";
-      txs.forEach((tx) => {
-        const d = tx && typeof tx.date === "string" ? tx.date.substring(0, 10) : "";
-        if (/^\d{4}-\d{2}-\d{2}$/.test(d) && (!oldest || d < oldest)) oldest = d;
-      });
-      const now = new Date();
-      const threeYearsAgoDate = new Date(now.getFullYear() - 3, now.getMonth(), now.getDate());
-      const threeYearsAgo = getLocalISODate(threeYearsAgoDate);
-      const tooMany = count > 5000;
-      const tooOld = !!oldest && oldest < threeYearsAgo;
-      if (!tooMany && !tooOld) return null;
-      const reasons = [];
-      if (tooMany) reasons.push("明細已達 " + count.toLocaleString() + " 筆（超過 5,000 筆）");
-      if (tooOld) reasons.push("最早明細為 " + oldest + "（已超過 3 年）");
+      const count = (data.transactions || []).length;
+      if (count <= 5000) return null;
       return {
         title: "封存舊資料提醒",
-        body: reasons.join("；") + "。建議保留最近 2 年明細，將更早的資料封存為期初結轉，讓報表與操作保持順暢。點此前往封存（執行前請先匯出 JSON 備份）。",
+        body: "明細已達 " + count.toLocaleString() + " 筆（超過 5,000 筆）。建議保留最近 2 年明細，將更早的資料封存為期初結轉，讓報表與操作保持順暢。點此前往封存（執行前請先匯出 JSON 備份）。",
       };
     });
     const notificationItems = computed(() => {
@@ -5125,7 +5111,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.112");
+      reportWorker = new Worker("./worker.js?v=1.1.113");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
