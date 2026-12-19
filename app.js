@@ -1,5 +1,5 @@
-// v1.1.96 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.96";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.97 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.97";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -18,8 +18,11 @@ const app = createApp({
     // 1. 全域 UI 狀態
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
+    let lastQuotaAlertAt = 0; // 空間已滿提示去重（避免連續彈窗）
+    let suppressQuotaAlert = false; // persistWithFeedback 已有重試對話框時不重複彈
+    let lastSettingsSaveAlertAt = 0;
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.96"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.97"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -369,7 +372,13 @@ data.fixed_assets = data.fixed_assets.filter(
       let b = settings.booksIndex.find((x) => x && x.id === editBookForm.id);
       if (b) {
         b.name = editBookForm.name;
+        b.name_updated_at = Date.now();
         saveSettings(false);
+        // 目前帳本改名立即同步，讓其他裝置拿到新名稱（以 name_updated_at 判新舊）。
+        try {
+          if (editBookForm.id === currentBookId.value && settings.googleToken && isUnlocked.value && dataLoaded.value)
+            syncWithGoogleDrive(false);
+        } catch (e) {}
       }
       showEditBookModal.value = false;
       alert("✅ 帳本名稱修改成功！");
@@ -1033,7 +1042,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 收據圖片放大預覽（v1.1.96 安全恢復）---
+    // --- 收據圖片放大預覽（v1.1.97 安全恢復）---
     // 防卡住原則：彈窗在 #app 內由 Vue 控制、狀態不持久化、只開真實可解碼圖片、
     // X／背景／Esc／返回鍵皆可關閉、壞圖不開啟、還原頁面(pageshow)自動關閉。
     const previewImageUrl = ref("");
@@ -4949,7 +4958,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.96");
+      reportWorker = new Worker("./worker.js?v=1.1.97");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -8911,7 +8920,8 @@ tx.scope = editingTx.scope;
           // 資料安全：空間滿或寫入失敗時絕不自動刪除舊明細、不覆寫原備份、不同步雲端。
           syncStatus.value = "warning";
           console.warn("本機備份寫入失敗，原備份未覆寫", e);
-          if (e && (e.name === "QuotaExceededError" || e.name === "ConstraintError")) {
+          if (e && (e.name === "QuotaExceededError" || e.name === "ConstraintError") && !suppressQuotaAlert && Date.now() - lastQuotaAlertAt > 60000) {
+            lastQuotaAlertAt = Date.now();
             alert(
               "⚠️ 本機空間已滿，這次變更尚未寫入，原有資料未被刪除。\n請先匯出 JSON 備份，再封存舊資料或刪除不需要的收據圖片，之後重新儲存。",
             );
@@ -8936,10 +8946,14 @@ tx.scope = editingTx.scope;
 
     // 儲存回饋：只有本機持久化成功才顯示已儲存；失敗提示重試寫入（不重複新增）。
     const persistWithFeedback = async () => {
-      let saved = await autoBackup(true, true);
+      // 本流程已有重試對話框，抑制 autoBackup 的空間已滿 alert，避免雙彈窗。
+      suppressQuotaAlert = true;
+      let saved;
+      try { saved = await autoBackup(true, true); } finally { suppressQuotaAlert = false; }
       while (!saved) {
         if (!confirm("⚠️ 尚未成功寫入本機，資料仍保留在畫面中。\n請確認空間後按確定重試寫入；按取消則先不儲存，請勿關閉 App 並先匯出 JSON 備份。")) return false;
-        saved = await autoBackup(true, true);
+        suppressQuotaAlert = true;
+        try { saved = await autoBackup(true, true); } finally { suppressQuotaAlert = false; }
       }
       updateCharts();
       showSaveToast("已儲存");
@@ -9130,6 +9144,19 @@ tx.scope = editingTx.scope;
       recoverCloudEncryption: recoverCloudEncryption,
       onSyncQueued: () => showSaveToast("同步進行中，完成後會再同步一次"),
     });
+    // 採用同步帶回的帳本名稱：佔位名直接採用；已有名稱時只接受較新的改名，
+    // 避免雲端舊名稱蓋掉本機尚未上傳的改名。
+    const adoptSyncedBookName = (bookId, bookData) => {
+      if (!bookData || !bookData._kaduBookName) return;
+      const meta = (settings.booksIndex || []).find((b) => b && b.id === bookId);
+      if (!meta) return;
+      const cloudNameAt = Number(bookData._kaduBookNameAt) || 0;
+      const metaNameAt = Number(meta.name_updated_at) || 0;
+      if (meta.name === "同步帳本" || !meta.name || cloudNameAt > metaNameAt) {
+        meta.name = bookData._kaduBookName;
+        if (cloudNameAt > metaNameAt) meta.name_updated_at = cloudNameAt;
+      }
+    };
     const loadBookDataForSync = async (bookId) => {
       const raw = await readLocalBookBackup(bookId);
       if (!raw) return null;
@@ -9186,10 +9213,7 @@ tx.scope = editingTx.scope;
           if (!bookData && !discovered[bookId]) continue;
           if (!bookData) bookData = { version: "6.4.0", accounts: [], transactions: [], quick_entries: [] };
           await SyncService.syncWithDrive(buildSyncContext(bookId, bookData, true), false);
-          if (bookData._kaduBookName) {
-            const meta = (settings.booksIndex || []).find((b) => b && b.id === bookId);
-            if (meta && (meta.name === "同步帳本" || !meta.name)) meta.name = bookData._kaduBookName;
-          }
+          adoptSyncedBookName(bookId, bookData);
           await saveBookDataAfterSync(bookId, bookData);
         }
         lastAllBooksSyncAt = Date.now();
@@ -9209,6 +9233,7 @@ tx.scope = editingTx.scope;
       ensureDeviceId();
       await SyncService.syncWithDrive(buildSyncContext(currentBookId.value, data, false), isManual);
       if (syncStatus.value === "ok") {
+        adoptSyncedBookName(currentBookId.value, data);
         settings.lastGoogleSyncAt = new Date().toISOString();
         saveSettings(false);
         await syncOtherBooks(isManual);
@@ -9704,20 +9729,33 @@ tx.scope = editingTx.scope;
       unsupportedBackupLocked.value = false;
       pinError.value = "";
       pinInput.value = "";
+      try { clearPinFailures(); } catch (e) {}
       saveSettings(false);
       isUnlocked.value = true;
     };
 
     const loadSettings = () => {
+      let settingsCorrupt = false;
       try {
-        const s = JSON.parse(localStorage.getItem("ledger_settings") || "{}");
-        if (s && typeof s === "object") {
+        const rawSettings = localStorage.getItem("ledger_settings");
+        const s = JSON.parse(rawSettings || "{}");
+        if (s && typeof s === "object" && !Array.isArray(s)) {
           if (s.googleClientId && s.googleClientId !== DEFAULT_GOOGLE_CLIENT_ID) delete s.googleToken;
           s.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
           delete s.googleToken;
           delete s.pinCode;
           delete s.legacyPinKeyrings;
           Object.assign(settings, s);
+        } else if (rawSettings) settingsCorrupt = true;
+      } catch (e) { settingsCorrupt = true; }
+      // 設定損壞不繞過一般 PIN 鎖：saveSettings 另存一份小型 guard，
+      // 主設定壞掉時由此還原鎖定狀態與驗證資料（verifier 為雜湊，非 PIN 明文）。
+      try {
+        const pinGuard = JSON.parse(localStorage.getItem("kadu_pin_lock_guard") || "null");
+        if (pinGuard && pinGuard.pinEnabled) {
+          if (!settings.pinEnabled) settings.pinEnabled = true;
+          if (!settings.pinVerifier && pinGuard.pinVerifier) settings.pinVerifier = pinGuard.pinVerifier;
+          if (settingsCorrupt && settings.securityMode !== "advanced") settings.securityMode = "simple";
         }
       } catch (e) {}
       delete settings.pinCode;
@@ -9727,8 +9765,8 @@ tx.scope = editingTx.scope;
         settings.securityMode = settings.pinKeyring ? "advanced" : "simple";
       if (settings.securityMode === "advanced" && settings.pinKeyring)
         settings.pinEnabled = true;
-      if (settings.securityMode === "simple" && settings.pinEnabled && !settings.pinVerifier)
-        settings.pinEnabled = false;
+      // pinEnabled 但 verifier 遺失時維持鎖定（解鎖畫面可重設 PIN 鎖），
+      // 不自動關閉鎖定，避免設定損壞等於繞過防窺鎖。
       if (
         !settings.pendingDrivePlainMigrationBooks ||
         typeof settings.pendingDrivePlainMigrationBooks !== "object"
@@ -9748,10 +9786,31 @@ tx.scope = editingTx.scope;
       currentBookId.value = settings.currentBookId || "default";
       // 更新重載後同步還原 session token，避免畫面先閃「被登出」才恢復。
       try { restoreGoogleTokenFromSession(); } catch (e) {}
+      // 既有使用者補寫 guard，之後設定損壞仍能還原鎖定狀態。
+      if (settings.pinEnabled) {
+        try { localStorage.setItem("kadu_pin_lock_guard", JSON.stringify({ pinEnabled: true, pinVerifier: settings.pinVerifier || null })); } catch (e) {}
+      }
       if (!settings.pinEnabled) isUnlocked.value = true;
     };
     let pinFailCount = 0;
     let pinLockUntil = 0;
+    // 失敗次數與鎖定時間持久化，重新整理不能重置 PIN 猜測限制。
+    try {
+      const savedPinFail = JSON.parse(localStorage.getItem("kadu_pin_fail_state") || "null");
+      if (savedPinFail) {
+        pinFailCount = Math.max(0, Number(savedPinFail.count) || 0);
+        pinLockUntil = Math.max(0, Number(savedPinFail.lockUntil) || 0);
+      }
+    } catch (e) {}
+    const persistPinFailState = () => {
+      try { localStorage.setItem("kadu_pin_fail_state", JSON.stringify({ count: pinFailCount, lockUntil: pinLockUntil })); } catch (e) {}
+    };
+    const recordPinFailure = () => {
+      pinFailCount += 1;
+      if (pinFailCount >= 5) pinLockUntil = Date.now() + Math.min(300, 30 * (pinFailCount - 4)) * 1000;
+      persistPinFailState();
+    };
+    const clearPinFailures = () => { pinFailCount = 0; pinLockUntil = 0; persistPinFailState(); };
     const unlockApp = async () => {
       if (Date.now() < pinLockUntil) {
         pinError.value = "PIN 錯誤次數過多，請稍候 " + Math.ceil((pinLockUntil - Date.now()) / 1000) + " 秒再試。";
@@ -9769,8 +9828,7 @@ tx.scope = editingTx.scope;
       if (encryptedBackupLocked.value) {
         const recovered = await tryDecryptLocalBackupWithPin(entered);
         if (!recovered) {
-          pinFailCount += 1;
-          if (pinFailCount >= 5) { pinLockUntil = Date.now() + Math.min(300, 30 * (pinFailCount - 4)) * 1000; }
+          recordPinFailure();
           pinError.value = "PIN 無法解密本機進階加密備份，原備份未覆寫。請確認 PIN，或使用救援碼。";
           pinInput.value = "";
           return;
@@ -9799,8 +9857,7 @@ tx.scope = editingTx.scope;
           await initData();
           return;
         }
-        pinFailCount += 1;
-        if (pinFailCount >= 5) { pinLockUntil = Date.now() + Math.min(300, 30 * (pinFailCount - 4)) * 1000; }
+        recordPinFailure();
         pinError.value = settings.pinKeyring || settings.pinVerifier
           ? "PIN錯誤"
           : settings.securityMode === "advanced"
@@ -9808,7 +9865,7 @@ tx.scope = editingTx.scope;
             : "找不到 PIN 驗證資料，可重設 PIN 鎖，帳本不會刪除";
         return;
       }
-      pinFailCount = 0; pinLockUntil = 0;
+      clearPinFailures();
       sessionPin = entered;
       sessionDataKeyBytes = unlockedDataKey;
       pinError.value = "";
@@ -9900,6 +9957,7 @@ tx.scope = editingTx.scope;
       }
       sessionPin = newPin;
       sessionDataKeyBytes = dataKeyBytes;
+      try { clearPinFailures(); } catch (e) {}
       encryptedBackupLocked.value = false;
       unsupportedBackupLocked.value = false;
       pinError.value = "";
@@ -9923,9 +9981,27 @@ tx.scope = editingTx.scope;
       delete safeSettings.legacyPinKeyrings;
       delete safeSettings.recoveryCode;
 
-      localStorage.setItem("ledger_settings", JSON.stringify(safeSettings));
+      // 先寫 PIN 鎖 guard（小量），主設定之後損壞或寫入失敗時仍維持鎖定。
+      try {
+        if (settings.pinEnabled)
+          localStorage.setItem("kadu_pin_lock_guard", JSON.stringify({ pinEnabled: true, pinVerifier: settings.pinVerifier || null }));
+        else localStorage.removeItem("kadu_pin_lock_guard");
+      } catch (e) {}
+      try {
+        localStorage.setItem("ledger_settings", JSON.stringify(safeSettings));
+      } catch (e) {
+        // 空間已滿等寫入失敗：提示但不讓呼叫端整串中斷；回傳 false 供
+        // 安全模式遷移等關鍵流程判斷並回復原設定。
+        console.warn("設定儲存失敗", e);
+        if (showAlert || Date.now() - lastSettingsSaveAlertAt > 60000) {
+          lastSettingsSaveAlertAt = Date.now();
+          alert("⚠️ 設定儲存失敗（本機空間可能已滿），這次設定變更可能不會保留。請先匯出 JSON 備份並清理空間後再試。");
+        }
+        return false;
+      }
       if (showAlert) alert("設定已儲存");
       if (settings.googleClientId) initGoogleAuth();
+      return true;
     };
 
     // PIN 遷移：先準備所有帳本，寫入失敗或設定儲存失敗時回復原備份。
@@ -10133,7 +10209,7 @@ tx.scope = editingTx.scope;
         settings.pinKeyring = pending.metadata;
         if (!settings.pinVerifier)
           settings.pinVerifier = await CryptoUtils.createPinVerifier(sessionPin);
-        saveSettings(false);
+        if (saveSettings(false) === false) throw new Error("設定儲存失敗");
         sessionDataKeyBytes = pending.dataKeyBytes;
         await encryptExistingReceiptImages();
         pendingPinRecovery = null;
@@ -10198,7 +10274,7 @@ tx.scope = editingTx.scope;
         settings.pendingDrivePlainMigrationBooks = pending;
         settings.securityMode = "simple";
         settings.pinEnabled = opts.keepLock === false ? false : true;
-        saveSettings(false);
+        if (saveSettings(false) === false) throw new Error("設定儲存失敗");
       } catch (e) {
         console.warn("改用一般模式失敗", e);
         settings.securityMode = oldMode;
@@ -10275,7 +10351,7 @@ tx.scope = editingTx.scope;
           );
         }
         settings.pinVerifier = await CryptoUtils.createPinVerifier(newPin);
-        saveSettings(false);
+        if (saveSettings(false) === false) throw new Error("設定儲存失敗");
         sessionPin = newPin;
           if (event && event.target) event.target.value = "";
         alert(
@@ -10355,7 +10431,7 @@ tx.scope = editingTx.scope;
         return parts.filter(Boolean).join(" ");
       };
       let csvContent =
-        "日期,歸屬,摘要,借方科目(資產/費用增加),貸方科目(資產減少/收入),金額,自訂標籤,借方明細,貸方明細,投資資訊,交易編號\n";
+        "日期,歸屬,摘要,借方科目(資產/費用增加),貸方科目(資產減少/收入),金額,自訂標籤,借方明細,貸方明細,投資資訊,交易編號\r\n";
       let txs = [...(data.transactions || [])].sort((a, b) => {
         let d1 = a && a.date ? a.date : "";
         let d2 = b && b.date ? b.date : "";
@@ -10375,7 +10451,7 @@ tx.scope = editingTx.scope;
           escape(entryText(tx.credits)),
           escape(investText(tx)),
           escape(tx.id || ""),
-        ].join(",") + "\n";
+        ].join(",") + "\r\n";
       });
       const bom = "\uFEFF";
       const blob = new Blob([bom + csvContent], { type: "text/csv;charset=utf-8;" });
@@ -10416,7 +10492,17 @@ tx.scope = editingTx.scope;
             if (!importText) return alert("⚠️ 無法解密此備份，請確認救援碼。");
           }
           const p = JSON.parse(importText);
-          if (p && typeof p === "object") {
+          // 入口驗證（任何 mutation 之前）：null／陣列／非物件或已知欄位
+          // 型別錯誤一律明確提示並整包拒絕，不靜默無反應、不變更本機資料。
+          const isPlainImportObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+          if (!isPlainImportObject(p))
+            return alert("⚠️ 無效的帳本備份檔！檔案內容不是帳本資料，未匯入且本機資料未變更。");
+          const badImportArrayField = ["transactions","accounts","fixed_assets","installments","loans","savings_goals","recurring","project_budgets","split_projects","split_records","quick_entries","investments","quick_tags","custom_tags","deleted_ids","deleted_keys"].find(
+            (field) => p[field] !== undefined && !Array.isArray(p[field]),
+          );
+          if (badImportArrayField)
+            return alert("⚠️ 無效的帳本備份檔！欄位「" + badImportArrayField + "」格式錯誤，未匯入且本機資料未變更。");
+          {
             // 1. 基本防呆：確認是否為有效的帳本備份檔
             if (!p.transactions && !p.accounts) {
               return alert("⚠️ 無效的帳本備份檔！");
@@ -10513,7 +10599,7 @@ tx.scope = editingTx.scope;
                   s = parseInt(userInput);
                   if (!s || isNaN(s) || s <= 0) {
                     console.warn(
-                      `⚠️ 未輸入有效股數，明細「${tx.desc}」已略過。`,
+                      `⚠️ 未輸入有效股數，明細 ${tx.id} 已略過。`,
                     );
                     invalidTxCount++;
                     return;
@@ -10569,7 +10655,7 @@ tx.scope = editingTx.scope;
                 const debitBase = (tx.debits || []).reduce((sum, entry) => sum + entryBase(entry), 0);
                 const creditBase = (tx.credits || []).reduce((sum, entry) => sum + entryBase(entry), 0);
                 if (!isFinite(debitBase) || !isFinite(creditBase) || Math.abs(debitBase - creditBase) > 0.02) {
-                  console.warn("略過借貸不平衡的匯入明細", tx.desc, debitBase, creditBase);
+                  console.warn("略過借貸不平衡的匯入明細", tx.id, debitBase, creditBase);
                   invalidTxCount++;
                   return;
                 }

@@ -62,10 +62,32 @@ const SyncService = {
   // 安全合併：墓碑雙向套用；同 ID 衝突以 updated_at 較新者為準，
   // 無時間戳的舊資料衝突保留雲端版並計入 conflicts，絕不靜默以舊本機覆蓋雲端。
   mergeData(data, cloudData) {
-    if (cloudData && typeof cloudData === "object") {
-      if (cloudData._kaduBookName && data && typeof data === "object") data._kaduBookName = cloudData._kaduBookName;
-      delete cloudData._kaduBookId; delete cloudData._kaduBookName;
+    // 入口驗證（任何 mutation 之前）：非 plain object 或已知欄位型別錯誤，
+    // 整包拒絕合併，本機與雲端資料都不變更，避免壞資料污染帳本。
+    const isPlainObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+    const validatePackage = (pkg, label) => {
+      if (!isPlainObject(pkg)) return label + "不是帳本物件";
+      const arrayFields = ["transactions","accounts","fixed_assets","installments","loans","savings_goals","recurring","project_budgets","split_projects","split_records","quick_entries","investments","quick_tags","custom_tags","deleted_ids","deleted_keys"];
+      for (const field of arrayFields)
+        if (pkg[field] !== undefined && !Array.isArray(pkg[field])) return label + "欄位「" + field + "」格式錯誤";
+      return "";
+    };
+    const invalidReason = validatePackage(data, "本機資料") || validatePackage(cloudData, "雲端資料");
+    if (invalidReason) {
+      const invalidError = new Error("資料格式無效（" + invalidReason + "），已停止合併且未變更任何資料");
+      invalidError.isInvalidCloudData = true;
+      throw invalidError;
     }
+    if (cloudData._kaduBookName) {
+      // 帳本改名以時間戳較新者為準；舊版無時間戳時維持雲端名稱優先。
+      const cloudNameAt = Number(cloudData._kaduBookNameAt) || 0;
+      const localNameAt = Number(data._kaduBookNameAt) || 0;
+      if (!data._kaduBookName || cloudNameAt > localNameAt || (cloudNameAt === 0 && localNameAt === 0)) {
+        data._kaduBookName = cloudData._kaduBookName;
+        data._kaduBookNameAt = Math.max(cloudNameAt, localNameAt);
+      }
+    }
+    delete cloudData._kaduBookId; delete cloudData._kaduBookName; delete cloudData._kaduBookNameAt;
     if (data && typeof data === "object") { delete data._kaduBookId; }
     if (cloudData) delete cloudData._kaduHeartbeat; delete data._kaduHeartbeat; delete data._kaduRemoteHeartbeat;
     const mergeStrArray = (a, b) => Array.from(new Set([...(a || []), ...(b || [])]));
@@ -128,11 +150,26 @@ const SyncService = {
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     const mergeArrayById = (localArr, cloudArr, key) => {
       let map = new Map();
+      // 墓碑救援（與記帳範本相同規則）：項目更新時間晚於刪除時間，
+      // 代表刪除後又被較新編輯改過，保留項目、移除墓碑並提示；
+      // 較舊或同時則維持刪除。
+      const keyLabels = { transactions: "明細", accounts: "帳戶", fixed_assets: "固定資產", installments: "分期", loans: "貸款", savings_goals: "存錢目標", recurring: "定期項目", project_budgets: "專案預算", split_projects: "分帳專案", split_records: "分帳紀錄" };
+      const staysDeleted = (item) => {
+        if (!item || !item.id || !deleted.has(item.id)) return false;
+        const deletedAt = Number(deletedIdTimes[item.id]) || 0;
+        if (deletedAt > 0 && stamp(item) > deletedAt) {
+          deleted.delete(item.id);
+          delete deletedIdTimes[item.id];
+          syncWarnings.push((keyLabels[key] || "項目") + "「" + (item.name || item.desc || item.id) + "」曾在另一台裝置被刪除，但有較新的修改，已保留，請確認是否要刪除。");
+          return false;
+        }
+        return true;
+      };
       withDeterministicIds(cloudArr, key || "item").forEach((item) => {
-        if (item && item.id && !deleted.has(item.id)) map.set(item.id, item);
+        if (item && item.id && !staysDeleted(item)) map.set(item.id, item);
       });
       withDeterministicIds(localArr, key || "item").forEach((item) => {
-        if (!item || !item.id || deleted.has(item.id)) return;
+        if (!item || !item.id || staysDeleted(item)) return;
         if (!map.has(item.id)) { map.set(item.id, item); return; }
         let cloudItem = map.get(item.id);
         if (same(item, cloudItem)) return;
@@ -226,6 +263,8 @@ const SyncService = {
     arrays.forEach((key) => {
       if (cloudData[key] || data[key]) data[key] = mergeArrayById(data[key], cloudData[key], key);
     });
+    data.deleted_ids = Array.from(deleted);
+    data.deleted_id_times = deletedIdTimes;
     // 兩台裝置各自瘦身：同一 scope 且來源明細為子集／同 cutoff 的期初結轉只保留一筆，
     // 其餘寫入墓碑，避免同步後餘額翻倍。來源不重疊的結轉則保留，代表各自獨有歷史。
     {
@@ -573,7 +612,12 @@ const SyncService = {
     const buildUploadBody = async () => {
       const receiptImages = await collectReceiptImages();
       const bookMeta = (settings.booksIndex || []).find((b) => b && b.id === currentBookId.value);
-      const payload = Object.assign({}, data, { receipt_images: receiptImages, _kaduBookId: String(currentBookId.value), _kaduBookName: bookMeta && bookMeta.name ? bookMeta.name : "" });
+      const metaNameAt = Number(bookMeta && bookMeta.name_updated_at) || 0;
+      const dataNameAt = Number(data._kaduBookNameAt) || 0;
+      const uploadBookName = data._kaduBookName && dataNameAt > metaNameAt
+        ? data._kaduBookName
+        : (bookMeta && bookMeta.name ? bookMeta.name : (data._kaduBookName || ""));
+      const payload = Object.assign({}, data, { receipt_images: receiptImages, _kaduBookId: String(currentBookId.value), _kaduBookName: uploadBookName, _kaduBookNameAt: Math.max(metaNameAt, dataNameAt) });
       delete payload._kaduRemoteHeartbeat;
       delete payload._kaduHeartbeat;
       if (!isAdvancedEncryption() && (!cloudEncrypted || allowPlainDriveMigration()))
