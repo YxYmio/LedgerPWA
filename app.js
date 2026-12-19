@@ -1,5 +1,5 @@
-// v1.1.92 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.92";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.93 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.93";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -19,7 +19,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.92"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.93"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -187,7 +187,7 @@ return { pct: pct, label: "未設期限", overdue: false};
       if (!isOnline.value) return "離線";
       if (isSyncing.value) return "同步中";
       if (syncStatus.value === "ok") return "已同步";
-      if (syncStatus.value === "offline") return "本機記帳中";
+      if (syncStatus.value === "offline") return "資料存在瀏覽器中";
       if (syncStatus.value === "warning") return "同步警告，請立即同步";
       return "同步失敗";
     });
@@ -379,16 +379,16 @@ data.fixed_assets = data.fixed_assets.filter(
     const showOnboardingModal = ref(false);
     const onboardingStep = ref(0);
     const appIntroTour = [
-      { title: "歡迎使用卡度記帳", page: "日常帳本", body: "卡度以複式記帳為核心：每一筆同時記借方與貸方，資產、負債與損益自動對得起來。本機記帳不用登入，Google 是備份／同步。", nav: "總覽", sample: [{label:"本月結餘",value:"$12,800",sub:"收入 $58,000・支出 $45,200"},{label:"淨資產",value:"$386,420",sub:"資產 $412,420・負債 $26,000"},{label:"借方＝貸方",value:"已平衡",sub:"複式記帳自動檢核"}] },
+      { title: "歡迎使用卡度記帳", page: "日常帳本", body: "卡度以複式記帳為核心：每一筆同時記借方與貸方，資產、負債與損益自動對得起來。", nav: "總覽", sample: [{label:"本月結餘",value:"$12,800",sub:"收入 $58,000・支出 $45,200"},{label:"淨資產",value:"$386,420",sub:"資產 $412,420・負債 $26,000"},{label:"借方＝貸方",value:"已平衡",sub:"複式記帳自動檢核"}] },
       { title: "總覽", page: "總覽", body: "看本月結餘、預算、支出分類、淨資產與資產配置，右上角鈴鐺集中提醒。", nav: "總覽", sample: [{label:"本月結餘",value:"$12,800",sub:"預算使用 42%",pct:42},{label:"支出分類",value:"飲食 $8,640",sub:"交通 $2,310・居家 $4,120"},{label:"資產配置",value:"活存 46%",sub:"投資 38%・應收款 16%"}] },
       { title: "記帳", page: "記帳", body: "支出、收入、轉帳都在這裡；可用語音、掃描發票、常用範本快速完成。", nav: "記帳", sample: [{label:"支出｜午餐",value:"$120",sub:"飲食／午餐・現金"},{label:"常用範本",value:"便當 $120",sub:"咖啡 $65・捷運 $30"},{label:"收據照片",value:"已附上",sub:"明細標題旁點圖示放大"}] },
       { title: "明細", page: "明細", body: "搜尋與篩選每一筆，收據照片點標題旁小圖示放大，左滑可編輯或刪除。", nav: "明細", sample: [{label:"午餐",value:"-$120",sub:"12/18・飲食／午餐・現金"},{label:"薪水",value:"+$58,000",sub:"12/05・薪資・銀行帳戶"},{label:"捷運",value:"-$30",sub:"12/18・交通・悠遊卡"}] },
       { title: "預算", page: "預算", body: "設定每月分類預算與存錢目標，總覽會同步顯示使用進度。", nav: "預算", sample: [{label:"飲食預算",value:"$8,640 / $15,000",sub:"已用 58%",pct:58},{label:"交通預算",value:"$2,310 / $5,000",sub:"已用 46%",pct:46},{label:"存錢目標",value:"$32,000 / $60,000",sub:"旅行基金",pct:53}] },
       { title: "專案與分帳", page: "專案與分帳中心", body: "個人專案靠 #標籤自動計入；群組分帳在專案內記代墊，再看誰給誰多少並分享明細。", nav: "專案", sample: [{label:"宜蘭跨年團",value:"進行中",sub:"13 人・已記 24 筆代墊"},{label:"結算結果",value:"小明 → 我 $860",sub:"尾差由先付者承擔"},{label:"#裝修專案",value:"$46,200",sub:"預算 $80,000",pct:58}] },
-      { title: "資產與貸款", page: "資產與貸款", body: "管理現金、銀行、信用卡、投資與貸款；之後再補也可以，不必第一次全設定完。", nav: "資產", sample: [{label:"銀行帳戶",value:"$186,420",sub:"活存・薪轉戶"},{label:"信用卡",value:"-$8,640",sub:"本期應繳・1/5 到期"},{label:"車貸",value:"-$174,000",sub:"剩 29 期・本息自動拆分"}] },
+      { title: "資產與貸款", page: "資產與貸款", body: "管理現金、銀行、信用卡、投資與貸款，完整呈現資產與負債狀況。", nav: "資產", sample: [{label:"銀行帳戶",value:"$186,420",sub:"活存・薪轉戶"},{label:"信用卡",value:"-$8,640",sub:"本期應繳・1/5 到期"},{label:"車貸",value:"-$174,000",sub:"剩 29 期・本息自動拆分"}] },
       { title: "股票投資紀錄", page: "股票投資總覽", body: "記錄買賣、配息與配股，更新現價看市值與損益；期初建倉可補登既有持股。", nav: "資產", sample: [{label:"台積電 2330",value:"1,000 股",sub:"均價 $980・現價 $1,050"},{label:"未實現損益",value:"+$70,000",sub:"市值 $1,050,000"},{label:"配息紀錄",value:"$12,000",sub:"已入帳銀行帳戶"}] },
       { title: "三大財務表", page: "會計財務報表", body: "複式記帳自動產生資產負債表、損益表與現金流量表，看懂錢在哪裡、賺賠多少、現金怎麼流動。", nav: "總覽", sample: [{label:"資產負債表",value:"淨資產 $386,420",sub:"資產 $412,420・負債 $26,000"},{label:"損益表",value:"本月淨利 $12,800",sub:"收入 $58,000・支出 $45,200"},{label:"現金流量表",value:"淨流入 $9,300",sub:"營業 $12,800・投資 -$3,500"}] },
-      { title: "設定與備份", page: "系統設定", body: "Google 備份同步、匯出 JSON、PIN 防窺與資料管理都在設定；刪除或重置前先備份。", nav: "設定", sample: [{label:"Google 同步",value:"本週已同步",sub:"上次同步今天・建議一週一次"},{label:"JSON 備份",value:"已匯出",sub:"重大修改前先備份"},{label:"PIN 防窺鎖",value:"已開啟",sub:"進階加密在安全區"}] },
+      { title: "設定與備份", page: "系統設定", body: "不用登入也能記帳，資料存在瀏覽器中；Google 是備份／同步。帳本存在瀏覽器網站資料中。清除 cookie 或網站資料，會連帳本和收據照片一起清掉。清除前請先登入 Google 同步備份，或匯出 JSON 備份。", nav: "設定", sample: [{label:"Google 同步",value:"本週已同步",sub:"上次同步今天・建議一週一次"},{label:"JSON 備份",value:"已匯出",sub:"重大修改前先備份"},{label:"PIN 防窺鎖",value:"已開啟",sub:"進階加密在安全區"}] },
       { title: "開始使用", page: "開始使用", body: "可以先記第一筆，之後再補資產；也可以先前往設定資產。", nav: "總覽", sample: [{label:"先記第一筆",value:"午餐 $120",sub:"記完再補資產也可以"},{label:"設定資產",value:"現金・銀行・信用卡",sub:"之後再補也可以"},{label:"一週同步一次",value:"Google 備份",sub:"換裝置前記得同步"}] },
     ];
     const currentOnboardingStep = computed(() => appIntroTour[Math.min(Math.max(onboardingStep.value, 0), appIntroTour.length - 1)]);
@@ -1027,7 +1027,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 收據圖片放大預覽（v1.1.92 安全恢復）---
+    // --- 收據圖片放大預覽（v1.1.93 安全恢復）---
     // 防卡住原則：彈窗在 #app 內由 Vue 控制、狀態不持久化、只開真實可解碼圖片、
     // X／背景／Esc／返回鍵皆可關閉、壞圖不開啟、還原頁面(pageshow)自動關閉。
     const previewImageUrl = ref("");
@@ -1077,7 +1077,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const qaList = ref([
       {
         q: "Q1：資料存在哪裡？安全嗎？",
-        a: "卡度記帳是純前端應用，資料存於設備本機 (IndexedDB)，也可備份／同步到您自己的 Google Drive；平常記帳不用登入，建議一週登入同步一次，或換裝置前同步。一般模式（建議）像多數 App：Google 登入即可同步，PIN 只是防窺鎖，忘記可重設且不刪資料；但拿到已解鎖裝置或 Google 帳號的人可能看到資料。進階加密模式會另外加密本機帳本、收據圖片與 Drive 備份（含加密圖片），可用 4 位 PIN 或 10 字以上長密碼（建議 12 字以上）；一般模式收據圖片未加密。忘記 PIN／長密碼必須用救援碼，兩者都遺失便無法還原。",
+        a: "卡度記帳是純前端應用，資料存在瀏覽器網站資料中（IndexedDB），不是獨立的手機檔案空間，也可備份／同步到您自己的 Google Drive；平常記帳不用登入，建議一週登入同步一次，或換裝置前同步。一般模式（建議）像多數 App：Google 登入即可同步，PIN 只是防窺鎖，忘記可重設且不刪資料；但拿到已解鎖裝置或 Google 帳號的人可能看到資料。進階加密模式會另外加密瀏覽器中的帳本、收據圖片與 Drive 備份（含加密圖片），可用 4 位 PIN 或 10 字以上長密碼（建議 12 字以上）；一般模式收據圖片未加密。忘記 PIN／長密碼必須用救援碼，兩者都遺失便無法還原。",
       },
       {
         q: "Q2：什麼是「公款代墊」與「報銷入帳」？",
@@ -1161,7 +1161,11 @@ data.fixed_assets = data.fixed_assets.filter(
       },
       {
         q: "Q22：每週同步與 PIN／進階加密差別？",
-        a: "平常本機記帳不用登入，建議一週登入 Google 同步備份一次，或換裝置前同步；登入憑證約 1 小時到期是正常現象，不影響本機記帳。一般模式 PIN 只是防窺鎖、忘記可重設；進階加密會真的加密帳本與備份，忘記 PIN 必須用救援碼，兩者都遺失便無法還原。",
+        a: "不用登入也能記帳，資料存在瀏覽器中；建議一週登入 Google 同步備份一次，或換裝置前同步。登入憑證約 1 小時到期是正常現象，不影響記帳。一般模式 PIN 只是防窺鎖、忘記可重設；進階加密會真的加密帳本與備份，忘記 PIN 必須用救援碼，兩者都遺失便無法還原。",
+      },
+      {
+        q: "Q23：清除 cookie 或網站資料會怎樣？",
+        a: "帳本存在瀏覽器網站資料中。清除 cookie 或網站資料，會連帳本和收據照片一起清掉。清除前請先登入 Google 同步備份，或匯出 JSON 備份。桌面圖示與瀏覽器共用同一份網站資料，所以清除後桌面開啟也會是空白帳本；還原時登入 Google 同步備份，或匯入 JSON 備份。",
       },
     ]);
 
@@ -3998,7 +4002,7 @@ trackDeletion(id);
       return Date.now() - last > 7 * 24 * 60 * 60 * 1000;
     });
     const googleWeeklySyncText = computed(() => {
-      if (!settings.googleLinked) return "尚未連結 Google；本機記帳不受影響，連結後建議一週同步一次。";
+      if (!settings.googleLinked) return "尚未連結 Google；不用登入也能記帳，資料存在瀏覽器中，連結後建議一週同步一次。";
       if (googleSyncAgeDays.value === null) return "需要同步：尚未記錄 Google 同步，建議現在登入同步一次；平常記帳不用登入。";
       if (googleWeeklySyncDue.value) return "需要同步：上次同步是 " + googleSyncAgeDays.value + " 天前，已超過一週，建議登入 Google 同步一次；平常記帳不用登入。";
       return "本週已同步：上次同步是 " + (googleSyncAgeDays.value === 0 ? "今天" : googleSyncAgeDays.value + " 天前") + "，下次約一週後或換裝置前再同步。";
@@ -4479,7 +4483,7 @@ trackDeletion(id);
       const items = [];
       const today = getLocalISODate();
       if (showInstallBanner.value) items.push({ id: "install", title: "安裝卡度記帳", body: "將卡度記帳安裝至桌面，享受秒開速度與全螢幕。", action: "install", dashboard: false });
-      if (!settings.googleLinked) items.push({ id: "local-bookkeeping", title: "本機記帳中", body: "Google 備份／同步是選用功能，建議一週同步一次。", action: "settings", dashboard: false });
+      if (!settings.googleLinked) items.push({ id: "local-bookkeeping", title: "資料存在瀏覽器中", body: "不用登入也能記帳；Google 備份／同步是選用功能，建議一週同步一次。", action: "settings", dashboard: false });
       if (backupReminder.value) items.push({ id: "json-backup", title: "JSON 備份提醒", body: backupReminderText.value, action: "settings", dashboard: false });
       if (googleWeeklySyncDue.value) items.push({ id: "weekly-sync", title: "每週同步提醒", body: googleWeeklySyncText.value, action: "settings", dashboard: false });
       if (creditCardReminders.value && creditCardReminders.value.length) {
@@ -4489,7 +4493,7 @@ trackDeletion(id);
       }
       if (upcomingBillsTotal.value > 0) items.push({ id: "payable-30:" + today + ":" + upcomingBillsTotal.value, title: "30 天內應繳", body: "未來 30 天應繳 $" + displayAmount(upcomingBillsTotal.value) + "，活存 $" + displayAmount(totalLiquidAssets.value) + (cashflowWarning.value ? "，請留意現金流風險。" : "，現金充足。"), action: "dashboard", dashboard: true });
       if (showDailyReminder.value) items.push({ id: "no-entry:" + today, title: "今天還沒記帳", body: "點此快速記一筆。", action: "entry", dashboard: true });
-      if (!isOnline.value) items.push({ id: "offline:" + today, title: "目前離線", body: "資料存在手機，連上網路後自動同步。", action: "dashboard", dashboard: true });
+      if (!isOnline.value) items.push({ id: "offline:" + today, title: "目前離線", body: "資料存在瀏覽器中，連上網路後自動同步。", action: "dashboard", dashboard: true });
       if (isOnline.value && (syncStatus.value === "warning" || syncStatus.value === "error")) items.push({ id: "sync-warning:" + today + ":" + syncStatus.value, title: "同步需要處理", body: syncStatusText.value + "，點此前往設定檢查同步。", action: "settings", dashboard: true });
       if (dashboardInsights.value && dashboardInsights.value.anomaly) {
         const anomaly = dashboardInsights.value.anomaly;
@@ -4924,7 +4928,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.92");
+      reportWorker = new Worker("./worker.js?v=1.1.93");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
