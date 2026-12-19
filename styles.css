@@ -528,8 +528,20 @@ button, summary, select, input[type="checkbox"] { touch-action: manipulation; }
   width: 16px !important; height: 16px !important; min-width: 16px !important; min-height: 16px !important;
   padding: 0; background: transparent; border: 0;
 }
-/* 投資總覽上方三顆功能鍵統一同樣式 */
-.kadu-invest-action { min-height: 36px; color: #4F46E5; background: #EEF2FF; border-color: #C7D2FE; }
+/* 投資總覽上方三顆功能鍵統一同樣式：含 svg 的兩顆會被 coarse 圖示規則
+   button:has(> svg:only-child) 撐到 44px（:only-child 只算元素、文字節點不算），
+   無 svg 的期初建倉只有 36px，故三顆一律 !important 鎖同高同 padding。 */
+button.kadu-invest-action {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem;
+  height: 2.25rem !important; min-height: 2.25rem !important; min-width: 0 !important;
+  padding-top: 0 !important; padding-bottom: 0 !important;
+  padding-left: 0.625rem !important; padding-right: 0.625rem !important;
+  box-sizing: border-box;
+  font-size: 0.75rem !important; line-height: 1rem !important; font-weight: 700; white-space: nowrap;
+  color: #4F46E5 !important; background: #EEF2FF !important; border-color: #C7D2FE !important;
+}
+.dark button.kadu-invest-action { color: #A5B4FC !important; background: rgba(49,46,129,.3) !important; border-color: #3730A3 !important; }
+button.kadu-invest-action svg { width: 0.75rem; height: 0.75rem; flex-shrink: 0; }
 .kadu-invest-action:hover { background: #E0E7FF; }
 .dark .kadu-invest-action { color: #A5B4FC; background: rgba(49,46,129,.3); border-color: #3730A3; }
 /* 科目與標籤管理：灰色正方形縮小收緊列高，圖示 16px >= 項目文字 14px 且不超出方框 */
