@@ -33,11 +33,11 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>html{background:#FAFAF8}[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}html.kadu-update-reload{background:#FAFAF8}html.kadu-update-reload #dashboard-skeleton{display:none!important}html.kadu-update-reload #native-loading{display:none!important}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.91";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
+    <script>window.__KADU_INDEX_VERSION="1.1.92";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
 try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__upd&&Date.now()-__upd<30000){window.__kaduUpdateReload=true;document.documentElement.classList.add("kadu-update-reload");}sessionStorage.removeItem("kadu_update_splash_at");}catch(e){}
     if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;var __kaduReloading=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!__kaduHadController||__kaduReloading)return;try{var __last=Number(sessionStorage.getItem("kadu_sw_reload_at")||0);if(Date.now()-__last<60000)return;sessionStorage.setItem("kadu_sw_reload_at",String(Date.now()));sessionStorage.setItem("kadu_update_splash_at",String(Date.now()));}catch(e){}__kaduReloading=true;location.reload();});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.91" />
+    <link rel="manifest" href="./manifest.json?v=1.1.92" />
 
     <script>
       (function () {
@@ -52,7 +52,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.91" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.92" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -195,7 +195,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     <script src="./lib/chart.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.91"></script>
+    <script src="./syncService.js?v=1.1.92"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -3857,6 +3857,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 </div>
 
                 <div class="text-[11px] text-slate-500 dark:text-slate-400 mb-2">資料來源：FinMind</div>
+                <div v-if="showInvestmentIntro" class="mb-3 bg-indigo-50 dark:bg-indigo-900/30 border border-indigo-100 dark:border-indigo-800 rounded-xl p-3 text-xs text-indigo-900 dark:text-indigo-100 leading-relaxed">
+                  <div class="flex items-center justify-between gap-2 mb-1"><div class="font-black text-sm">股票投資紀錄</div><button type="button" @click="dismissInvestmentIntro" class="px-2 py-1 rounded-lg bg-white/70 dark:bg-slate-800/70 font-bold">知道了</button></div>
+                  <div>已有持股先按「期初建倉」補登股數與均價；之後買賣、配息在記帳頁「投資」模式記錄，資金會連動銀行帳戶。這裡更新現價看市值與損益。</div>
+                </div>
                 <div
                   class="theme-gradient rounded-2xl p-5 shadow-lg border border-blue-500/20 dark:border-slate-700 relative overflow-hidden mb-4 transition-all duration-300"
                 >
@@ -4029,6 +4033,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               </h2>
             </div>
 
+            <div v-if="showReportsIntro" class="bg-indigo-50 dark:bg-indigo-900/30 border border-indigo-100 dark:border-indigo-800 rounded-xl p-3 text-xs text-indigo-900 dark:text-indigo-100 leading-relaxed">
+              <div class="flex items-center justify-between gap-2 mb-1"><div class="font-black text-sm">三大財務表</div><button type="button" @click="dismissReportsIntro" class="px-2 py-1 rounded-lg bg-white/70 dark:bg-slate-800/70 font-bold">知道了</button></div>
+              <div>資產負債表看淨資產、損益表看期間淨利、現金流量表看現金實際流動；三張表由複式記帳自動產生。</div>
+            </div>
             <div class="flex bg-slate-200 dark:bg-slate-700 rounded-lg p-1">
               <button
                 @click="reportView = 'balance'"
@@ -9301,10 +9309,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.91"></script>
-    <script src="./helpers.js?v=1.1.91"></script>
-    <script src="./reports.js?v=1.1.91"></script>
-    <script src="./charts.js?v=1.1.91"></script>
-    <script src="./app.js?v=1.1.91"></script>
+    <script src="./constants.js?v=1.1.92"></script>
+    <script src="./helpers.js?v=1.1.92"></script>
+    <script src="./reports.js?v=1.1.92"></script>
+    <script src="./charts.js?v=1.1.92"></script>
+    <script src="./app.js?v=1.1.92"></script>
   </body>
 </html>
