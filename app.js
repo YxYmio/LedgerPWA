@@ -1,5 +1,5 @@
-// v1.1.91 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.91";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.92 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.92";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -19,7 +19,7 @@ const app = createApp({
     // ------------------------------------------------------------------------
     let hasShownStorageWarning = false; // 容量預警防干擾變數
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.91"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.92"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -419,6 +419,12 @@ data.fixed_assets = data.fixed_assets.filter(
       seenSplitSteps.value = true;
       try { localStorage.setItem("kadu_seen_split_steps", "1"); } catch (e) {}
     };
+    const seenInvestmentIntro = ref((() => { try { return localStorage.getItem("kadu_seen_investment_intro") === "1"; } catch (e) { return false; } })());
+    const showInvestmentIntro = computed(() => !seenInvestmentIntro.value && !(data.investments && data.investments.length));
+    const dismissInvestmentIntro = () => { seenInvestmentIntro.value = true; try { localStorage.setItem("kadu_seen_investment_intro", "1"); } catch (e) {} };
+    const seenReportsIntro = ref((() => { try { return localStorage.getItem("kadu_seen_reports_intro") === "1"; } catch (e) { return false; } })());
+    const showReportsIntro = computed(() => !seenReportsIntro.value);
+    const dismissReportsIntro = () => { seenReportsIntro.value = true; try { localStorage.setItem("kadu_seen_reports_intro", "1"); } catch (e) {} };
 
     const showAddGoalModal = ref(false);
     const showUpdateGoalModal = ref(false);
@@ -1021,7 +1027,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 收據圖片放大預覽（v1.1.91 安全恢復）---
+    // --- 收據圖片放大預覽（v1.1.92 安全恢復）---
     // 防卡住原則：彈窗在 #app 內由 Vue 控制、狀態不持久化、只開真實可解碼圖片、
     // X／背景／Esc／返回鍵皆可關閉、壞圖不開啟、還原頁面(pageshow)自動關閉。
     const previewImageUrl = ref("");
@@ -1136,6 +1142,26 @@ data.fixed_assets = data.fixed_assets.filter(
       {
         q: "Q17：Google Drive 備份檔名是什麼？需要設定 Client ID 嗎？",
         a: "不需要設定 Client ID，App 已內建登入設定。每本帳本會同步到您自己的 Google Drive，檔名格式為 ledger_data_帳本ID.json；例如預設帳本是 ledger_data_default.json。同步權限只限 App 建立的備份檔。",
+      },
+      {
+        q: "Q18：複式記帳的借方與貸方是什麼？",
+        a: "卡度以複式記帳為核心：每一筆同時記借方（錢去哪裡，例如支出分類或資產增加）與貸方（錢從哪裡來，例如付款帳戶或收入）。借方總額永遠等於貸方總額，所以資產、負債與損益能自動對帳；一般記帳時系統會自動帶入，不需要手動填借貸。",
+      },
+      {
+        q: "Q19：三大財務表怎麼看？",
+        a: "資產負債表看某個時間點「有什麼、欠什麼、淨資產多少」；損益表看一段期間「收入、支出與淨利」；現金流量表看「現金實際流入流出多少」，和損益不同（例如刷卡消費已計支出、現金還沒流出）。三張表由複式記帳自動產生，可用全部／個人／家庭篩選。",
+      },
+      {
+        q: "Q20：股票投資紀錄怎麼開始？",
+        a: "已有持股先用「期初建倉」補登股數與均價；之後買賣、配息、配股在記帳頁「投資」模式記錄，資金會連動銀行帳戶。投資總覽可更新現價看市值、未實現與已實現損益；台股價格來源 FinMind，額度用完時可稍後再更新或手動貼上。",
+      },
+      {
+        q: "Q21：分享連結安全嗎？",
+        a: "分帳分享連結內含完整結算明細，任何拿到連結的人都能看，且連結永久有效、無法撤銷或設到期（沒有後端伺服器）。請只傳給相關成員，不要公開貼在社群；超過 30 天的舊連結開啟時會跳警告。",
+      },
+      {
+        q: "Q22：每週同步與 PIN／進階加密差別？",
+        a: "平常本機記帳不用登入，建議一週登入 Google 同步備份一次，或換裝置前同步；登入憑證約 1 小時到期是正常現象，不影響本機記帳。一般模式 PIN 只是防窺鎖、忘記可重設；進階加密會真的加密帳本與備份，忘記 PIN 必須用救援碼，兩者都遺失便無法還原。",
       },
     ]);
 
@@ -4898,7 +4924,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.91");
+      reportWorker = new Worker("./worker.js?v=1.1.92");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -11579,6 +11605,10 @@ getGoalStatus,
       showOnboardingModal,
       dismissSplitSteps,
       showSplitSteps,
+      showInvestmentIntro,
+      dismissInvestmentIntro,
+      showReportsIntro,
+      dismissReportsIntro,
       startOnboardingEntry,
       prevOnboardingStep,
       nextOnboardingStep,
