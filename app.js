@@ -1,5 +1,5 @@
-// v1.1.98 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.98";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.99 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.99";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -22,7 +22,7 @@ const app = createApp({
     let suppressQuotaAlert = false; // persistWithFeedback 已有重試對話框時不重複彈
     let lastSettingsSaveAlertAt = 0;
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.98"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.99"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -1042,7 +1042,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const showRolloverModal = ref(false);
     const rolloverDate = ref("");
     const hasDownloadedBackup = ref(false);
-    // --- 收據圖片放大預覽（v1.1.98 安全恢復）---
+    // --- 收據圖片放大預覽（v1.1.99 安全恢復）---
     // 防卡住原則：彈窗在 #app 內由 Vue 控制、狀態不持久化、只開真實可解碼圖片、
     // X／背景／Esc／返回鍵皆可關閉、壞圖不開啟、還原頁面(pageshow)自動關閉。
     const previewImageUrl = ref("");
@@ -1240,6 +1240,7 @@ data.fixed_assets = data.fixed_assets.filter(
       deviceId: "",
       theme: "system", // 新增深淺色模式設定
       appearanceTheme: "c",
+      fontScale: "standard", // 字體大小：standard 100% / large 112.5%
     });
 
     let sessionPin = "";
@@ -1300,6 +1301,20 @@ data.fixed_assets = data.fixed_assets.filter(
     };
     const selectAppearanceTheme = (themeId) => {
       applyAppearanceTheme(themeId);
+      saveSettings(false);
+      setTimeout(updateCharts, 50);
+    };
+    // 字體大小：縮放 root font-size，Tailwind rem 尺寸（字級/間距）等比放大。
+    const applyFontScale = (scale) => {
+      const next = scale === "large" ? "large" : "standard";
+      settings.fontScale = next;
+      document.documentElement.setAttribute("data-font-scale", next);
+      document.documentElement.style.fontSize = next === "large" ? "112.5%" : "100%";
+      try { localStorage.setItem("kadu_font_scale", next); } catch (e) {}
+      return next;
+    };
+    const selectFontScale = (scale) => {
+      applyFontScale(scale);
       saveSettings(false);
       setTimeout(updateCharts, 50);
     };
@@ -5027,7 +5042,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.98");
+      reportWorker = new Worker("./worker.js?v=1.1.99");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -9370,7 +9385,7 @@ tx.scope = editingTx.scope;
         }
       } catch (e) {}
       bookIds.forEach((bookId) => localStorage.removeItem("ledger_backup_" + bookId));
-      ["ledger_settings", "ledger_stock_last_update", "ledger_stock_auto_update_stamp", "ledger_last_notified", "kadu_appearance_theme"].forEach((key) => localStorage.removeItem(key));
+      ["ledger_settings", "ledger_stock_last_update", "ledger_stock_auto_update_stamp", "ledger_last_notified", "kadu_appearance_theme", "kadu_font_scale"].forEach((key) => localStorage.removeItem(key));
       try { sessionStorage.clear(); } catch (e) {}
       settings.appName = "Kadu｜卡度記帳";
       settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
@@ -9390,6 +9405,7 @@ tx.scope = editingTx.scope;
       settings.lastJsonExportAt = null;
       settings.theme = "system";
       settings.appearanceTheme = "c";
+      settings.fontScale = "standard";
       settings.hasSeenOnboarding = false;
       currentBookId.value = "default";
       settings.currentBookId = "default";
@@ -9854,6 +9870,7 @@ tx.scope = editingTx.scope;
       if (settings.billingStartDay === undefined) settings.billingStartDay = 1;
       if (!settings.theme) settings.theme = "system";
       applyAppearanceTheme(settings.appearanceTheme || "c");
+      applyFontScale(settings.fontScale || "standard");
       currentBookId.value = settings.currentBookId || "default";
       // 更新重載後同步還原 session token，避免畫面先閃「被登出」才恢復。
       try { restoreGoogleTokenFromSession(); } catch (e) {}
@@ -11340,6 +11357,7 @@ tx.scope = editingTx.scope;
       r.readAsText(f);
       e.target.value = "";
     };
+    let chartLoadQueued = false;
     const updateCharts = () => {
       if (
         !["dashboard", "budget", "reports", "group_split"].includes(
@@ -11347,6 +11365,17 @@ tx.scope = editingTx.scope;
         )
       )
         return;
+      // Chart.js 首次繪圖才載入；載好後重繪一次（destroy-before-redraw 不變）。
+      if (typeof Chart === "undefined" && typeof ensureChartLibrary === "function") {
+        if (!chartLoadQueued) {
+          chartLoadQueued = true;
+          ensureChartLibrary().then((ok) => {
+            chartLoadQueued = false;
+            if (ok) updateCharts();
+          });
+        }
+        return;
+      }
       nextTick(() => {
         try {
           if (typeof renderExpenseChart === "function") {
@@ -11936,6 +11965,8 @@ getGoalStatus,
       appearanceOptions,
       applyAppearanceTheme,
       selectAppearanceTheme,
+      applyFontScale,
+      selectFontScale,
       currentBookId,
       newBookName,
       data,

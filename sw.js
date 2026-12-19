@@ -1,5 +1,5 @@
-const CACHE_NAME = "ledger-pwa-v1.1.98";
-const VERSION = "1.1.98";
+const CACHE_NAME = "ledger-pwa-v1.1.99";
+const VERSION = "1.1.99";
 // 原子 precache：全部成功才安裝接管，任一失敗舊版繼續供應，避免 index/app 混版。
 const urlsToCache = [
   "./index.html",
@@ -16,9 +16,7 @@ const urlsToCache = [
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/icon-maskable-512.png",
-  "./lib/html5-qrcode.min.js",
   "./lib/tailwindcss.min.js",
-  "./lib/chart.min.js",
   "./lib/vue.global.prod.min.js",
 ];
 self.addEventListener("install", (event) => {
@@ -31,10 +29,13 @@ self.addEventListener("install", (event) => {
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
 });
+// QR / Chart 大型函式庫不 precache：首次使用才載入並 runtime 快取（stale-while-revalidate），之後可離線。
+const RUNTIME_CACHE = "ledger-pwa-runtime-v1";
+const LAZY_LIBS = ["/lib/html5-qrcode.min.js", "/lib/chart.min.js"];
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
-      .then((names) => Promise.all(names.filter((n) => n !== CACHE_NAME).map((n) => caches.delete(n))))
+      .then((names) => Promise.all(names.filter((n) => n !== CACHE_NAME && n !== RUNTIME_CACHE).map((n) => caches.delete(n))))
       .then(() => self.clients.claim()),
   );
 });
@@ -47,6 +48,21 @@ self.addEventListener("fetch", (event) => {
   let path = url.pathname;
   if (scope !== "/" && path.indexOf(scope) === 0) path = "/" + path.slice(scope.length);
   const isCore = request.mode === "navigate" || CORE.indexOf(path) >= 0;
+  if (LAZY_LIBS.indexOf(path) >= 0) {
+    event.respondWith((async () => {
+      const runtime = await caches.open(RUNTIME_CACHE);
+      const cachedLib = await runtime.match(request);
+      const network = fetch(request).then((net) => {
+        if (net && net.ok) runtime.put(request, net.clone());
+        return net;
+      }).catch(() => null);
+      if (cachedLib) { event.waitUntil(network); return cachedLib; }
+      const net = await network;
+      if (net) return net;
+      return new Response("目前離線，且此函式庫尚未快取。", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+    })());
+    return;
+  }
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME);
     if (request.mode === "navigate") {

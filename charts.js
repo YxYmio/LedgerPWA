@@ -1,6 +1,24 @@
 // 圖表不播進場動畫：開啟與切換分頁直接呈現，避免每次重畫閃動。
 if (typeof Chart !== "undefined" && Chart.defaults) Chart.defaults.animation = false;
 
+// Chart.js 改首次繪圖才載入（不進 precache，SW runtime 快取後可離線）；載入失敗回 false，下次再試。
+let chartLibraryPromise = null;
+const ensureChartLibrary = () => {
+  if (typeof Chart !== "undefined") return Promise.resolve(true);
+  if (chartLibraryPromise) return chartLibraryPromise;
+  chartLibraryPromise = new Promise((resolve) => {
+    const script = document.createElement("script");
+    script.src = "./lib/chart.min.js";
+    script.onload = () => {
+      if (typeof Chart !== "undefined" && Chart.defaults) Chart.defaults.animation = false;
+      resolve(typeof Chart !== "undefined");
+    };
+    script.onerror = () => { chartLibraryPromise = null; resolve(false); };
+    document.head.appendChild(script);
+  });
+  return chartLibraryPromise;
+};
+
 const getThemeChartColor = (name, fallback) => {
   try {
     const value = getComputedStyle(document.documentElement)
@@ -163,6 +181,7 @@ const renderExpenseChart = (
     "其他": "#93A888",
   };
   const barColors = ["#B4552D", "#7D9DB5", "#93A888", "#C2A878", "#B5838D", "#9386A8", "#6D8EA0"];
+  if (typeof Chart === "undefined") return instanceRef;
   instanceRef = new Chart(prepared.ctx, {
     type: "bar",
     data: {
@@ -236,6 +255,7 @@ const renderAssetChart = (instanceRef, canvasId, cTot, sTot, fTot, rTot, masked)
     return instanceRef;
   }
 
+  if (typeof Chart === "undefined") return instanceRef;
   instanceRef = new Chart(prepared.ctx, {
     type: "doughnut",
     data: {
@@ -279,6 +299,7 @@ const renderNetWorthChart = (instanceRef, canvasId, histLabels, histData, masked
   const values = (histData || []).map((value) => Number(value) || 0);
   const minValue = values.length ? Math.min.apply(null, values) : 0;
   const allZero = values.every((value) => value === 0);
+  if (typeof Chart === "undefined") return instanceRef;
   instanceRef = new Chart(prepared.ctx, {
     type: "line",
     data: {
@@ -356,6 +377,7 @@ const renderProjectChart = (chartInstance, canvasId, projectStats, masked) => {
     return chartInstance;
   }
 
+  if (typeof Chart === "undefined") return chartInstance;
   return new Chart(prepared.ctx, {
     type: "doughnut",
     data: {
