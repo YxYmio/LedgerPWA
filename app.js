@@ -1,5 +1,5 @@
-// v1.1.114 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.114";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.115 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.115";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -22,7 +22,7 @@ const app = createApp({
     let suppressQuotaAlert = false; // persistWithFeedback 已有重試對話框時不重複彈
     let lastSettingsSaveAlertAt = 0;
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.114"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.115"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -176,6 +176,19 @@ maskData.value && Number(value)
 : String(value || 0);
 const highlightedTxId = ref("");
 const showDoubleEntrySchool = ref(false);
+    const schoolQuizIndex = ref(0);
+    const schoolQuizAnswer = ref("");
+    const schoolQuizQuestions = [
+      { title: "第 1 課：錢只是換地方放", question: "從銀行領 1,000 元到錢包，是哪一種？", options: ["收入", "支出", "轉帳"], answer: "轉帳", explain: "總資產不變，只是錢從銀行換到錢包，所以記轉帳。" },
+      { title: "第 2 課：買東西", question: "用現金買咖啡 80 元，是哪一種？", options: ["收入", "支出", "轉帳"], answer: "支出", explain: "現金減少、飲食支出增加。" },
+      { title: "第 3 課：薪水入帳", question: "薪水 36,000 元進銀行，是哪一種？", options: ["收入", "支出", "轉帳"], answer: "收入", explain: "銀行存款增加，同時認列薪資收入。" },
+      { title: "第 4 課：信用卡", question: "刷卡買衣服 1,200 元，當下要怎麼記？", options: ["只記支出", "支出＋信用卡應繳", "繳卡費時才記支出"], answer: "支出＋信用卡應繳", explain: "刷卡當下先記支出與應繳負債；之後繳卡費是還債，不要重複記支出。" },
+      { title: "第 5 課：貸款撥款", question: "銀行貸款 100,000 元撥進帳戶，是收入嗎？", options: ["是收入", "不是，是負債增加", "是轉帳"], answer: "不是，是負債增加", explain: "銀行存款增加，但同時欠銀行更多錢，所以不算收入。" },
+    ];
+    const currentSchoolQuestion = computed(() => schoolQuizQuestions[Math.min(schoolQuizIndex.value, schoolQuizQuestions.length - 1)]);
+    const answerSchoolQuiz = (option) => { schoolQuizAnswer.value = option; };
+    const nextSchoolQuestion = () => { if (schoolQuizIndex.value < schoolQuizQuestions.length - 1) { schoolQuizIndex.value += 1; schoolQuizAnswer.value = ""; } };
+    const restartSchoolQuiz = () => { schoolQuizIndex.value = 0; schoolQuizAnswer.value = ""; };
 const getSignedTxAmountText = (tx) => {
   if (maskData.value) return "$****";
   const amt = Math.abs(Number(typeof getDebitAmount === "function" ? getDebitAmount(tx) : 0) || 0);
@@ -1269,6 +1282,7 @@ data.fixed_assets = data.fixed_assets.filter(
       theme: "system", // 新增深淺色模式設定
       appearanceTheme: "c",
       fontScale: "standard", // 字體大小：standard 100% / large 112.5%
+      stockFeeDiscount: 10, // 股票手續費折數，10=無折讓，6=六折
     });
 
     let sessionPin = "";
@@ -1467,6 +1481,8 @@ data.fixed_assets = data.fixed_assets.filter(
       price: null,
       fee: null,
       tax: null,
+      feeDiscount: null,
+      settlementTotal: null,
       isInst: false,
       periods: 3,
       isFA: false,
@@ -1565,6 +1581,20 @@ data.fixed_assets = data.fixed_assets.filter(
       disbursementAccountId: "",
       remainingPeriods: null,
       unknownRate: false,
+      unknownPrincipal: false,
+      originalPrincipal: null,
+      totalPeriods: null,
+      paidPeriods: null,
+    });
+    const estimatedLoanPrincipal = computed(() => {
+      const payment = Number(initLoan.payment) || 0;
+      let periods = Number(initLoan.remainingPeriods) || 0;
+      if (!periods && Number(initLoan.totalPeriods) > 0) periods = Math.max(0, Number(initLoan.totalPeriods) - (Number(initLoan.paidPeriods) || 0));
+      if (!(payment > 0) || !(periods > 0)) return 0;
+      const monthlyRate = initLoan.unknownRate ? 0 : (Number(initLoan.rate) || 0) / 1200;
+      let principal = monthlyRate > 0 ? payment * (1 - Math.pow(1 + monthlyRate, -periods)) / monthlyRate : payment * periods;
+      if (Number(initLoan.originalPrincipal) > 0) principal = Math.min(principal, Number(initLoan.originalPrincipal));
+      return Math.round(principal);
     });
     const activeLoan = ref(null);
     const rateData = reactive({ rate: null });
@@ -3265,6 +3295,49 @@ trackDeletion(id);
       }
     };
 
+    const onStockNameInput = (target) => {
+      const raw = String(target === "init" ? initStock.name : newTx.stockName || "").trim();
+      if (!raw) return;
+      const entries = Object.keys(stockDirectoryMap.value).map((symbol) => ({ symbol: symbol, name: String(stockDirectoryMap.value[symbol] || "") }));
+      let hit = entries.find((x) => x.name === raw) || entries.find((x) => x.name.indexOf(raw) >= 0 && raw.length >= 2);
+      if (!hit) {
+        const inv = (data.investments || []).find((i) => i && String(i.name || "").replace(/^\[.*?\]\s*/, "") === raw);
+        if (inv) hit = { symbol: rawStockSymbol(inv.symbol), name: raw };
+      }
+      if (hit) {
+        if (target === "init") { initStock.symbol = hit.symbol; initStock.name = hit.name; }
+        else { newTx.symbol = hit.symbol; newTx.stockName = hit.name; }
+      }
+    };
+    const estimateStockFee = () => {
+      const base = (Number(newTx.shares) || 0) * (Number(newTx.price) || 0);
+      if (!(base > 0)) return null;
+      const discount = Number(newTx.feeDiscount || settings.stockFeeDiscount || 10);
+      const rate = String(newTx.investCurrency || "TWD").toUpperCase() === "TWD" ? 0.001425 : 0;
+      if (!rate) return null;
+      return Math.max(1, Math.round(base * rate * Math.min(10, Math.max(0, discount)) / 10));
+    };
+    const applyEstimatedStockFee = () => {
+      const fee = estimateStockFee();
+      if (fee === null) return alert("請先填成交股數與單價；目前只自動估算台股手續費。");
+      newTx.fee = fee;
+      if (newTx.feeDiscount) { settings.stockFeeDiscount = Number(newTx.feeDiscount); saveSettings(false); }
+    };
+    const applySettlementTotal = () => {
+      const base = (Number(newTx.shares) || 0) * (Number(newTx.price) || 0);
+      const total = Number(newTx.settlementTotal);
+      if (!(base > 0) || !(total > 0)) return alert("請先填成交股數、單價與實際交割總額。");
+      if (newTx.investAction === "buy") {
+        if (total < base) return alert("買進交割總額小於成交金額，請確認股數、單價或總額。");
+        newTx.fee = Math.round((total - base) * 100) / 100;
+      } else if (newTx.investAction === "sell") {
+        const tax = Number(newTx.tax) || 0;
+        const fee = base - tax - total;
+        if (fee < 0) return alert("賣出交割總額大於成交金額扣稅後金額，請確認資料。");
+        newTx.fee = Math.round(fee * 100) / 100;
+      }
+    };
+
     const onInvestSelectedSymbolChange = () => {
       if (
         newTx.investSelectedSymbol === "manual" ||
@@ -4870,7 +4943,7 @@ return groups;
     const switchEntryMode = (mode) => {
       if (mode !== entryMode.value) {
         newTx.subAccount = ""; newTx.mainCategory = "";
-        newTx.symbol = ""; newTx.stockName = ""; newTx.shares = null; newTx.price = null; newTx.fee = null; newTx.tax = null;
+        newTx.symbol = ""; newTx.stockName = ""; newTx.shares = null; newTx.price = null; newTx.fee = null; newTx.tax = null; newTx.feeDiscount = null; newTx.settlementTotal = null;
         newTx.manualSymbol = ""; newTx.manualName = ""; newTx.investDividendSymbol = ""; newTx.investSelectedSymbol = "";
         newTx.loanId = ""; newTx.isReimbursement = false; newTx.isInst = false; newTx.isFA = false;
         if (mode === "transfer") newTx.desc = "";
@@ -5168,7 +5241,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.114");
+      reportWorker = new Worker("./worker.js?v=1.1.115");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -8546,18 +8619,23 @@ tx.scope = editingTx.scope;
 
     const submitAddLoan = () => {
       initLoan.name = String(initLoan.name || "").trim();
-      if (!initLoan.name || !isFinite(Number(initLoan.principal)) || Number(initLoan.principal) <= 0 || !isFinite(Number(initLoan.payment)) || Number(initLoan.payment) <= 0)
-        return alert("請填妥貸款名稱、剩餘本金與每月還款");
+      const effectivePrincipal = initLoan.unknownPrincipal ? estimatedLoanPrincipal.value : Number(initLoan.principal);
+      if (!initLoan.name || !isFinite(effectivePrincipal) || effectivePrincipal <= 0 || !isFinite(Number(initLoan.payment)) || Number(initLoan.payment) <= 0)
+        return alert(initLoan.unknownPrincipal ? "不知道剩餘本金時，請填每月還款與剩餘期數（或總期數＋已還期數）" : "請填妥貸款名稱、剩餘本金與每月還款");
+      if (initLoan.unknownPrincipal && initLoan.repayType === "grace_interest")
+        return alert("寬限期貸款無法用月付估算剩餘本金，請查銀行剩餘本金後再建立。");
       if (!initLoan.unknownRate && (!isFinite(Number(initLoan.rate)) || Number(initLoan.rate) < 0))
         return alert("請填寫年利率，或勾選不知道利率（估算）");
       if (initLoan.loanKind === "new" && !initLoan.disbursementAccountId)
         return alert("新貸款請選擇撥款入帳帳戶");
       let estimatedRate = Number(initLoan.rate) || 0;
       if (initLoan.unknownRate) {
-        const periods = Number(initLoan.remainingPeriods) || 0;
-        if (periods > 0 && Number(initLoan.payment) * periods > Number(initLoan.principal)) {
+        const periods = Number(initLoan.remainingPeriods) || ((Number(initLoan.totalPeriods) || 0) - (Number(initLoan.paidPeriods) || 0));
+        if (!initLoan.unknownPrincipal && (!(periods > 0) || Number(initLoan.payment) * periods <= effectivePrincipal))
+          return alert("不知道利率時，請填正確剩餘期數，且月付乘期數需大於剩餘本金，才能反推利率。");
+        if (periods > 0 && Number(initLoan.payment) * periods > effectivePrincipal) {
           let lo = 0, hi = 0.05;
-          for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; const pay = mid === 0 ? Number(initLoan.principal) / periods : Number(initLoan.principal) * mid / (1 - Math.pow(1 + mid, -periods)); if (pay < Number(initLoan.payment)) lo = mid; else hi = mid; }
+          for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; const pay = mid === 0 ? effectivePrincipal / periods : effectivePrincipal * mid / (1 - Math.pow(1 + mid, -periods)); if (pay < Number(initLoan.payment)) lo = mid; else hi = mid; }
           estimatedRate = Math.round(((lo + hi) / 2) * 12 * 10000) / 100;
         } else estimatedRate = 0;
       }
@@ -8585,8 +8663,10 @@ tx.scope = editingTx.scope;
         liability_acc_id: accId,
         interest_rate: estimatedRate,
         rate_estimated: !!initLoan.unknownRate,
+        principal_estimated: !!initLoan.unknownPrincipal,
+        original_principal: Number(initLoan.originalPrincipal) || null,
         loan_kind: initLoan.loanKind || "existing",
-        remaining_periods: Number(initLoan.remainingPeriods) || 0,
+        remaining_periods: Number(initLoan.remainingPeriods) || Math.max(0, (Number(initLoan.totalPeriods) || 0) - (Number(initLoan.paidPeriods) || 0)),
         unpaid_interest: 0,
         created_date: getLocalISODate(),
         start_month: getLocalISODate().substring(0,7),
@@ -8605,8 +8685,8 @@ tx.scope = editingTx.scope;
         date: getLocalISODate(),
         scope: "personal",
         desc: initLoan.loanKind === "new" ? `貸款撥款: ${initLoan.name}` : `期初貸款本金: ${initLoan.name}`,
-        debits: [{ account_id: initLoan.loanKind === "new" ? initLoan.disbursementAccountId : "3101", amount: initLoan.loanKind === "new" ? amountForAccount(initLoan.disbursementAccountId, initLoan.principal) : initLoan.principal }],
-        credits: [{ account_id: accId, amount: initLoan.principal }],
+        debits: [{ account_id: initLoan.loanKind === "new" ? initLoan.disbursementAccountId : "3101", amount: initLoan.loanKind === "new" ? amountForAccount(initLoan.disbursementAccountId, effectivePrincipal) : effectivePrincipal }],
+        credits: [{ account_id: accId, amount: effectivePrincipal }],
         loan_init_id: loanId,
         loan_account_id: accId,
       });
@@ -8620,7 +8700,7 @@ tx.scope = editingTx.scope;
       initLoan.deductAccountId = "";
       initLoan.repayType = "principal_interest";
       initLoan.graceMonths = null;
-      initLoan.loanKind = "existing"; initLoan.disbursementAccountId = ""; initLoan.remainingPeriods = null; initLoan.unknownRate = false;
+      initLoan.loanKind = "existing"; initLoan.disbursementAccountId = ""; initLoan.remainingPeriods = null; initLoan.unknownRate = false; initLoan.unknownPrincipal = false; initLoan.originalPrincipal = null; initLoan.totalPeriods = null; initLoan.paidPeriods = null;
       showAddLoanModal.value = false;
       autoBackup(true, true);
       updateCharts();
@@ -12067,6 +12147,13 @@ tx.scope = editingTx.scope;
 displayAmount,
       highlightedTxId,
       showDoubleEntrySchool,
+      schoolQuizIndex,
+      schoolQuizAnswer,
+      schoolQuizQuestions,
+      currentSchoolQuestion,
+      answerSchoolQuiz,
+      nextSchoolQuestion,
+      restartSchoolQuiz,
       getSignedTxAmountText,
       stockSuggestions,
 getGoalStatus,
@@ -12266,6 +12353,7 @@ getGoalStatus,
       disposalAsset,
       disposalForm,
       initLoan,
+      estimatedLoanPrincipal,
       activeLoan,
       rateData,
       newRecurring,
@@ -12313,6 +12401,10 @@ getGoalStatus,
       importData,
       importCSV,
       onSymbolInput,
+      onStockNameInput,
+      estimateStockFee,
+      applyEstimatedStockFee,
+      applySettlementTotal,
       onInvestSelectedSymbolChange,
       filterByAccount,
       historyPreviousTab,

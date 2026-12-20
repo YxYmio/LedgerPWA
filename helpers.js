@@ -1114,6 +1114,38 @@ const INVOICE_SELLER_CATEGORY = {
   "08552167": { main: "交通", subs: ["油錢", "交通"] }, // 台灣中油
   "50634253": { main: "飲食", subs: ["晚餐", "午餐", "餐飲", "外食"] }, // 爭鮮餐飲
 };
+
+const normalizeMerchantText = (value) => String(value || "").normalize("NFKC").toLowerCase().replace(/[\s\-_·・.,，。/\\()（）【】\[\]]+/g, "");
+const MERCHANT_CATEGORY_FALLBACKS = {
+  "服飾百貨": ["服飾治裝", "居家日用"], "手續費保險": ["稅費手續費"], "住宿": ["旅遊住宿"],
+  "電影娛樂": ["休閒娛樂"], "生活服務": ["居家日用", "修繕清潔"], "通訊費": ["網路管理費"],
+  "網購": ["居家日用"], "醫療費": ["醫療健保"], "藥品保健": ["醫療健保"], "食材日用": ["生鮮採買"]
+};
+const inferCommonMerchantCategory = (text, accounts = []) => {
+  if (typeof TAIWAN_COMMON_MERCHANTS === "undefined") return null;
+  const source = normalizeMerchantText(text);
+  if (!source) return null;
+  let best = null;
+  for (const row of TAIWAN_COMMON_MERCHANTS) {
+    const names = String(row[0] || "").split("|");
+    for (const name of names) {
+      const key = normalizeMerchantText(name);
+      if (key.length >= 2 && source.indexOf(key) >= 0 && (!best || key.length > best.keyLength)) {
+        best = { keyLength: key.length, main: row[1], sub: row[2], merchant: names[0] };
+      }
+    }
+  }
+  if (!best) return null;
+  const expenseAccounts = (accounts || []).filter((a) => a && a.type === "Expense" && a.name);
+  const candidates = [best.sub].concat(MERCHANT_CATEGORY_FALLBACKS[best.sub] || []);
+  for (const name of candidates) {
+    const acc = expenseAccounts.find((a) => a.name === name) || expenseAccounts.find((a) => String(a.name).indexOf(name) >= 0);
+    if (acc) return { mainCategory: acc.category || best.main, subAccount: acc.id, categoryName: acc.name, merchantName: best.merchant };
+  }
+  const mainExists = expenseAccounts.some((a) => (a.category || "") === best.main);
+  return mainExists ? { mainCategory: best.main, subAccount: "", categoryName: "", merchantName: best.merchant } : null;
+};
+
 const inferInvoiceCategory = (text, accounts = []) => {
   const source = String(text || "");
   if (!source) return null;
@@ -1130,7 +1162,12 @@ const inferInvoiceCategory = (text, accounts = []) => {
     { pattern: /(書店|誠品|文具|電影|影城)/, main: "娛樂", subs: ["娛樂", "書籍", "電影"] },
   ];
   const sellerMatch = source.match(/seller:(\d{8})/);
-  const rule = (sellerMatch && INVOICE_SELLER_CATEGORY[sellerMatch[1]]) || rules.find((item) => item.pattern.test(source));
+  const sellerRule = sellerMatch && INVOICE_SELLER_CATEGORY[sellerMatch[1]];
+  if (!sellerRule) {
+    const merchantResult = inferCommonMerchantCategory(source, accounts);
+    if (merchantResult) return merchantResult;
+  }
+  const rule = sellerRule || rules.find((item) => item.pattern.test(source));
   if (!rule) return null;
   const expenseAccounts = (accounts || []).filter((a) => a && a.type === "Expense" && a.name);
   let subAcc = null;
