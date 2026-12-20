@@ -33,11 +33,11 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>html{background:#FAFAF8}[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}html.kadu-update-reload{background:#FAFAF8}html.kadu-update-reload #dashboard-skeleton{display:none!important}html.kadu-update-reload #native-loading{display:none!important}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.117";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
+    <script>window.__KADU_INDEX_VERSION="1.1.118";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
 try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__upd&&Date.now()-__upd<30000){window.__kaduUpdateReload=true;document.documentElement.classList.add("kadu-update-reload");}sessionStorage.removeItem("kadu_update_splash_at");}catch(e){}
     if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;var __kaduReloading=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!__kaduHadController||__kaduReloading)return;try{var __last=Number(sessionStorage.getItem("kadu_sw_reload_at")||0);if(Date.now()-__last<60000)return;sessionStorage.setItem("kadu_sw_reload_at",String(Date.now()));sessionStorage.setItem("kadu_update_splash_at",String(Date.now()));}catch(e){}__kaduReloading=true;location.reload();});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.117" />
+    <link rel="manifest" href="./manifest.json?v=1.1.118" />
 
     <script>
       (function () {
@@ -60,7 +60,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.117" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.118" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -202,7 +202,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     <script src="./lib/tailwindcss.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.117"></script>
+    <script src="./syncService.js?v=1.1.118"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -876,10 +876,13 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               <button @click="showNotificationCenter = false" class="p-2 text-slate-500 hover:text-slate-800 dark:hover:text-white" aria-label="關閉通知中心">✕</button>
             </div>
             <div v-if="notificationItems.length === 0" class="px-4 py-8 text-center text-sm text-slate-400">目前沒有提醒</div>
-            <button v-for="item in notificationItems" :key="item.id" @click="openNotificationItem(item)" class="w-full text-left px-4 py-3 border-b last:border-b-0 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60">
-              <div class="text-sm font-bold text-slate-800 dark:text-white">{{ item.title }}</div>
-              <div class="text-xs text-slate-500 dark:text-slate-300 mt-1 leading-relaxed">{{ item.body }}</div>
-            </button>
+            <div v-for="item in notificationItems" :key="item.id" class="flex items-center gap-2 px-4 py-3 border-b last:border-b-0 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60">
+              <button @click="openNotificationItem(item)" class="flex-1 min-w-0 text-left">
+                <div class="text-sm font-bold text-slate-800 dark:text-white">{{ item.title }}</div>
+                <div class="text-xs text-slate-500 dark:text-slate-300 mt-1 leading-relaxed">{{ item.body }}</div>
+              </button>
+              <button v-if="item.actionLabel" @click.stop="openNotificationItem(item)" class="shrink-0 px-3 py-2 rounded-lg bg-blue-600 text-white text-xs font-bold shadow-sm">{{ item.actionLabel }}</button>
+            </div>
           </div>
         </div>
         <div v-if="saveToast" class="fixed bottom-24 left-1/2 -translate-x-1/2 bg-slate-800/95 dark:bg-slate-100 text-white dark:text-slate-800 px-5 py-2.5 rounded-full shadow-lg z-[10000] text-sm font-bold" role="status">{{ saveToast }}</div>
@@ -1049,6 +1052,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 <div class="font-bold text-sm text-amber-900 dark:text-amber-100">{{ item.title }}</div>
                 <div class="text-xs font-bold text-amber-800 dark:text-amber-200 mt-0.5 leading-relaxed">{{ item.body }}</div>
               </button>
+              <button v-if="item.actionLabel" @click.stop="openNotificationItem(item)" class="shrink-0 self-center px-3 py-2 rounded-lg bg-amber-600 text-white text-xs font-bold shadow-sm">{{ item.actionLabel }}</button>
               <button @click.stop="dismissDashboardReminder(item.id)" class="shrink-0 p-1.5 text-amber-700 dark:text-amber-300" :aria-label="'關閉總覽提醒：' + item.title">✕</button>
             </div>
 
@@ -2318,7 +2322,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
           </div>
 
           <!-- ================= 3. 明細 Tab (History) ================= -->
-          <div v-if="activeTab === 'history'" class="space-y-4">
+          <div v-if="activeTab === 'history'" class="space-y-2">
             <div
               class="flex justify-between items-center border-b dark:border-slate-700 pb-2"
             >
@@ -2364,20 +2368,20 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               <div class="flex items-center gap-1.5">
                 <button
                   @click="shiftHistoryMonth(-1)"
-                  class="p-1.5 bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-lg hover:bg-slate-300 dark:hover:bg-slate-600 transition shadow-sm"
+                  class="h-8 w-8 inline-flex items-center justify-center bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-lg hover:bg-slate-300 dark:hover:bg-slate-600 transition shadow-sm"
                   title="上一個月"
                  aria-label="上一個月">
                   <svg class="w-4 h-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
                 </button>
                 <button
                   @click="setHistoryToCurrentMonth"
-                  class="text-xs bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 px-3 py-1.5 rounded-lg hover:bg-slate-300 dark:hover:bg-slate-600 transition font-bold shadow-sm"
+                  class="h-8 inline-flex items-center justify-center text-xs bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 px-3 rounded-lg hover:bg-slate-300 dark:hover:bg-slate-600 transition font-bold shadow-sm"
                 >
                   本月
                 </button>
                 <button
                   @click="shiftHistoryMonth(1)"
-                  class="p-1.5 bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-lg hover:bg-slate-300 dark:hover:bg-slate-600 transition shadow-sm"
+                  class="h-8 w-8 inline-flex items-center justify-center bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-lg hover:bg-slate-300 dark:hover:bg-slate-600 transition shadow-sm"
                   title="下一個月"
                  aria-label="下一個月">
                   <svg class="w-4 h-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
@@ -2386,30 +2390,30 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               <!-- 【修改區塊結束】 -->
             </div>
 
-            <div class="bg-white dark:bg-slate-800 p-3.5 rounded-xl border dark:border-slate-700 shadow-sm grid grid-cols-3 gap-2 text-center">
+            <div class="bg-white dark:bg-slate-800 px-3 py-2 rounded-xl border dark:border-slate-700 shadow-sm grid grid-cols-3 gap-2 text-center leading-tight">
               <div><div class="text-[0.6875rem] font-bold text-slate-500">本月收入</div><div class="font-black font-mono text-green-600">+${{ displayAmount(currentMonthIncome) }}</div></div>
               <div><div class="text-[0.6875rem] font-bold text-slate-500">本月支出</div><div class="font-black font-mono text-red-500">-${{ displayAmount(currentMonthExpense) }}</div></div>
               <div><div class="text-[0.6875rem] font-bold text-slate-500">本月結餘</div><div class="font-black font-mono" :class="currentMonthIncome - currentMonthExpense < 0 ? 'text-red-500' : 'text-slate-800 dark:text-white'">{{ currentMonthIncome - currentMonthExpense < 0 ? '-' : '+' }}${{ displayAmount(Math.abs(currentMonthIncome - currentMonthExpense)) }}</div></div>
             </div>
             <div
-              class="bg-white dark:bg-slate-800 p-3.5 rounded-xl border dark:border-slate-700 space-y-3 shadow-sm"
+              class="bg-white dark:bg-slate-800 p-2 rounded-xl border dark:border-slate-700 space-y-2 shadow-sm"
             >
-              <div class="flex flex-wrap items-center gap-2">
+              <div class="flex flex-nowrap items-center gap-2">
                 <input
                   type="text"
                   v-model="historyFilter.keyword"
                   placeholder="搜尋摘要、科目或 #標籤..."
-                  class="border p-2 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
+                  class="border px-2 py-1.5 h-9 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
                  aria-label="搜尋摘要、科目或 #標籤..." />
-                <button type="button" @click="showHistoryFilterPanel = !showHistoryFilterPanel" :class="showHistoryFilterPanel ? 'bg-blue-600 text-white border-blue-600' : 'bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-600'" class="px-3 py-2 rounded-lg border text-xs font-bold whitespace-nowrap">篩選</button>
+                <button type="button" @click="showHistoryFilterPanel = !showHistoryFilterPanel" :class="showHistoryFilterPanel ? 'bg-blue-600 text-white border-blue-600' : 'bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-600'" class="h-9 px-3 rounded-lg border text-xs font-bold whitespace-nowrap">篩選</button>
               </div>
               <div v-if="historyFilter.scope !== 'all' || historyFilter.dateFrom || historyFilter.dateTo || historyFilter.category || historyFilter.filterAccountId || historyFilter.amountMin || historyFilter.amountMax" class="flex flex-wrap items-center gap-1.5">
-                <span v-if="historyFilter.scope === 'personal'" class="px-2 py-1 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">僅個人 <button type="button" @click="historyFilter.scope = 'all'" aria-label="移除個人篩選">×</button></span>
-                <span v-if="historyFilter.scope === 'family'" class="px-2 py-1 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">僅家庭 <button type="button" @click="historyFilter.scope = 'all'" aria-label="移除家庭篩選">×</button></span>
-                <span v-if="historyFilter.category" class="px-2 py-1 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">{{ historyFilter.category }} <button type="button" @click="historyFilter.category = ''" aria-label="移除分類篩選">×</button></span>
-                <span v-if="historyFilter.dateFrom || historyFilter.dateTo" class="px-2 py-1 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">{{ historyFilter.dateFrom || '…' }} 至 {{ historyFilter.dateTo || '…' }} <button type="button" @click="historyFilter.dateFrom = ''; historyFilter.dateTo = ''" aria-label="移除日期篩選">×</button></span>
-                <span v-if="historyFilter.amountMin || historyFilter.amountMax" class="px-2 py-1 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">${{ historyFilter.amountMin || '0' }}–${{ historyFilter.amountMax || '∞' }} <button type="button" @click="historyFilter.amountMin = ''; historyFilter.amountMax = ''" aria-label="移除金額篩選">×</button></span>
-                <button type="button" @click="clearHistoryFilters" class="px-2 py-1 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300 text-xs font-bold">清除全部</button>
+                <span v-if="historyFilter.scope === 'personal'" class="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">僅個人 <button type="button" @click="historyFilter.scope = 'all'" aria-label="移除個人篩選">×</button></span>
+                <span v-if="historyFilter.scope === 'family'" class="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">僅家庭 <button type="button" @click="historyFilter.scope = 'all'" aria-label="移除家庭篩選">×</button></span>
+                <span v-if="historyFilter.category" class="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">{{ historyFilter.category }} <button type="button" @click="historyFilter.category = ''" aria-label="移除分類篩選">×</button></span>
+                <span v-if="historyFilter.dateFrom || historyFilter.dateTo" class="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">{{ historyFilter.dateFrom || '…' }} 至 {{ historyFilter.dateTo || '…' }} <button type="button" @click="historyFilter.dateFrom = ''; historyFilter.dateTo = ''" aria-label="移除日期篩選">×</button></span>
+                <span v-if="historyFilter.amountMin || historyFilter.amountMax" class="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">${{ historyFilter.amountMin || '0' }}–${{ historyFilter.amountMax || '∞' }} <button type="button" @click="historyFilter.amountMin = ''; historyFilter.amountMax = ''" aria-label="移除金額篩選">×</button></span>
+                <button type="button" @click="clearHistoryFilters" class="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300 text-xs font-bold">清除全部</button>
               </div>
               <div v-if="showHistoryFilterPanel" class="space-y-3 pt-1">
                 <select v-model="historyFilter.scope" class="border p-2 rounded-lg w-full dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white" aria-label="帳務歸屬">
@@ -2450,13 +2454,6 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               </div>
             </div>
 
-            <div class="flex justify-between items-center mt-2 px-1">
-              <span
-                class="text-xs font-bold text-slate-500 bg-slate-200 dark:bg-slate-700 px-2.5 py-1 rounded-full"
-                >共 {{ filteredTransactions.length }} 筆明細</span
-              >
-            </div>
-
             <div
               v-if="filteredTransactions.length === 0"
               class="flex flex-col items-center justify-center text-slate-400 py-16 bg-white dark:bg-slate-800 rounded-xl border dark:border-slate-700 shadow-sm mt-4"
@@ -2483,8 +2480,8 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
             </div>
 
             <!-- [全新] 歷史明細容器：支援原生虛擬列表與物理選單 -->
-            <template v-for="group in groupedPaginatedTransactions" :key="group.date">
-              <div class="text-xs font-bold text-slate-500 dark:text-slate-400 mt-4 mb-2 px-1">{{ group.date }}</div>
+            <template v-for="(group, groupIdx) in groupedPaginatedTransactions" :key="group.date">
+              <div class="flex items-center justify-between text-xs font-bold text-slate-500 dark:text-slate-400 mt-2 mb-1.5 px-1"><span>{{ group.date }}</span><span v-if="groupIdx === 0" class="bg-slate-200 dark:bg-slate-700 px-2 py-0.5 rounded-full">共 {{ filteredTransactions.length }} 筆明細</span></div>
             <div
               v-for="tx in group.transactions"
               :key="tx && tx.id ? tx.id : ''"
@@ -2813,6 +2810,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                       <button type="button" @click.stop="toggleSwipeRow" class="shrink-0 text-slate-400 font-black px-1.5 py-1 rounded active:bg-slate-100 dark:active:bg-slate-700" aria-label="開啟操作選單（或向左滑）">⋮</button>
                     </div>
                     <div class="flex-shrink-0 flex items-center px-3 gap-2 bg-slate-50 dark:bg-slate-900">
+                      <button v-if="proj && !proj.is_settled" @click.stop="openSplitSettle(proj)" class="flex flex-col items-center justify-center w-12 h-12 text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition shadow-sm" aria-label="結算分帳專案"><span class="text-base leading-none">✓</span><span class="text-[0.625rem] font-bold mt-0.5">結算</span></button>
                       <button @click.stop="editGroupSplitProject(proj)" class="flex flex-col items-center justify-center w-12 h-12 text-blue-600 bg-blue-100 dark:bg-blue-900/30 dark:text-blue-400 hover:bg-blue-200 rounded-xl transition shadow-sm" aria-label="編輯分帳專案"><span class="text-base leading-none">✎</span><span class="text-[0.625rem] font-bold mt-0.5">編輯</span></button>
                       <button @click.stop="deleteGroupSplitProject(proj && proj.id ? proj.id : '')" class="flex flex-col items-center justify-center w-12 h-12 text-red-600 bg-red-100 dark:bg-red-900/30 dark:text-red-400 hover:bg-red-200 rounded-xl transition shadow-sm" aria-label="刪除分帳專案"><span class="text-base leading-none">🗑</span><span class="text-[0.625rem] font-bold mt-0.5">刪除</span></button>
                     </div>
@@ -3206,10 +3204,11 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 :key="cat"
                 class="bg-white dark:bg-slate-800 p-3.5 rounded-xl border dark:border-slate-700 shadow-sm"
               >
-                <div class="flex justify-between items-center mb-2">
+                <div class="flex justify-between items-center mb-2 gap-2">
                   <span class="font-bold text-sm text-slate-800 dark:text-white"
                     >{{ cat }}</span
                   >
+                  <button type="button" @click="openBudgetCategoryDetail(cat)" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">查看明細</button>
                   <span
                     class="text-xs font-mono"
                     :class="(b && b.spent > b.limit) ? 'text-red-500' : 'text-slate-500'"
@@ -3556,6 +3555,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                       </div>
                     </div>
                   </div>
+                  <button v-if="acc && acc.balance > 0" type="button" @click.stop="openCreditCardPayment(acc)" class="shrink-0 px-3 py-2 rounded-lg bg-rose-600 text-white text-xs font-bold shadow-sm" aria-label="信用卡繳款">繳款</button>
                   <div class="font-mono font-bold text-rose-500 whitespace-nowrap">
                     ${{ displayAmount(Math.abs(acc && acc.balance ? acc.balance :
                     0)) }}
@@ -3563,6 +3563,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   <button type="button" @click.stop="toggleSwipeRow" class="shrink-0 text-slate-400 font-black px-1.5 py-1 rounded active:bg-slate-100 dark:active:bg-slate-700" aria-label="開啟操作選單（或向左滑）">⋮</button>
                 </div>
                 <div class="flex-shrink-0 flex items-center px-3 gap-2 bg-slate-50 dark:bg-slate-900">
+                  <button v-if="acc && acc.balance > 0" @click.stop="openCreditCardPayment(acc)" class="flex flex-col items-center justify-center w-12 h-12 text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition shadow-sm" aria-label="信用卡繳款"><span class="text-base leading-none">✓</span><span class="text-[0.625rem] font-bold mt-0.5">繳款</span></button>
                   <button @click.stop="openEditAccountModal(acc)" class="flex flex-col items-center justify-center w-12 h-12 text-blue-600 bg-blue-100 dark:bg-blue-900/30 dark:text-blue-400 hover:bg-blue-200 rounded-xl transition shadow-sm" aria-label="編輯信用卡"><span class="text-base leading-none">✎</span><span class="text-[0.625rem] font-bold mt-0.5">編輯</span></button>
                 </div>
                 </div>
@@ -3622,12 +3623,12 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     >
                       {{ loan && loan.name ? loan.name : '' }}
                     </div>
-                    <button
+                    <span class="flex items-center gap-1.5 shrink-0"><button type="button" @click="openLoanRepayment(loan)" class="text-[0.6875rem] bg-rose-600 text-white px-2.5 py-1.5 rounded-lg font-bold shadow-sm" aria-label="貸款還款">還款</button><button
                       @click="openRateModal(loan)"
                       class="text-[0.6875rem] bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 px-1.5 py-0.5 rounded border dark:border-slate-600 hover:bg-slate-200 transition"
                     >
                       調利率
-                    </button>
+                    </button></span>
                   </div>
                   <div class="flex justify-between text-xs text-slate-500 pl-2">
                     <span>剩餘本金 <span v-if="loan && (loan.rate_estimated || loan.principal_estimated)" class="text-[0.625rem] bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 px-1.5 py-0.5 rounded-full font-bold">估算</span></span
@@ -3900,6 +3901,8 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   </div>
                 </div>
                 <div class="flex-shrink-0 flex items-center px-3 gap-2 bg-slate-50 dark:bg-slate-900">
+                  <button @click.stop="openStockShortcut(inv, 'dividend')" class="flex flex-col items-center justify-center w-12 h-12 text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition shadow-sm" aria-label="記錄配息"><span class="text-base leading-none">＋</span><span class="text-[0.625rem] font-bold mt-0.5">配息</span></button>
+                  <button v-if="inv && inv.shares > 0" @click.stop="openStockShortcut(inv, 'sell')" class="flex flex-col items-center justify-center w-12 h-12 text-white bg-green-600 hover:bg-green-700 rounded-xl transition shadow-sm" aria-label="賣出股票"><span class="text-base leading-none">－</span><span class="text-[0.625rem] font-bold mt-0.5">賣出</span></button>
                   <button @click.stop="openDividendSyncModal(inv)" class="flex flex-col items-center justify-center w-16 h-12 text-indigo-600 bg-indigo-100 dark:bg-indigo-900/30 dark:text-indigo-400 hover:bg-indigo-200 rounded-xl transition shadow-sm" aria-label="智能追溯"><span class="text-base leading-none">↻</span><span class="text-[0.625rem] font-bold mt-0.5">智能追溯</span></button>
                 </div>
                 </div>
@@ -4573,7 +4576,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     displayAmount(rec && rec.amount ? rec.amount : 0) }}
                   </div>
                 </div>
-                <button type="button" @click.stop="toggleSwipeRow" class="shrink-0 text-slate-400 font-black px-1.5 py-1 rounded active:bg-slate-100 dark:active:bg-slate-700" aria-label="開啟操作選單（或向左滑）">⋮</button>
+                <span class="flex items-center gap-1 shrink-0"><button type="button" @click.stop="openRecurringEntry(rec)" class="px-2.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-bold shadow-sm" aria-label="立即記帳">立即記帳</button><button type="button" @click.stop="toggleSwipeRow" class="shrink-0 text-slate-400 font-black px-1.5 py-1 rounded active:bg-slate-100 dark:active:bg-slate-700" aria-label="開啟操作選單（或向左滑）">⋮</button></span>
               </div>
               <div class="flex-shrink-0 flex items-center px-3 gap-2 bg-slate-50 dark:bg-slate-900">
                 <button @click.stop="deleteRecurring(rec && rec.id ? rec.id : '')" class="flex flex-col items-center justify-center w-12 h-12 text-red-600 bg-red-100 dark:bg-red-900/30 dark:text-red-400 hover:bg-red-200 rounded-xl transition shadow-sm" aria-label="刪除定期排程"><span class="text-base leading-none">🗑</span><span class="text-[0.625rem] font-bold mt-0.5">刪除</span></button>
@@ -9303,10 +9306,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.117"></script>
-    <script src="./helpers.js?v=1.1.117"></script>
-    <script src="./reports.js?v=1.1.117"></script>
-    <script src="./charts.js?v=1.1.117"></script>
-    <script src="./app.js?v=1.1.117"></script>
+    <script src="./constants.js?v=1.1.118"></script>
+    <script src="./helpers.js?v=1.1.118"></script>
+    <script src="./reports.js?v=1.1.118"></script>
+    <script src="./charts.js?v=1.1.118"></script>
+    <script src="./app.js?v=1.1.118"></script>
   </body>
 </html>
