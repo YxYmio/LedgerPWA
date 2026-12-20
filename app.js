@@ -1,5 +1,5 @@
-// v1.1.128 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.128";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.129 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.129";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -22,7 +22,7 @@ const app = createApp({
     let suppressQuotaAlert = false; // persistWithFeedback 已有重試對話框時不重複彈
     let lastSettingsSaveAlertAt = 0;
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.128"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.129"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const updateReady = ref(!!window.__kaduUpdateReady);
     const updateChecking = ref(false);
     const updateCheckStatus = ref("");
@@ -275,7 +275,6 @@ return { pct: pct, label: "未設期限", overdue: false};
     const expenseChartInstance = shallowRef(null);
     const assetChartInstance = shallowRef(null);
     const netWorthChartInstance = shallowRef(null);
-    const projectChartInstance = shallowRef(null);
 
     // ------------------------------------------------------------------------
     // 3. 彈窗控制狀態 (Modals)
@@ -5702,7 +5701,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.128");
+      reportWorker = new Worker("./worker.js?v=1.1.129");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -8966,9 +8965,6 @@ tx.scope = editingTx.scope;
       return rows;
     });
     const visiblePersonalProjects = computed(() => filteredPersonalProjects.value.slice(0, personalVisibleCount.value));
-    const projectChartHasData = computed(() =>
-      (projectBudgetStats.value || []).some((p) => p && Number(p.spent) > 0),
-    );
 
     const submitInitialStock = () => {
       initStock.symbol = normalizeStockSymbol(initStock.symbol);
@@ -10587,6 +10583,7 @@ tx.scope = editingTx.scope;
             // 逾時只重試一次（第二條同網址路線）；402/429 在第一條即停止，不重試。
             routes: [finmindUrl, finmindUrl],
             rateLimitStatuses: [402, 429],
+            negativeTtlMs: 0,
             cooldownOnUnavailable: false,
             transform: (payload) => {
               if (!payload || Number(payload.status) !== 200 || !Array.isArray(payload.data)) return null;
@@ -10714,7 +10711,7 @@ tx.scope = editingTx.scope;
               alert(
                 `⚠️ 股價部分更新完成（成功 ${updatedCount}/${uniqueHoldingCount} 檔）。${quoteDateText}${attributionText}` +
                 (missingText ? "\n未更新：" + missingText + "。" : "") +
-                (rateLimitedResult ? "資料來源已限流，系統已停止重試，請" + stockCooldownText(rateLimitedResult) + "。" : "部分來源暫時無法連線，已保留原股價。") +
+                (missingSymbolsAfterUpdate.length ? "原因：" + missingSymbolsAfterUpdate.map((symbol) => symbol + " " + quoteFailureReason(symbol)).join("；") + "。已保留原股價。" : "") +
                 (usedStale ? "本次有使用快取報價。" : "") +
                 "\n未更新標的可稍後再試，或使用手動更新／貼上匯入。",
               );
@@ -12605,17 +12602,6 @@ tx.scope = editingTx.scope;
               maskData.value,
             );
           }
-          if (typeof renderProjectChart === "function") {
-            let validProjects = (projectBudgetStats.value || []).filter(
-              (p) => p && p.spent > 0,
-            );
-            projectChartInstance.value = renderProjectChart(
-              projectChartInstance.value,
-              "projectChart",
-              validProjects,
-              maskData.value,
-            );
-          }
         } catch (err) {
           console.warn("Chart Render Error:", err);
         }
@@ -13098,7 +13084,6 @@ getGoalStatus,
       writeGroupSettlementToLedger,
       unlockGroupSettlement,
       netWorthChartInstance,
-      projectChartInstance,
       activeRefundTx,
       refundData,
       activeReimburseTx,
@@ -13166,7 +13151,6 @@ getGoalStatus,
       submitProjectBudget,
       deleteProjectBudget,
       projectBudgetStats, filteredPersonalProjects, visiblePersonalProjects, archiveProjectBudget,
-      projectChartHasData,
       viewProjectDetails,
       changeTab,
       handleEdgeSwipeStart,

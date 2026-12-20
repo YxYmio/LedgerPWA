@@ -273,6 +273,18 @@ const StockApiUtils = (() => {
             continue;
           }
           let data = await response.json();
+          // FinMind 可能以 HTTP 200 包裝 status:402/429；必須視為限流，
+          // 不能當成空資料負快取，否則會立即失敗且訊息誤導。
+          const payloadStatus = data && typeof data === "object" && !Array.isArray(data) ? Number(data.status) || 0 : 0;
+          if (rateLimitStatuses.indexOf(payloadStatus) >= 0) {
+            const failures = (Number(cooldown.failures) || 0) + 1;
+            const fallback = Math.min(60 * 60 * 1000, 5 * 60 * 1000 * Math.pow(3, failures - 1));
+            const waitMs = Math.max(retryAfterMs(response, nowFn()), fallback);
+            cooldowns[scope] = { until: nowFn() + waitMs, failures: failures, reason: "rate_limited", status: payloadStatus };
+            writeJson(storage, cooldownKey, cooldowns);
+            return { ok: false, error: "rate_limited", status: payloadStatus, retryAfterMs: waitMs, data: cached ? cached.data : null, cached: !!cached, stale: !!cached };
+          }
+          if (payloadStatus >= 400) { lastStatus = payloadStatus; continue; }
           const rawEmpty = !data || (Array.isArray(data.data) && data.data.length === 0) || (Array.isArray(data) && data.length === 0);
           if (typeof opts.transform === "function") data = opts.transform(data);
           if (typeof opts.validate === "function" && !opts.validate(data)) {
