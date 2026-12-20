@@ -1,5 +1,5 @@
-// v1.1.116 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.116";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.117 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.117";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -22,7 +22,7 @@ const app = createApp({
     let suppressQuotaAlert = false; // persistWithFeedback 已有重試對話框時不重複彈
     let lastSettingsSaveAlertAt = 0;
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.116"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.117"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -3516,24 +3516,13 @@ trackDeletion(id);
         return;
       }
 
-      let isUsed = false;
-      data.transactions.forEach((tx) => {
-        if (tx.debits)
-          tx.debits.forEach((d) => {
-            if (d.account_id === id) isUsed = true;
-          });
-        if (tx.credits)
-          tx.credits.forEach((c) => {
-            if (c.account_id === id) isUsed = true;
-          });
-      });
-      if (isUsed) {
-        alert(
-          "⚠️ 該帳戶已有交易紀錄無法直接刪除。\n若不再使用，請至「設定 > 分類與標籤」中點選停用即可隱藏。",
-        );
+      const linkedTxCount = (data.transactions || []).filter((tx) => tx && [].concat(tx.debits || [], tx.credits || []).some((e) => e && e.account_id === id)).length;
+      const linkedRefCount = (data.quick_entries || []).filter((q) => q && [q.subAccount,q.paymentAcc,q.fromAcc,q.toAcc].includes(id)).length + (data.loans || []).filter((l) => l && [l.liability_acc_id,l.deduct_account_id].includes(id)).length + (data.installments || []).filter((i) => i && [i.debit_acc,i.credit_acc].includes(id)).length;
+      if (linkedTxCount) {
+        alert("⚠️ 該帳戶／分類已有 " + linkedTxCount + " 筆交易紀錄" + (linkedRefCount ? "，另有 " + linkedRefCount + " 個範本／貸款／分期連動" : "") + "，無法直接刪除。\n若不再使用，請至「設定 > 分類與標籤」中點選停用即可隱藏。");
         return;
       }
-      if (confirm("確定要永久刪除此帳戶嗎？此操作無法復原。")) {
+      if (confirm((linkedRefCount ? "⚠️ 此帳戶／分類仍被 " + linkedRefCount + " 個範本／貸款／分期使用，刪除後那些設定會失效。\n\n" : "") + "確定要永久刪除此帳戶嗎？此操作無法復原。")) {
         trackDeletion(id); // 將帳戶 ID 寫入墓碑
         data.accounts = data.accounts.filter((a) => a && a.id !== id);
         showEditAccountModal.value = false;
@@ -5263,7 +5252,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.116");
+      reportWorker = new Worker("./worker.js?v=1.1.117");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -5361,29 +5350,74 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
         return (txError.value = "請輸入金額（金額必須大於 0）");
       if (entryMode.value !== "invest" && newTx.currency === "TWD" && !Number.isInteger(Number(newTx.amount)))
         return (txError.value = "台幣金額請輸入整數，避免出現 $0 明細");
-      {
-        const yr = Number(String(newTx.date || "").substring(0,4));
-        const thisYr = new Date().getFullYear();
-        if ((yr < 2000 || yr > thisYr + 1) && !confirm("日期年份是 " + yr + " 年，明細可能不在本月列表。確定日期正確嗎？")) return;
-      }
       if (newTx.isFA && (!Number.isInteger(Number(newTx.faMonths)) || Number(newTx.faMonths) <= 0))
         return (txError.value = "固定資產折舊月數必須是大於 0 的整數");
       let baseAmt = newTxBaseAmount.value;
       {
+        // v1.1.117：可能記錯時只跳一次彙整確認，避免連續彈窗造成疲勞。
+        const warnings = [];
+        const today = getLocalISODate();
+        const yr = Number(String(newTx.date || "").substring(0,4));
+        const thisYr = new Date().getFullYear();
+        if (yr < 2000 || yr > thisYr + 1) warnings.push("日期年份是 " + yr + " 年，明細可能不在本月列表，請確認日期正確。");
+        else if (newTx.date > today) warnings.push("日期是未來日期（" + newTx.date + "），請確認不是打錯日期。");
+        const warningAmt = entryMode.value === "invest" ? Math.abs(Number(getInvestTotalAmount()) || 0) * investRate(newTx.investCurrency || "TWD") : baseAmt;
+        if (warningAmt >= 1000000) warnings.push("金額很大（約 $" + displayAmount(warningAmt) + "），請確認沒有多打一個 0。");
+        const descNorm = String(newTx.desc || "").trim().toLowerCase();
+        const invoiceMatch = String(newTx.desc || "").match(/[A-Za-z]{2}\d{8}/);
+        if (invoiceMatch) {
+          const invNo = invoiceMatch[0].toUpperCase();
+          if ((data.transactions || []).some((tx) => tx && String(tx.desc || "").toUpperCase().includes(invNo)))
+            warnings.push("發票號碼 " + invNo + " 已有明細，可能是重複掃描。");
+        }
+        const entryIds = (tx, side) => (tx && tx[side] ? tx[side].map((e) => e && e.account_id).filter(Boolean) : []);
+        const duplicate = (data.transactions || []).some((tx) => {
+          if (!tx || tx.date !== newTx.date || tx.is_refund || tx.is_refunded || Math.abs(txBaseAmount(tx) - warningAmt) > 0.01) return false;
+          if (entryMode.value === "expense") return entryIds(tx,"debits").includes(newTx.isReimbursement ? "1104" : newTx.subAccount) && entryIds(tx,"credits").includes(newTx.paymentAcc);
+          if (entryMode.value === "income") return entryIds(tx,"debits").includes(newTx.paymentAcc) && entryIds(tx,"credits").includes(newTx.subAccount);
+          if (entryMode.value === "transfer") return entryIds(tx,"debits").includes(newTx.toAcc) && entryIds(tx,"credits").includes(newTx.fromAcc);
+          if (entryMode.value === "loan_repay") return tx.loan_id === newTx.loanId && entryIds(tx,"credits").includes(newTx.paymentAcc);
+          if (entryMode.value === "invest") return tx.invest_action === newTx.investAction && normalizeStockSymbol(tx.invest_symbol) === normalizeStockSymbol(newTx.symbol || newTx.investDividendSymbol || newTx.manualSymbol);
+          return false;
+        });
+        if (duplicate) warnings.push("疑似重複記帳：同日已有相同金額、分類／帳戶的明細。");
+        const findAcc = (id) => (data.accounts || []).find((a) => a && a.id === id);
+        const subAcc = findAcc(newTx.subAccount);
+        const payAcc = findAcc(newTx.paymentAcc);
+        if (entryMode.value === "expense" && subAcc && subAcc.type !== "Expense") warnings.push("支出分類「" + subAcc.name + "」不是支出科目，請確認分類選對。");
+        if (entryMode.value === "income" && subAcc && subAcc.type !== "Income") warnings.push("收入分類「" + subAcc.name + "」不是收入科目，請確認分類選對。");
+        if (entryMode.value === "income" && payAcc && payAcc.type === "Liability") warnings.push("收入入帳到負債／信用卡帳戶「" + payAcc.name + "」，這會減少應繳而不是增加存款，請確認。");
+        const specialIds = [newTx.paymentAcc, newTx.fromAcc, newTx.toAcc].filter((id) => id === "1104" || String(id || "").startsWith("loan_liab_"));
+        if (specialIds.length) warnings.push("選到了應收款項或貸款負債等特殊帳戶，新手容易誤選，請確認用途。");
+        if (entryMode.value === "transfer") {
+          const fromAcc = findAcc(newTx.fromAcc), toAcc = findAcc(newTx.toAcc);
+          if ((fromAcc && !["Asset","Liability"].includes(fromAcc.type)) || (toAcc && !["Asset","Liability"].includes(toAcc.type)))
+            warnings.push("轉帳帳戶包含收入／支出科目，轉帳通常只在資產與負債帳戶之間，請確認。");
+          if (toAcc && toAcc.type === "Liability" && !String(toAcc.id || "").startsWith("loan_liab_")) {
+            const payable = calculateBalance(toAcc.id, "all");
+            const payAmt = amountForAccount(toAcc.id, baseAmt);
+            if (payAmt > Math.max(0, payable) + 0.01) warnings.push("信用卡／負債繳款超過目前應繳：應繳 $" + displayAmount(Math.max(0,payable)) + "，這筆繳 $" + displayAmount(payAmt) + "，多繳 $" + displayAmount(payAmt - Math.max(0,payable)) + "。");
+          }
+        }
+        if (entryMode.value === "loan_repay" && newTx.loanId) {
+          const preview = loanRepayPreview.value;
+          if (preview && preview.excess > 0.01) warnings.push("貸款還款超過剩餘本金與應付利息，超額 $" + displayAmount(preview.excess) + " 會轉到應收款項，請確認金額。");
+        }
         const debitAccountId = entryMode.value === "transfer" ? newTx.fromAcc : newTx.paymentAcc;
         const needsDebit = ["expense","transfer","loan_repay"].includes(entryMode.value) || (entryMode.value === "invest" && newTx.investAction === "buy");
-        const debitAcc = (data.accounts || []).find((a) => a && a.id === debitAccountId);
-        if (needsDebit && debitAcc && debitAcc.type === "Asset" && baseAmt > 0) {
+        const debitAcc = findAcc(debitAccountId);
+        if (needsDebit && debitAcc && debitAcc.type === "Asset" && warningAmt > 0) {
           const bal = calculateBalance(debitAcc.id, "all");
-          const after = bal - amountForAccount(debitAcc.id, baseAmt);
-          if (after < 0 && !confirm("帳戶餘額不足\n" + debitAcc.name + "目前餘額 $" + displayAmount(bal) + "，這筆扣款 $" + displayAmount(amountForAccount(debitAcc.id, baseAmt)) + " 後會變成 -$" + displayAmount(Math.abs(after)) + "。\n\n按「確定」仍要記帳，按「取消」取消修改。")) return;
+          const after = bal - amountForAccount(debitAcc.id, warningAmt);
+          if (after < 0) warnings.push("帳戶餘額不足：" + debitAcc.name + "目前 $" + displayAmount(bal) + "，扣款後會變成 -$" + displayAmount(Math.abs(after)) + "。");
         }
         if (entryMode.value === "expense" && newTx.subAccount && !newTx.isReimbursement) {
-          const catAcc = (data.accounts || []).find((a) => a && a.id === newTx.subAccount);
-          const cat = catAcc ? catAcc.category : "";
+          const cat = subAcc ? subAcc.category : "";
           const b = cat && dashboardBudgets.value ? dashboardBudgets.value[cat] : null;
-          if (b && b.spent + baseAmt > b.limit && !confirm("超過預算提醒\n「" + cat + "」本期預算 $" + displayAmount(b.limit) + "，已使用 $" + displayAmount(b.spent) + "，加上這筆 $" + displayAmount(baseAmt) + " 後會超過 $" + displayAmount(b.spent + baseAmt - b.limit) + "。\n\n按「確定」仍要記帳，按「取消」取消修改。")) return;
+          if (b && b.spent + baseAmt > b.limit) warnings.push("超過預算：「" + cat + "」預算 $" + displayAmount(b.limit) + "，加上這筆後會超過 $" + displayAmount(b.spent + baseAmt - b.limit) + "。");
+          else if (b && b.limit > 0 && b.spent + baseAmt >= b.limit * 0.9) warnings.push("預算快用完：「" + cat + "」加上這筆後已用 " + Math.round((b.spent + baseAmt) / b.limit * 100) + "%，只剩 $" + displayAmount(Math.max(0,b.limit - b.spent - baseAmt)) + "。");
         }
+        if (warnings.length && !confirm("請確認這筆記帳\n\n• " + warnings.join("\n• ") + "\n\n按「確定」仍要記帳，按「取消」取消修改。")) return;
       }
       let extractedTags = [];
       let tagMatches = (newTx.desc || "").match(/#\S+/g);
@@ -8944,19 +8978,10 @@ tx.scope = editingTx.scope;
         );
       }
 
-      let isUsed = false;
-      data.transactions.forEach((tx) => {
-        if (tx.debits)
-          tx.debits.forEach((d) => {
-            if (d.account_id === id) isUsed = true;
-          });
-        if (tx.credits)
-          tx.credits.forEach((c) => {
-            if (c.account_id === id) isUsed = true;
-          });
-      });
-      if (isUsed) return alert("已有紀錄，請改用隱藏");
-      if (confirm("確定刪除?")) {
+      const linkedTxCount = (data.transactions || []).filter((tx) => tx && [].concat(tx.debits || [], tx.credits || []).some((e) => e && e.account_id === id)).length;
+      const linkedRefCount = (data.quick_entries || []).filter((q) => q && [q.subAccount,q.paymentAcc,q.fromAcc,q.toAcc].includes(id)).length + (data.loans || []).filter((l) => l && [l.liability_acc_id,l.deduct_account_id].includes(id)).length + (data.installments || []).filter((i) => i && [i.debit_acc,i.credit_acc].includes(id)).length;
+      if (linkedTxCount) return alert("已有 " + linkedTxCount + " 筆紀錄" + (linkedRefCount ? "，另有 " + linkedRefCount + " 個範本／貸款／分期連動" : "") + "，請改用隱藏");
+      if (confirm((linkedRefCount ? "⚠️ 仍被 " + linkedRefCount + " 個範本／貸款／分期使用，刪除後那些設定會失效。\n\n" : "") + "確定刪除?")) {
         trackDeletion(id);
         data.accounts = data.accounts.filter((a) => a && a.id !== id);
         autoBackup(true, true);
