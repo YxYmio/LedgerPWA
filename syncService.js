@@ -1,4 +1,11 @@
 // syncService.js - Google Drive 雲端同步模組
+const notifyKaduUser = (message) => {
+  if (typeof window !== "undefined" && typeof window.showKaduDialog === "function") window.showKaduDialog(message);
+  else if (typeof window !== "undefined") {
+    window.__kaduDialogQueue = Array.isArray(window.__kaduDialogQueue) ? window.__kaduDialogQueue : [];
+    window.__kaduDialogQueue.push(message);
+  }
+};
 const SyncService = {
   tokenClient: null,
   _syncPromise: null,
@@ -521,7 +528,7 @@ const SyncService = {
       if (isManual) {
         this._queuedManual = context;
         if (context && typeof context.onSyncQueued === "function") context.onSyncQueued();
-        else if (typeof alert !== "undefined") alert("同步進行中，已排入完成後再同步一次。");
+        else if (typeof alert !== "undefined") notifyKaduUser("同步進行中，已排入完成後再同步一次。");
       }
       return this._syncPromise;
     }
@@ -705,12 +712,12 @@ const SyncService = {
     };
 
     if (!settings.googleToken) {
-      if (isManual) alert("⚠️ 尚未登入 Google，請先登入後再同步。");
+      if (isManual) notifyKaduUser("⚠️ 尚未登入 Google，請先登入後再同步。");
       return;
     }
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       syncStatus.value = "offline";
-      if (isManual) alert("⚠️ 目前離線，Google 連結保留，恢復網路後會自動同步。");
+      if (isManual) notifyKaduUser("⚠️ 目前離線，Google 連結保留，恢復網路後會自動同步。");
       return;
     }
     isSyncing.value = true;
@@ -948,11 +955,11 @@ const SyncService = {
             completePlainDriveMigration();
             try { updateCharts(); } catch (e) { console.warn("同步後圖表更新失敗，已隔離", e); }
             if (mergeResult.warnings && mergeResult.warnings.length && !(context && context.suppressAlerts))
-              alert("⚠️ " + mergeResult.warnings.join("\n"));
+              notifyKaduUser("⚠️ " + mergeResult.warnings.join("\n"));
             else if (mergeResult.conflicts > 0 && !(context && context.suppressAlerts))
-              alert("⚠️ 同步發現 " + mergeResult.conflicts + " 筆同 ID 衝突，已保留較新／雲端版本，避免舊資料覆蓋。請檢查最近編輯內容。");
+              notifyKaduUser("⚠️ 同步發現 " + mergeResult.conflicts + " 筆同 ID 衝突，已保留較新／雲端版本，避免舊資料覆蓋。請檢查最近編輯內容。");
             else if (isManual && !(context && context.suppressAlerts))
-              alert("✅ 多裝置資料已自動智慧合併，並同步至最新狀態！");
+              notifyKaduUser("✅ 多裝置資料已自動智慧合併，並同步至最新狀態！");
         }
         syncStatus.value = "ok";
       } else {
@@ -973,7 +980,7 @@ const SyncService = {
         rememberFileId(result.id);
         completePlainDriveMigration();
         syncStatus.value = "ok";
-        if (isManual && !(context && context.suppressAlerts)) alert("雲端備份已建立");
+        if (isManual && !(context && context.suppressAlerts)) notifyKaduUser("雲端備份已建立");
       }
     } catch (e) {
       if (e && e.status === 404 && !context._drive404Retried) {
@@ -997,9 +1004,9 @@ const SyncService = {
         settings.googleToken = "";
         try { localStorage.removeItem("kadu_google_token"); sessionStorage.removeItem("kadu_google_token"); } catch (err) {}
         saveSettings(false);
-        if (isManual) alert("權限過期，請重新登入");
+        if (isManual) notifyKaduUser("權限過期，請重新登入");
       } else if (isManual) {
-        alert(
+        notifyKaduUser(
           e && e.isInvalidCloudData
             ? "⚠️ 雲端資料無效，已保留本機資料防止覆蓋！"
             : e && e.isUnsupportedCloudBackup

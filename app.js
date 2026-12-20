@@ -1,5 +1,5 @@
-// v1.1.130 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.130";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.131 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.131";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -22,7 +22,7 @@ const app = createApp({
     let suppressQuotaAlert = false; // persistWithFeedback 已有重試對話框時不重複彈
     let lastSettingsSaveAlertAt = 0;
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.130"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.131"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const updateReady = ref(!!window.__kaduUpdateReady);
     const updateChecking = ref(false);
     const updateCheckStatus = ref("");
@@ -74,8 +74,8 @@ const app = createApp({
         return;
       }
       if (encryptedBackupLocked.value && unsupportedBackupLocked.value) {
-        if (!confirm("這是本版不支援的舊版加密備份，原備份尚未覆寫。\n\n重置會清空本機所有測試資料與設定，之後可重新開始或匯入 JSON。確定重置嗎？")) return;
-        const check = prompt("請輸入大寫「RESET」以確認清空本機測試資料：");
+        if (!await showAppConfirm("這是本版不支援的舊版加密備份，原備份尚未覆寫。\n\n重置會清空本機所有測試資料與設定，之後可重新開始或匯入 JSON。確定重置嗎？")) return;
+        const check = await showAppPrompt("請輸入大寫「RESET」以確認清空本機測試資料：");
         if (check !== "RESET") {
           pinError.value = "輸入錯誤，重置取消；舊備份仍未覆寫。";
           return;
@@ -89,7 +89,7 @@ const app = createApp({
         return;
       }
       if (settings.securityMode !== "advanced") {
-        if (!confirm("忘記 PIN？\n\n一般模式的 PIN 只是 App 防窺鎖，不加密資料。重設只會移除 PIN 鎖，不會刪除帳本資料。\n\n提醒：拿到已解鎖裝置或你的 Google 帳號的人，仍可能看到資料。確定重設 PIN 鎖嗎？")) return;
+        if (!await showAppConfirm("忘記 PIN？\n\n一般模式的 PIN 只是 App 防窺鎖，不加密資料。重設只會移除 PIN 鎖，不會刪除帳本資料。\n\n提醒：拿到已解鎖裝置或你的 Google 帳號的人，仍可能看到資料。確定重設 PIN 鎖嗎？")) return;
         settings.pinEnabled = false;
         settings.pinVerifier = null;
         settings.pinHint = "";
@@ -100,15 +100,15 @@ const app = createApp({
         isUnlocked.value = true;
         saveSettings(false);
         await initData();
-        alert("✅ PIN 鎖已重設，帳本資料未刪除。可在設定重新設定 PIN。");
+        showAppAlert("✅ PIN 鎖已重設，帳本資料未刪除。可在設定重新設定 PIN。");
         return;
       }
       if (
-        confirm(
+        await showAppConfirm(
           "⚠️ 進階加密模式忘記 PIN？\n請先使用救援碼解鎖。若 PIN 與救援碼都遺失，強制重置將會「清空本機所有資料與設定」，加密備份也無法還原。\n\n確定要強制重置並清空本機資料嗎？",
         )
       ) {
-        let check = prompt("請輸入大寫「RESET」以確認執行：");
+        let check = await showAppPrompt("請輸入大寫「RESET」以確認執行：");
         if (check === "RESET") {
           localStorage.clear();
           sessionStorage.clear();
@@ -119,7 +119,7 @@ const app = createApp({
           req.onerror = () => window.location.reload();
           req.onblocked = () => window.location.reload();
         } else {
-          alert("輸入錯誤，重置取消。");
+          showAppAlert("輸入錯誤，重置取消。");
         }
       }
     };
@@ -181,24 +181,57 @@ const app = createApp({
       try { if (navigator.vibrate) navigator.vibrate(15); } catch (e) {}
     };
     const appDialog = ref(null);
+    const appDialogQueue = [];
     let appDialogResolver = null;
-    const showAppDialog = (message, options) => {
+    const openNextAppDialog = () => {
+      if (appDialog.value || !appDialogQueue.length) return;
+      const next = appDialogQueue.shift();
+      appDialogResolver = next.resolve;
+      appDialog.value = next.dialog;
+    };
+    const enqueueAppDialog = (message, options, resolve) => {
       const opts = options || {};
-      if (appDialogResolver) appDialogResolver(false);
-      appDialog.value = {
-        title: opts.title || "卡度記帳",
-        message: String(message || ""),
-        confirmText: opts.confirmText || "確定",
-        cancelText: opts.cancelText || "取消",
-        showCancel: !!opts.showCancel,
-      };
-      return new Promise((resolve) => { appDialogResolver = resolve; });
+      appDialogQueue.push({
+        resolve: resolve || null,
+        dialog: {
+          title: opts.title || "卡度記帳",
+          message: String(message || ""),
+          confirmText: opts.confirmText || "確定",
+          cancelText: opts.cancelText || "取消",
+          showCancel: !!opts.showCancel,
+          showInput: !!opts.showInput,
+          inputValue: opts.inputValue === undefined || opts.inputValue === null ? "" : String(opts.inputValue),
+          inputType: opts.inputType || "text",
+        },
+      });
+      openNextAppDialog();
     };
+    const showAppDialog = (message, options) => new Promise((resolve) => enqueueAppDialog(message, options, resolve));
+    const showAppAlert = (message) => { enqueueAppDialog(message, {}, null); };
+    const showAppConfirm = (message) => showAppDialog(message, { showCancel: true });
+    const showAppPrompt = (message, defaultValue, options) => showAppDialog(message, Object.assign({
+      showCancel: true,
+      showInput: true,
+      inputValue: defaultValue === undefined || defaultValue === null ? "" : String(defaultValue),
+    }, options || {})).then((result) => (result === false ? null : result));
     const closeAppDialog = (result) => {
+      const dialog = appDialog.value;
+      const resolver = appDialogResolver;
       appDialog.value = null;
-      if (appDialogResolver) appDialogResolver(!!result);
       appDialogResolver = null;
+      if (resolver) {
+        if (dialog && dialog.showInput) resolver(result ? String(dialog.inputValue || "") : false);
+        else resolver(!!result);
+      }
+      openNextAppDialog();
     };
+    if (typeof window !== "undefined") {
+      window.showKaduDialog = showAppAlert;
+      window.showKaduConfirm = showAppConfirm;
+      window.showKaduPrompt = showAppPrompt;
+      const queuedDialogs = Array.isArray(window.__kaduDialogQueue) ? window.__kaduDialogQueue.splice(0) : [];
+      queuedDialogs.forEach((message) => showAppAlert(message));
+    }
     const stockQuoteFailures = ref((() => {
       try {
         const parsed = JSON.parse(localStorage.getItem("ledger_stock_quote_failures") || "[]");
@@ -344,7 +377,7 @@ return { pct: pct, label: "未設期限", overdue: false};
         !(Number(editFAForm.months) > 0) ||
         !Number.isInteger(Number(editFAForm.months))
       )
-        return alert(!editFAForm.name ? "請輸入固定資產名稱" : !isValidDateString(editFAForm.date) ? "請選擇有效日期" : !(Number(editFAForm.cost) > 0) ? "請輸入成本（必須大於 0）" : "請輸入折舊月數（必須是大於 0 的整數）");
+        return showAppAlert(!editFAForm.name ? "請輸入固定資產名稱" : !isValidDateString(editFAForm.date) ? "請選擇有效日期" : !(Number(editFAForm.cost) > 0) ? "請輸入成本（必須大於 0）" : "請輸入折舊月數（必須是大於 0 的整數）");
       let fa = data.fixed_assets.find((f) => f && f.id === editFAForm.id);
       if (!fa) return;
 
@@ -377,12 +410,12 @@ return { pct: pct, label: "未設期限", overdue: false};
       showEditFAModal.value = false;
       autoBackup(true, true);
       updateCharts();
-      alert("✅ 固定資產修改成功！");
+      showAppAlert("✅ 固定資產修改成功！");
     };
 
-    const executeDeleteFAFromModal = () => {
+    const executeDeleteFAFromModal = async () => {
       if (
-        !confirm(
+        !await showAppConfirm(
           "確定要刪除此固定資產嗎？這將會同步刪除「當時期初建檔」與「所有自動折舊」的交易紀錄！",
         )
       )
@@ -402,7 +435,7 @@ data.transactions = data.transactions.filter(
         (t) => t && t.fa_init_id === editFAForm.id,
       );
       if (initTx) {
-        deleteTransaction(initTx.id, true);
+        await deleteTransaction(initTx.id, true);
       } else {
          // 防呆：若無期初明細，直接手動刪除資產並寫墓碑防同步復活。
 if (typeof trackDeletion === "function") trackDeletion(editFAForm.id);
@@ -413,7 +446,7 @@ data.fixed_assets = data.fixed_assets.filter(
         updateCharts();
       }
       showEditFAModal.value = false;
-      alert("✅ 固定資產及其相關折舊紀錄已徹底刪除！");
+      showAppAlert("✅ 固定資產及其相關折舊紀錄已徹底刪除！");
     };
 
     // ... 上方是 executeDeleteFAFromModal 的結束 ...
@@ -445,9 +478,9 @@ data.fixed_assets = data.fixed_assets.filter(
 
     const saveEditBookName = () => {
       const bookName = String(editBookForm.name || "").trim();
-      if (!bookName) return alert("請輸入帳本名稱");
+      if (!bookName) return showAppAlert("請輸入帳本名稱");
       if ((settings.booksIndex || []).some((b) => b && b.id !== editBookForm.id && String(b.name || "").trim().toLowerCase() === bookName.toLowerCase()))
-        return alert("已有相同名稱的帳本，請改用不同名稱");
+        return showAppAlert("已有相同名稱的帳本，請改用不同名稱");
       editBookForm.name = bookName;
       let b = settings.booksIndex.find((x) => x && x.id === editBookForm.id);
       if (b) {
@@ -461,7 +494,7 @@ data.fixed_assets = data.fixed_assets.filter(
         } catch (e) {}
       }
       showEditBookModal.value = false;
-      alert("✅ 帳本名稱修改成功！");
+      showAppAlert("✅ 帳本名稱修改成功！");
     };
 
     // --- 新增：首次使用引導狀態與函式 ---
@@ -539,13 +572,13 @@ data.fixed_assets = data.fixed_assets.filter(
     };
     const submitEditHolding = () => {
       const inv = (data.investments || []).find((i) => i && i.symbol === editingHolding.symbol);
-      if (!inv) return alert("找不到要編輯的持股");
+      if (!inv) return showAppAlert("找不到要編輯的持股");
       if (!isFinite(Number(editingHolding.shares)) || Number(editingHolding.shares) < 0)
-        return alert("股數不可為負數");
+        return showAppAlert("股數不可為負數");
       if (!isFinite(Number(editingHolding.totalCost)) || Number(editingHolding.totalCost) < 0)
-        return alert("總成本不可為負數");
+        return showAppAlert("總成本不可為負數");
       if (editingHolding.lastPrice !== null && editingHolding.lastPrice !== "" && (!isFinite(Number(editingHolding.lastPrice)) || Number(editingHolding.lastPrice) < 0))
-        return alert("現價不可為負數");
+        return showAppAlert("現價不可為負數");
       inv.name = String(editingHolding.name || "").trim() || inv.name;
       inv.shares = Number(editingHolding.shares) || 0;
       inv.total_cost = inv.shares > 0 ? Number(editingHolding.totalCost) || 0 : 0;
@@ -559,15 +592,15 @@ data.fixed_assets = data.fixed_assets.filter(
       inv.updated_at = Date.now();
       showEditHoldingModal.value = false;
       autoBackup(true, true); updateCharts();
-      alert("✅ 持股已更新");
+      showAppAlert("✅ 持股已更新");
     };
-    const deleteHolding = (inv) => {
+    const deleteHolding = async (inv) => {
       if (!inv) return;
       const txCount = (data.transactions || []).filter((tx) => tx && tx.invest_symbol === inv.symbol).length;
       const warn = Number(inv.shares) > 0
         ? "此持股仍有 " + inv.shares + " 股，刪除後投資總覽不再顯示；" + txCount + " 筆買賣／配息明細會保留在明細中。\n\n確定刪除持股紀錄？"
         : "確定移除此零股持股紀錄？歷史明細保留。";
-      if (!confirm(warn)) return;
+      if (!await showAppConfirm(warn)) return;
       if (inv.id) trackDeletion(inv.id);
       trackDeletedKey("inv:" + inv.symbol + "|" + String(inv.currency || "TWD").toUpperCase());
       data.investments = (data.investments || []).filter((i) => !(i && i.symbol === inv.symbol && String(i.currency || "TWD").toUpperCase() === String(inv.currency || "TWD").toUpperCase()));
@@ -591,7 +624,7 @@ data.fixed_assets = data.fixed_assets.filter(
     };
     const applyManualStockImportText = () => {
       const lines = String(manualStockImportText.value || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-      if (!lines.length) return alert("請先貼上股價資料，每行格式：代號,價格,日期（日期可省略）");
+      if (!lines.length) return showAppAlert("請先貼上股價資料，每行格式：代號,價格,日期（日期可省略）");
       let matched = 0;
       const unmatched = [];
       lines.forEach((line) => {
@@ -606,8 +639,8 @@ data.fixed_assets = data.fixed_assets.filter(
         draft.quoteDate = quoteDate;
         matched++;
       });
-      if (!matched) return alert("沒有可套用的股價，請檢查格式：代號,價格,日期");
-      alert("已套用 " + matched + " 檔股價到手動更新表單" + (unmatched.length ? "；未配對：" + unmatched.join("、") : "") + "。確認後再按儲存現價。");
+      if (!matched) return showAppAlert("沒有可套用的股價，請檢查格式：代號,價格,日期");
+      showAppAlert("已套用 " + matched + " 檔股價到手動更新表單" + (unmatched.length ? "；未配對：" + unmatched.join("、") : "") + "。確認後再按儲存現價。");
     };
 
     // ==========================================
@@ -863,11 +896,11 @@ data.fixed_assets = data.fixed_assets.filter(
       } catch (err) {
         divSyncError.value = err.detail || err.message || "查詢失敗";
         if (err.message === "API_RATE_LIMITED") {
-          alert("⚠️ 配息資料來源已限流（HTTP " + (err.status || 429) + "），系統已停止後續查詢並進入冷卻，請" + stockCooldownText(err) + "。\n" + divSyncError.value);
+          showAppAlert("⚠️ 配息資料來源已限流（HTTP " + (err.status || 429) + "），系統已停止後續查詢並進入冷卻，請" + stockCooldownText(err) + "。\n" + divSyncError.value);
         } else if (err.message === "API_BLOCKED") {
-          alert("⚠️ 配息查詢失敗：" + divSyncError.value + "。請稍後再試或手動補登。");
+          showAppAlert("⚠️ 配息查詢失敗：" + divSyncError.value + "。請稍後再試或手動補登。");
         } else {
-          alert("⚠️ 無法獲取歷史除息資料：" + divSyncError.value);
+          showAppAlert("⚠️ 無法獲取歷史除息資料：" + divSyncError.value);
         }
       } finally {
         divSyncLoading.value = false;
@@ -884,7 +917,7 @@ data.fixed_assets = data.fixed_assets.filter(
       let addAmount = Number(resultSnapshot.suggested) || 0;
       if (addAmount <= 0) {
         divSyncConfirming = false;
-        alert("無須補登！您的股息紀錄已是最新，或已超過系統試算值。");
+        showAppAlert("無須補登！您的股息紀錄已是最新，或已超過系統試算值。");
         return;
       }
 
@@ -895,7 +928,7 @@ data.fixed_assets = data.fixed_assets.filter(
       );
       if (!realInv) {
         divSyncConfirming = false;
-        return alert("找不到該標的，已取消補登。");
+        return showAppAlert("找不到該標的，已取消補登。");
       }
       let currentRecorded = realInv.div_history_cutoff
         ? Number(realInv.div_backfilled_after_cutoff) || 0
@@ -910,7 +943,7 @@ data.fixed_assets = data.fixed_assets.filter(
       addAmount = Math.max(0, Math.min(addAmount, (Number(resultSnapshot.expected) || 0) - currentRecorded));
       if (addAmount <= 0) {
         divSyncConfirming = false;
-        return alert("無須補登！您的股息紀錄已是最新。");
+        return showAppAlert("無須補登！您的股息紀錄已是最新。");
       }
       realInv.base_dividend = (Number(realInv.base_dividend) || 0) + addAmount;
       if (realInv.div_history_cutoff)
@@ -920,7 +953,7 @@ data.fixed_assets = data.fixed_assets.filter(
       showDividendSyncModal.value = false;
       autoBackup(true, true);
       updateCharts();
-      alert(
+      showAppAlert(
         `✅ 成功補登歷史股息 $${typeof formatNumber === "function" ? formatNumber(addAmount) : addAmount} 至基期餘額中！`,
       );
     };
@@ -933,7 +966,7 @@ data.fixed_assets = data.fixed_assets.filter(
     const runBatchDividendSync = async () => {
       if (isBatchSyncing.value || divSyncLoading.value) return;
       if (
-        !confirm(
+        !await showAppConfirm(
           "即將為所有庫存標的執行歷史配息智能追溯。\n為避免 API 阻擋，系統將逐一排隊抓取，預計需要幾十秒，請保持網頁開啟。",
         )
       )
@@ -1055,17 +1088,17 @@ data.fixed_assets = data.fixed_assets.filter(
         updateCharts();
       }
       if (rateLimited) {
-        alert(
+        showAppAlert(
           `⚠️ 配息來源已限流，已停止後續查詢。已完成校正 ${updatedCount} 檔、補登 $${typeof formatNumber === "function" ? formatNumber(totalSuggested) : totalSuggested}；其餘標的未查詢，請${stockCooldownText({ retryAfterMs: rateLimitRetryAfterMs })}。失敗明細：${failureDetails.join("；")}`,
         );
       } else if (updatedCount > 0) {
-        alert(
+        showAppAlert(
           `✅ 全盤追溯完成！共校正 ${updatedCount} 檔標的，總計自動補登 $${typeof formatNumber === "function" ? formatNumber(totalSuggested) : totalSuggested} 歷史配息。${failedCount ? "另有 " + failedCount + " 檔查詢失敗：" + failureDetails.join("；") : ""}`,
         );
       } else if (failedCount > 0) {
-        alert(`⚠️ 全盤掃描完成，但有 ${failedCount} 檔查詢失敗：${failureDetails.join("；")}；沒有新增可補登紀錄。請稍後再試或手動補登。`);
+        showAppAlert(`⚠️ 全盤掃描完成，但有 ${failedCount} 檔查詢失敗：${failureDetails.join("；")}；沒有新增可補登紀錄。請稍後再試或手動補登。`);
       } else {
-        alert("✅ 全盤掃描完成！沒有新增可補登的紀錄。");
+        showAppAlert("✅ 全盤掃描完成！沒有新增可補登的紀錄。");
       }
     };
     // ==========================================
@@ -1163,16 +1196,16 @@ data.fixed_assets = data.fixed_assets.filter(
       pendingDeleteTx.value = null;
     };
 
-    const confirmDeleteTx = () => {
+    const confirmDeleteTx = async () => {
       let tx = pendingDeleteTx.value;
       if (!tx || !tx.id) {
         cancelDeleteTx();
         return;
       }
-      let deleted = deleteTransaction(tx.id, true);
+      let deleted = await deleteTransaction(tx.id, true);
       cancelDeleteTx();
       resetSwipeRows(null);
-      alert(deleted ? "✅ 紀錄已永久刪除" : "⚠️ 找不到要刪除的紀錄");
+      showAppAlert(deleted ? "✅ 紀錄已永久刪除" : "⚠️ 找不到要刪除的紀錄");
     };
 
     const showGroupSplitProjectModal = ref(false);
@@ -1218,8 +1251,8 @@ data.fixed_assets = data.fixed_assets.filter(
         const stored = await StorageDB.getImg(tx.receipt_image_id);
         const src = window.__kaduDecryptReceiptImage ? await window.__kaduDecryptReceiptImage(stored) : stored;
         if (src && typeof src === "string" && src.startsWith("data:image")) openImagePreview(src);
-        else alert("收據照片無法載入，可能尚未同步到這台裝置。");
-      } catch (e) { alert("收據照片無法載入，可能尚未同步到這台裝置。"); }
+        else showAppAlert("收據照片無法載入，可能尚未同步到這台裝置。");
+      } catch (e) { showAppAlert("收據照片無法載入，可能尚未同步到這台裝置。"); }
     };
     // --- 全新：常見 Q&A 彈窗狀態與摺疊邏輯 ---
     const showQAModal = ref(false);
@@ -1619,7 +1652,7 @@ data.fixed_assets = data.fixed_assets.filter(
       e.target.value = "";
       if (!file) return;
       if (!/\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || "") && !/^image\//.test(file.type || "")) {
-        alert("請選擇 JPG、PNG、WebP 或 HEIC 圖片檔案。");
+        showAppAlert("請選擇 JPG、PNG、WebP 或 HEIC 圖片檔案。");
         return;
       }
       isUploadingImage.value = true;
@@ -1646,7 +1679,7 @@ data.fixed_assets = data.fixed_assets.filter(
       e.target.value = "";
       if (!file) return;
       if (!/\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || "") && !/^image\//.test(file.type || ""))
-        return alert("請選擇 JPG、PNG、WebP 或 HEIC 圖片檔案。");
+        return showAppAlert("請選擇 JPG、PNG、WebP 或 HEIC 圖片檔案。");
       isUploadingImage.value = true;
       try {
         const base64Str = await compressImage(file, 800, 800, 0.6);
@@ -1818,30 +1851,30 @@ data.fixed_assets = data.fixed_assets.filter(
     const addQuickEntry = () => {
       const templateName = String(newQuickEntry.name || "").trim();
       if (!templateName || !isFinite(Number(newQuickEntry.amount)) || Number(newQuickEntry.amount) <= 0) {
-        return alert("請填妥範本名稱與大於 0 的預設金額！");
+        return showAppAlert("請填妥範本名稱與大於 0 的預設金額！");
       }
       if ((data.quick_entries || []).some((q) => q && q.id !== editingQuickEntryId.value && String(q.name || "").trim().toLowerCase() === templateName.toLowerCase()))
-        return alert("已有相同名稱的記帳範本，請改用不同名稱");
+        return showAppAlert("已有相同名稱的記帳範本，請改用不同名稱");
       if (newQuickEntry.type !== "transfer") {
         const categoryAcc = (data.accounts || []).find((a) => a && a.id === newQuickEntry.subAccount);
         const expectedType = newQuickEntry.type === "income" ? "Income" : "Expense";
         if (newQuickEntry.subAccount && (!categoryAcc || categoryAcc.type !== expectedType))
-          return alert("範本分類不存在或類型不符，請重新選擇分類");
+          return showAppAlert("範本分類不存在或類型不符，請重新選擇分類");
         const paymentAcc = (data.accounts || []).find((a) => a && a.id === newQuickEntry.paymentAcc);
         if (newQuickEntry.paymentAcc && (!paymentAcc || (paymentAcc.type !== "Asset" && paymentAcc.type !== "Liability")))
-          return alert("範本付款／入帳帳戶不存在，請重新選擇帳戶");
+          return showAppAlert("範本付款／入帳帳戶不存在，請重新選擇帳戶");
       }
       // [新增] 轉帳模式防呆
       if (
         newQuickEntry.type === "transfer" &&
         (!newQuickEntry.fromAcc || !newQuickEntry.toAcc)
       ) {
-        return alert("請選擇轉出與轉入帳戶！");
+        return showAppAlert("請選擇轉出與轉入帳戶！");
       }
       if (!data.quick_entries) data.quick_entries = [];
       if (editingQuickEntryId.value) {
         const qe = data.quick_entries.find((q) => q && q.id === editingQuickEntryId.value);
-        if (!qe) return alert("找不到要編輯的範本");
+        if (!qe) return showAppAlert("找不到要編輯的範本");
         qe.name = templateName; qe.amount = newQuickEntry.amount; qe.desc = newQuickEntry.desc;
         qe.type = newQuickEntry.type; qe.fromAcc = newQuickEntry.fromAcc; qe.toAcc = newQuickEntry.toAcc;
         qe.subAccount = newQuickEntry.subAccount; qe.paymentAcc = newQuickEntry.paymentAcc;
@@ -1852,7 +1885,7 @@ data.fixed_assets = data.fixed_assets.filter(
         qe.currency = newQuickEntry.currency || "TWD"; qe.updated_at = Date.now();
         cancelEditQuickEntry();
         autoBackup(true, true);
-        alert("✅ 記帳範本已更新");
+        showAppAlert("✅ 記帳範本已更新");
         return;
       }
       data.quick_entries.push({
@@ -1882,12 +1915,12 @@ data.fixed_assets = data.fixed_assets.filter(
       newQuickEntry.paymentAcc = "";
       newQuickEntry.currency = "TWD";
       autoBackup(true, true);
-      alert("✅ 記帳範本建立成功！");
+      showAppAlert("✅ 記帳範本建立成功！");
     };
 
-    const deleteQuickEntry = (id) => {
+    const deleteQuickEntry = async (id) => {
       if (!id) return;
-      if (confirm("確定刪除此記帳範本？")) {
+      if (await showAppConfirm("確定刪除此記帳範本？")) {
         trackDeletion(id);
         data.quick_entries = (data.quick_entries || []).filter(
           (q) => q && q.id !== id,
@@ -2211,21 +2244,21 @@ _origName: m && m.name? m.name: "",
 
     const saveGroupSplitProject = () => {
       groupSplitProjectForm.name = String(groupSplitProjectForm.name || "").trim();
-      if (!groupSplitProjectForm.name) return alert("請填寫專案名稱");
+      if (!groupSplitProjectForm.name) return showAppAlert("請填寫專案名稱");
       if ((data.split_projects || []).some((p) => p && p.id !== groupSplitProjectForm.id && String(p.name || "").trim().toLowerCase() === groupSplitProjectForm.name.toLowerCase()))
-        return alert("已有相同名稱的分帳專案，請改用不同名稱");
+        return showAppAlert("已有相同名稱的分帳專案，請改用不同名稱");
       if (!data.split_projects) data.split_projects = [];
 
       let memberNames = groupSplitProjectForm.members
         .map((m) => String((m && m.name) || "").trim())
         .filter((name) => name !== "");
       if (new Set(memberNames).size !== memberNames.length)
-        return alert("分帳成員不可重名，請改用不同名稱");
+        return showAppAlert("分帳成員不可重名，請改用不同名稱");
       let validMembers = memberNames.map((name) => ({ name: name }));
       if (!validMembers.find((m) => m.name === "我"))
         validMembers.unshift({ name: "我" });
       if (validMembers.length < 2)
-        return alert("請至少加入一位分帳成員");
+        return showAppAlert("請至少加入一位分帳成員");
 
        if (groupSplitProjectForm.id) {
 // 編輯模式：改名連動既有代墊明細；已有明細的成員不可直接移除，避免結算孤兒。
@@ -2253,7 +2286,7 @@ rec && rec.project_id === p.id &&
 ),
 );
 if (linkedRemoved.length)
-return alert("成員「" + linkedRemoved.join("、") + "」已有代墊明細，不能直接移除。請先結清或刪除相關明細，或改名保留紀錄。");
+return showAppAlert("成員「" + linkedRemoved.join("、") + "」已有代墊明細，不能直接移除。請先結清或刪除相關明細，或改名保留紀錄。");
 (data.split_records || []).forEach((rec) => {
 if (!rec || rec.project_id!== p.id) return;
 if (renameMap[rec.payer]) rec.payer = renameMap[rec.payer];
@@ -2297,8 +2330,8 @@ p.updated_at = Date.now();
       autoBackup(true, true);
     };
 
-     const deleteGroupSplitProject = (id) => {
-if (!confirm("確定刪除此分帳專案？(將一併刪除內部所有代墊明細)")) return;
+     const deleteGroupSplitProject = async (id) => {
+if (!await showAppConfirm("確定刪除此分帳專案？(將一併刪除內部所有代墊明細)")) return;
 (data.split_records || []).forEach((r) => {
 if (r && r.project_id === id) trackDeletion(r.id);
 });
@@ -2329,7 +2362,7 @@ trackDeletion(id);
     const editGroupSplitRecord = (rec) => {
       if (!rec) return;
       const ownerProj = (data.split_projects || []).find((proj) => proj && proj.id === rec.project_id);
-      if ((ownerProj && ownerProj.is_settled) || (activeSplitProject.value && activeSplitProject.value.is_settled)) return alert("已結算分帳不可直接修改代墊，請先解除結算。");
+      if ((ownerProj && ownerProj.is_settled) || (activeSplitProject.value && activeSplitProject.value.is_settled)) return showAppAlert("已結算分帳不可直接修改代墊，請先解除結算。");
       groupSplitRecordForm.id = rec.id;
       groupSplitRecordForm.desc = rec.desc;
       groupSplitRecordForm.expenseAcc = rec.expenseAcc || "";
@@ -2382,14 +2415,14 @@ trackDeletion(id);
         !(Number(groupSplitRecordForm.amount) > 0) ||
         !groupSplitRecordForm.expenseAcc
       )
-        return alert(!groupSplitRecordForm.desc ? "請輸入花費項目" : !(Number(groupSplitRecordForm.amount) > 0) ? "請輸入總金額（必須大於 0）" : "請選擇支出科目");
+        return showAppAlert(!groupSplitRecordForm.desc ? "請輸入花費項目" : !(Number(groupSplitRecordForm.amount) > 0) ? "請輸入總金額（必須大於 0）" : "請選擇支出科目");
       if ((groupSplitRecordForm.splits || []).some((s) => !isFinite(Number(s.amount)) || Number(s.amount) < 0))
-        return alert("成員分攤金額不可為負數");
+        return showAppAlert("成員分攤金額不可為負數");
       if (
         groupSplitRecordForm.payer === "我" &&
         !groupSplitRecordForm.advanceAcc
       )
-        return alert("請選擇您先代墊付款的實體帳戶/信用卡");
+        return showAppAlert("請選擇您先代墊付款的實體帳戶/信用卡");
 
       let totalSplit = groupSplitRecordForm.splits.reduce(
         (sum, s) => sum + (Number(s.amount) || 0),
@@ -2399,7 +2432,7 @@ trackDeletion(id);
       groupSplitRecordForm.splits.forEach((s) => { s.amount = Math.round(Number(s.amount) || 0); });
       totalSplit = groupSplitRecordForm.splits.reduce((sum, s) => sum + s.amount, 0);
       if (totalSplit !== groupSplitRecordForm.amount)
-        return alert("成員分攤總額與該筆總金額不符，請檢查分配金額。");
+        return showAppAlert("成員分攤總額與該筆總金額不符，請檢查分配金額。");
 
       if (groupSplitRecordForm.id) {
         // 編輯模式
@@ -2432,11 +2465,11 @@ trackDeletion(id);
       autoBackup(true, true);
     };
 
-    const deleteGroupSplitRecord = (id) => {
+    const deleteGroupSplitRecord = async (id) => {
       const rec = (data.split_records || []).find((r) => r && r.id === id);
       const ownerProj = rec ? (data.split_projects || []).find((proj) => proj && proj.id === rec.project_id) : null;
-      if ((ownerProj && ownerProj.is_settled) || (activeSplitProject.value && activeSplitProject.value.is_settled)) return alert("已結算分帳不可直接刪除代墊，請先解除結算。");
-      if (confirm("確定刪除此筆代墊紀錄？")) {
+      if ((ownerProj && ownerProj.is_settled) || (activeSplitProject.value && activeSplitProject.value.is_settled)) return showAppAlert("已結算分帳不可直接刪除代墊，請先解除結算。");
+      if (await showAppConfirm("確定刪除此筆代墊紀錄？")) {
         trackDeletion(id);
         data.split_records = data.split_records.filter((r) => r.id !== id);
         autoBackup(true, true);
@@ -2567,7 +2600,7 @@ trackDeletion(id);
         encoded = b64EncodeUnicode(JSON.stringify(payload));
       }
       if (encoded && encoded.length > 60000) {
-        alert("⚠️ 結算明細太多，分享連結過長。請改用結算圖，或分批結算後再分享。");
+        showAppAlert("⚠️ 結算明細太多，分享連結過長。請改用結算圖，或分批結算後再分享。");
         return "";
       }
       // 用 fragment（#s=）避免明細進伺服器 log／Referer；舊 ?s= 連結仍可讀。
@@ -2678,7 +2711,7 @@ trackDeletion(id);
         }
       }
       const copied = await copyShareText(text);
-      alert(
+      showAppAlert(
         copied
           ? copiedMessage
           : "⚠️ 分享與自動複製都失敗，請再試一次或改用其他瀏覽器。",
@@ -2894,7 +2927,7 @@ trackDeletion(id);
 
     const shareSettlementImage = async (magicLink, preparedBlob) => {
       const blob = preparedBlob || await createSettlementImageBlob();
-      if (!blob) return alert("⚠️ 結算圖產生失敗，請改用文字分享。");
+      if (!blob) return showAppAlert("⚠️ 結算圖產生失敗，請改用文字分享。");
       const safeName = String(activeSplitProject.value.name || "settlement")
         .replace(/[\\/:*?"<>|]/g, "-")
         .trim();
@@ -2919,13 +2952,13 @@ trackDeletion(id);
       if (payload) {
         try {
           await navigator.share(payload);
-          if (copied) alert("✅ 結算圖已直接分享（未存相簿），明細連結也已複製。若對話裡只出現圖片，請再貼上連結。");
+          if (copied) showAppAlert("✅ 結算圖已直接分享（未存相簿），明細連結也已複製。若對話裡只出現圖片，請再貼上連結。");
           return;
         } catch (e) {
           if (e && e.name === "AbortError") return;
         }
       }
-      if (!confirm("此裝置不支援直接分享圖片。明細連結已複製。\n要改為下載結算圖到相簿／下載資料夾嗎？按取消則不下載。")) return;
+      if (!await showAppConfirm("此裝置不支援直接分享圖片。明細連結已複製。\n要改為下載結算圖到相簿／下載資料夾嗎？按取消則不下載。")) return;
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -2934,7 +2967,7 @@ trackDeletion(id);
       link.click();
       document.body.removeChild(link);
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      alert(
+      showAppAlert(
         copied
           ? "✅ 結算圖已下載，明細連結也已複製。傳圖後請再貼上連結。"
           : "✅ 結算圖已下載，可手動傳到 LINE 或其他通訊軟體。",
@@ -2943,7 +2976,7 @@ trackDeletion(id);
 
     const shareGroupSettlement = async (format) => {
       if (!activeSplitProject.value) return;
-      if (!confirm("分享連結內含完整結算明細，拿到連結的人都能查看，且連結無法到期或撤銷。確定分享？")) return;
+      if (!await showAppConfirm("分享連結內含完整結算明細，拿到連結的人都能查看，且連結無法到期或撤銷。確定分享？")) return;
       const selectedFormat = format || "concise";
       closeShareOptions();
       let magicLink = "";
@@ -2956,7 +2989,7 @@ trackDeletion(id);
         } else magicLink = await generateMagicLink();
       } catch (e) {
         console.warn("產生分享連結失敗", e);
-        return alert("⚠️ 分享連結產生失敗，請再試一次。");
+        return showAppAlert("⚠️ 分享連結產生失敗，請再試一次。");
       }
       if (selectedFormat === "image") {
         await shareSettlementImage(magicLink, preparedBlob);
@@ -2964,7 +2997,7 @@ trackDeletion(id);
       }
       if (selectedFormat === "link") {
         const copied = await copyShareText(magicLink);
-        alert(
+        showAppAlert(
           copied
             ? "✅ 分享連結已複製至剪貼簿！"
             : "⚠️ 自動複製失敗，請再試一次或改用其他瀏覽器。",
@@ -3158,9 +3191,9 @@ trackDeletion(id);
       if (!activeSplitProject.value) return;
       activeSplitRecords.value.forEach((rec) => normalizeSplitRecordIntegers(rec));
       if (activeSplitProject.value.is_settled || hasGroupSettlementTx.value)
-        return alert("此專案已寫入帳本，請勿重複結算。");
+        return showAppAlert("此專案已寫入帳本，請勿重複結算。");
       if (!groupSettleLedgerForm.settleAcc)
-        return alert("請選擇結算轉帳收付款用的實體帳戶");
+        return showAppAlert("請選擇結算轉帳收付款用的實體帳戶");
 
       let myBalance = activeSplitBalances.value["我"] || 0;
       let myTotalPaid = 0;
@@ -3187,7 +3220,7 @@ trackDeletion(id);
       });
 
       if (myTotalPaid === 0 && myTotalExpense === 0)
-        return alert("您在此專案中沒有任何花費與代墊，無需寫入帳本。");
+        return showAppAlert("您在此專案中沒有任何花費與代墊，無需寫入帳本。");
 
       let txObj = {
         id: makeUniqueId("tx_gsp_"),
@@ -3246,15 +3279,15 @@ trackDeletion(id);
       autoBackup(true, true);
       updateCharts();
       refreshIcons();
-      alert("✅ 群組結算已成功完美認列至複式帳本！");
+      showAppAlert("✅ 群組結算已成功完美認列至複式帳本！");
     };
 
 
-    const unlockGroupSettlement = () => {
+    const unlockGroupSettlement = async () => {
       if (!activeSplitProject.value) return;
       const settlementTxs = (data.transactions || []).filter((tx) => isGroupSettlementTx(tx, activeSplitProject.value));
       if (!activeSplitProject.value.is_settled && !settlementTxs.length) return;
-      if (!confirm("解除結算會沖銷（刪除）已寫入帳本的群組結算明細，專案回到未結算可修改狀態。確定？")) return;
+      if (!await showAppConfirm("解除結算會沖銷（刪除）已寫入帳本的群組結算明細，專案回到未結算可修改狀態。確定？")) return;
       settlementTxs.forEach((tx) => trackDeletion(tx.id));
       const removeIds = new Set(settlementTxs.map((tx)=>tx.id));
       data.transactions = (data.transactions || []).filter((tx) => !(tx && removeIds.has(tx.id)));
@@ -3308,7 +3341,7 @@ trackDeletion(id);
       const SpeechRecognition =
         window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SpeechRecognition) {
-        return alert(
+        return showAppAlert(
           "⚠️ 您的瀏覽器不支援語音輸入功能。\n建議您改用 Chrome，或於 iOS 設定中開啟 Safari 相關權限。",
         );
       }
@@ -3421,7 +3454,7 @@ trackDeletion(id);
             errorMsg = "未偵測到聲音，請再按一次麥克風。";
           }
           stopVoiceRecognition();
-          if (event.error !== "aborted") alert("⚠️ " + errorMsg);
+          if (event.error !== "aborted") showAppAlert("⚠️ " + errorMsg);
         };
 
         recognition.onend = () => {
@@ -3432,7 +3465,7 @@ trackDeletion(id);
         recognition.start();
       } catch (e) {
         console.error("Speech Init Error:", e);
-        alert("⚠️ 語音系統初始化失敗，請確認設備權限或重新整理頁面。");
+        showAppAlert("⚠️ 語音系統初始化失敗，請確認設備權限或重新整理頁面。");
         isListening.value = false;
       }
     };
@@ -3530,7 +3563,7 @@ trackDeletion(id);
     };
     const applyEstimatedStockFee = () => {
       const fee = estimateStockFee();
-      if (fee === null) return alert("請先填成交股數與單價；目前只自動估算台股手續費與證交稅。");
+      if (fee === null) return showAppAlert("請先填成交股數與單價；目前只自動估算台股手續費與證交稅。");
       newTx.fee = fee;
       const tax = estimateStockTax();
       if (tax !== null) newTx.tax = tax;
@@ -3539,15 +3572,15 @@ trackDeletion(id);
     const applySettlementTotal = () => {
       const base = (Number(newTx.shares) || 0) * (Number(newTx.price) || 0);
       const total = Number(newTx.settlementTotal);
-      if (!(base > 0) || !(total > 0)) return alert("請先填成交股數、單價與實際交割總額。");
+      if (!(base > 0) || !(total > 0)) return showAppAlert("請先填成交股數、單價與實際交割總額。");
       if (newTx.investAction === "buy") {
-        if (total < base) return alert("買進交割總額小於成交金額，請確認股數、單價或總額。");
+        if (total < base) return showAppAlert("買進交割總額小於成交金額，請確認股數、單價或總額。");
         newTx.fee = Math.round((total - base) * 100) / 100;
       } else if (newTx.investAction === "sell") {
         if (!Number(newTx.tax)) { const estTax = estimateStockTax(); if (estTax !== null) newTx.tax = estTax; }
         const tax = Number(newTx.tax) || 0;
         const fee = base - tax - total;
-        if (fee < 0) return alert("賣出交割總額大於成交金額扣稅後金額，請確認資料。");
+        if (fee < 0) return showAppAlert("賣出交割總額大於成交金額扣稅後金額，請確認資料。");
         newTx.fee = Math.round(fee * 100) / 100;
       }
     };
@@ -3766,16 +3799,16 @@ trackDeletion(id);
 
     const saveEditAccount = () => {
       const accountName = String(editingAccount.name || "").trim();
-      if (!accountName) return alert("請輸入帳戶名稱");
+      if (!accountName) return showAppAlert("請輸入帳戶名稱");
       if ((data.accounts || []).some((a) => a && a.id !== editingAccount.id && String(a.name || "").trim().toLowerCase() === accountName.toLowerCase()))
-        return alert("已有相同名稱的帳戶或科目，請改用不同名稱");
+        return showAppAlert("已有相同名稱的帳戶或科目，請改用不同名稱");
       editingAccount.name = accountName;
       let acc = data.accounts.find((a) => a.id === editingAccount.id);
       if (acc && acc.type === "Liability") {
         let bd = Number(editingAccount.billingDay);
         let dd = editingAccount.paymentDueDay ? Number(editingAccount.paymentDueDay) : null;
         if (!Number.isInteger(bd) || bd < 1 || bd > 31 || (dd !== null && (!Number.isInteger(dd) || dd < 1 || dd > 31)))
-          return alert("結帳日與繳款日必須是 1 到 31 的整數");
+          return showAppAlert("結帳日與繳款日必須是 1 到 31 的整數");
       }
       if (acc) {
         acc.name = editingAccount.name;
@@ -3793,7 +3826,7 @@ trackDeletion(id);
       refreshIcons();
     };
 
-    const executeDeleteAccountFromModal = () => {
+    const executeDeleteAccountFromModal = async () => {
       let id = editingAccount.id;
 
       // 【新增】系統核心帳戶防刪保護
@@ -3810,7 +3843,7 @@ trackDeletion(id);
         "5103",
       ];
       if (systemReservedIds.includes(id)) {
-        alert(
+        showAppAlert(
           "⚠️ 此為系統核心保留帳戶（用於公款代墊、投資或折舊等進階功能），無法刪除！\n\n💡 若不想在畫面上看到它，請至「設定 > 分類與標籤」中將其停用/隱藏。",
         );
         return;
@@ -3819,10 +3852,10 @@ trackDeletion(id);
       const linkedTxCount = (data.transactions || []).filter((tx) => tx && [].concat(tx.debits || [], tx.credits || []).some((e) => e && e.account_id === id)).length;
       const linkedRefCount = (data.quick_entries || []).filter((q) => q && [q.subAccount,q.paymentAcc,q.fromAcc,q.toAcc].includes(id)).length + (data.loans || []).filter((l) => l && [l.liability_acc_id,l.deduct_account_id].includes(id)).length + (data.installments || []).filter((i) => i && [i.debit_acc,i.credit_acc].includes(id)).length;
       if (linkedTxCount) {
-        alert("⚠️ 該帳戶／分類已有 " + linkedTxCount + " 筆交易紀錄" + (linkedRefCount ? "，另有 " + linkedRefCount + " 個範本／貸款／分期連動" : "") + "，無法直接刪除。\n若不再使用，請至「設定 > 分類與標籤」中點選停用即可隱藏。");
+        showAppAlert("⚠️ 該帳戶／分類已有 " + linkedTxCount + " 筆交易紀錄" + (linkedRefCount ? "，另有 " + linkedRefCount + " 個範本／貸款／分期連動" : "") + "，無法直接刪除。\n若不再使用，請至「設定 > 分類與標籤」中點選停用即可隱藏。");
         return;
       }
-      if (confirm((linkedRefCount ? "⚠️ 此帳戶／分類仍被 " + linkedRefCount + " 個範本／貸款／分期使用，刪除後那些設定會失效。\n\n" : "") + "確定要永久刪除此帳戶嗎？此操作無法復原。")) {
+      if (await showAppConfirm((linkedRefCount ? "⚠️ 此帳戶／分類仍被 " + linkedRefCount + " 個範本／貸款／分期使用，刪除後那些設定會失效。\n\n" : "") + "確定要永久刪除此帳戶嗎？此操作無法復原。")) {
         trackDeletion(id); // 將帳戶 ID 寫入墓碑
         data.accounts = data.accounts.filter((a) => a && a.id !== id);
         showEditAccountModal.value = false;
@@ -3837,25 +3870,25 @@ trackDeletion(id);
     const addCustomCurrency = () => {
       let code = newCurrencyCode.value.toUpperCase().trim();
       if (!code || code.length !== 3)
-        return alert("請輸入3碼英文幣別 (如: EUR, GBP)");
-      if (data.currencyRates[code]) return alert("該幣別已經存在列表囉");
+        return showAppAlert("請輸入3碼英文幣別 (如: EUR, GBP)");
+      if (data.currencyRates[code]) return showAppAlert("該幣別已經存在列表囉");
       clearDeletedKey("rate:" + code);
       data.currencyRates[code] = 0;
       markObjectUpdated("currencyRates");
       newCurrencyCode.value = "";
       autoBackup(true, true);
-      alert("已新增幣別 " + code + "，請在下方填寫有效匯率；未填寫前，相關記帳會被阻擋，不會以 1:1 換算。");
+      showAppAlert("已新增幣別 " + code + "，請在下方填寫有效匯率；未填寫前，相關記帳會被阻擋，不會以 1:1 換算。");
     };
 
-    const deleteCustomCurrency = (code) => {
+    const deleteCustomCurrency = async (code) => {
       if (code === "USD" || code === "JPY" || code === "TWD")
-        return alert("系統預設幣別無法刪除");
+        return showAppAlert("系統預設幣別無法刪除");
       const usedByAccount = (data.accounts || []).some((acc) => acc && acc.currency === code);
       const usedByInvestment = (data.investments || []).some((inv) => inv && inv.currency === code);
       if (usedByAccount || usedByInvestment)
-        return alert("幣別 " + code + " 仍被帳戶或投資標的使用，不能刪除匯率，以免金額以 1:1 錯誤換算。");
+        return showAppAlert("幣別 " + code + " 仍被帳戶或投資標的使用，不能刪除匯率，以免金額以 1:1 錯誤換算。");
       if (
-        !confirm(
+        !await showAppConfirm(
           `確定要刪除幣別 ${code} 嗎？\n(注意：若有使用該幣別的帳戶，換算可能會受影響)`,
         )
       )
@@ -3888,7 +3921,7 @@ trackDeletion(id);
     const requireCurrencyRates = (codes) => {
       const missing = Array.from(new Set((codes || []).map((code) => String(code || "TWD").trim().toUpperCase()).filter((code) => code && code !== "TWD" && !currencyRateValue(code))));
       if (missing.length) {
-        alert("⚠️ 幣別 " + missing.join("、") + " 尚未設定有效匯率，已取消入帳，避免以 1:1 錯誤換算。請先到設定填寫匯率或執行雲端更新。");
+        showAppAlert("⚠️ 幣別 " + missing.join("、") + " 尚未設定有效匯率，已取消入帳，避免以 1:1 錯誤換算。請先到設定填寫匯率或執行雲端更新。");
         return false;
       }
       return true;
@@ -3940,13 +3973,13 @@ trackDeletion(id);
         }
         try { localStorage.setItem(stampKey, today); } catch (e) {}
         if (!silent) {
-          alert(updatedCount > 0
+          showAppAlert(updatedCount > 0
             ? "✅ 外幣匯率已更新 " + updatedCount + " 個幣別。" + (unsupported.length ? "\n以下幣別來源不支援，已保留原設定：" + unsupported.join("、") : "")
             : "匯率已是最新，未變更。" + (unsupported.length ? "\n以下幣別來源不支援，已保留原設定：" + unsupported.join("、") : ""));
         }
         return true;
       } catch (e) {
-        if (!silent) alert("⚠️ 無法更新匯率（連線或資料來源異常），已保留原匯率，請稍後再試。");
+        if (!silent) showAppAlert("⚠️ 無法更新匯率（連線或資料來源異常），已保留原匯率，請稍後再試。");
         return false;
       } finally { fxUpdateInFlight = false; }
     };
@@ -5409,7 +5442,7 @@ return groups;
       if (!rec || !rec.id) return;
       const month = getLocalISODate().substring(0, 7);
       const already = (data.transactions || []).some((tx) => tx && tx.recurring_id === rec.id && String(tx.date || "").substring(0, 7) === month);
-      if (already) { alert("本月這筆週期排程已經記過了，避免重複記帳。"); return; }
+      if (already) { showAppAlert("本月這筆週期排程已經記過了，避免重複記帳。"); return; }
       switchEntryMode(rec.type === "income" ? "income" : rec.type === "transfer" ? "transfer" : "expense");
       const catAcc = (data.accounts || []).find((a) => a && a.id === rec.category_acc);
       newTx.date = getLocalISODate(); newTx.amount = Number(rec.amount) || null;
@@ -5661,11 +5694,11 @@ return groups;
       return "text-slate-700 dark:text-slate-300";
     };
 
-     const applyQuickTag = (tag) => {
+     const applyQuickTag = async (tag) => {
 const cleanTag = String(tag || "").replace(/#/g, "").trim();
 if (!cleanTag) return;
 const splitProj = (data.split_projects || []).find((p) => p && !p.is_settled && String(p.name || "").replace(/\s+/g, "") === cleanTag);
-if (splitProj && confirm("「" + splitProj.name + "」是分帳群組，需要先付者與成員分攤欄位。要轉到分帳專案記代墊嗎？按取消只加標籤做統計，不進分帳結算。")) {
+if (splitProj && await showAppConfirm("「" + splitProj.name + "」是分帳群組，需要先付者與成員分攤欄位。要轉到分帳專案記代墊嗎？按取消只加標籤做統計，不進分帳結算。")) {
   activeSplitProjectId.value = splitProj.id;
   openGroupSplitCenter();
   initGroupSplitRecordForm();
@@ -5739,7 +5772,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
     };
     try {
       if (window.Worker) {
-        reportWorker = new Worker("./worker.js?v=1.1.130");
+        reportWorker = new Worker("./worker.js?v=1.1.131");
         reportWorker.onmessage = (e) => {
           const msg = e.data || {};
           if (Number(msg.reqId) !== reportReqId) return;
@@ -5810,7 +5843,13 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
     });
 
     watch([entryMode, () => newTx.loanId, () => newTx.paymentAcc, () => newTx.amount, () => newTx.subAccount, () => newTx.fromAcc, () => newTx.toAcc, () => newTx.symbol, () => newTx.shares, () => newTx.price], () => { txError.value = ""; });
-    const submitTransaction = () => {
+    let submitInFlight = false;
+    const submitTransaction = async () => {
+      if (submitInFlight) return;
+      submitInFlight = true;
+      try { return await submitTransactionInner(); } finally { submitInFlight = false; }
+    };
+    const submitTransactionInner = async () => {
       if (!isValidDateString(newTx.date)) return (txError.value = "日期無效，請重新選擇日期");
       txError.value = "";
       if (entryMode.value !== "invest" && (!isFinite(Number(newTx.amount)) || Number(newTx.amount) <= 0))
@@ -5884,7 +5923,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
           if (b && b.spent + baseAmt > b.limit) warnings.push("超過預算：「" + cat + "」預算 $" + displayAmount(b.limit) + "，加上這筆後會超過 $" + displayAmount(b.spent + baseAmt - b.limit) + "。");
           else if (b && b.limit > 0 && b.spent + baseAmt >= b.limit * 0.9) warnings.push("預算快用完：「" + cat + "」加上這筆後已用 " + Math.round((b.spent + baseAmt) / b.limit * 100) + "%，只剩 $" + displayAmount(Math.max(0,b.limit - b.spent - baseAmt)) + "。");
         }
-        if (warnings.length && !confirm("請確認這筆記帳\n\n• " + warnings.join("\n• ") + "\n\n按「確定」仍要記帳，按「取消」取消修改。")) return;
+        if (warnings.length && !await showAppConfirm("請確認這筆記帳\n\n• " + warnings.join("\n• ") + "\n\n按「確定」仍要記帳，按「取消」取消修改。")) return;
       }
       let extractedTags = [];
       let tagMatches = (newTx.desc || "").match(/#\S+/g);
@@ -6088,11 +6127,11 @@ id: makeUniqueId("tx_"),
             if ((Number(newTx.shares) || 0) > available + 0.000001) return (txError.value = "賣出日期當下庫存不足（當時約 " + available + " 股），請檢查買進／賣出日期");
           }
           if ((newTx.investAction === "dividend" || newTx.investAction === "stock_dividend") && sym && (!holding || !(Number(holding.shares) > 0))) {
-            if (!confirm("目前無此持股（" + sym + "）。仍要記錄這筆" + (newTx.investAction === "dividend" ? "配息" : "配股") + "嗎？")) return;
+            if (!await showAppConfirm("目前無此持股（" + sym + "）。仍要記錄這筆" + (newTx.investAction === "dividend" ? "配息" : "配股") + "嗎？")) return;
           }
           if (newTx.investAction === "dividend" && sym) {
             const dup = (data.transactions || []).some((tx) => tx && tx.invest_action === "dividend" && normalizeStockSymbol(tx.invest_symbol) === sym && tx.date === newTx.date && Math.abs(txBaseAmount(tx) - (Number(newTx.amount) || 0)) < 0.01);
-            if (dup && !confirm("疑似重複配息：同日已有相同股票與金額的配息。仍要再記一筆嗎？")) return;
+            if (dup && !await showAppConfirm("疑似重複配息：同日已有相同股票與金額的配息。仍要再記一筆嗎？")) return;
           }
         }
         // [修復] 將投資區塊的子判斷式改為正常的 if/else，移除錯亂的結尾大括號
@@ -6338,7 +6377,7 @@ id: makeUniqueId("tx_"),
 
     const switchBook = async (targetId) => {
       if (encryptedBackupLocked.value || !dataLoaded.value || !hasPinSession()) {
-        return alert("⚠️ 本機加密備份尚未解鎖，已取消切換帳本，避免覆寫原備份。");
+        return showAppAlert("⚠️ 本機加密備份尚未解鎖，已取消切換帳本，避免覆寫原備份。");
       }
       let newId = currentBookId.value;
       if (targetId && targetId.target && targetId.target.value) {
@@ -6359,14 +6398,14 @@ id: makeUniqueId("tx_"),
           decryptedStr = await decryptBookData(backup);
         }
         if (!decryptedStr) {
-          return alert(CryptoUtils.isUnsupportedEncryptedPayload(backup)
+          return showAppAlert(CryptoUtils.isUnsupportedEncryptedPayload(backup)
             ? "⚠️ 目標帳本是本版不支援的舊版加密格式，已保留目前帳本與原備份。可刪除該測試帳本，或重置後匯入 JSON。"
             : "⚠️ 目標帳本備份無法解密，已保留目前帳本與原備份。請確認 PIN 或使用救援碼。");
         }
         try {
           targetData = JSON.parse(decryptedStr);
         } catch (e) {
-          return alert("⚠️ 目標帳本備份格式異常，已保留目前帳本與原備份。");
+          return showAppAlert("⚠️ 目標帳本備份格式異常，已保留目前帳本與原備份。");
         }
       }
 
@@ -6399,17 +6438,17 @@ id: makeUniqueId("tx_"),
 
     const createNewBook = () => {
       if (encryptedBackupLocked.value || !dataLoaded.value)
-        return alert("⚠️ 本機加密備份尚未解鎖，不能建立或切換帳本。");
+        return showAppAlert("⚠️ 本機加密備份尚未解鎖，不能建立或切換帳本。");
       showNewBookModal.value = true;
     };
 
     const submitNewBook = () => {
       if (encryptedBackupLocked.value || !dataLoaded.value)
-        return alert("⚠️ 本機加密備份尚未解鎖，不能建立或切換帳本。");
+        return showAppAlert("⚠️ 本機加密備份尚未解鎖，不能建立或切換帳本。");
       const bookName = String(newBookName.value || "").trim();
-      if (!bookName) return alert("請輸入帳本名稱");
+      if (!bookName) return showAppAlert("請輸入帳本名稱");
       if ((settings.booksIndex || []).some((b) => b && String(b.name || "").trim().toLowerCase() === bookName.toLowerCase()))
-        return alert("已有相同名稱的帳本，請改用不同名稱");
+        return showAppAlert("已有相同名稱的帳本，請改用不同名稱");
       newBookName.value = bookName;
       let newId = makeUniqueId("book_");
       settings.booksIndex.push({ id: newId, name: newBookName.value });
@@ -6420,14 +6459,14 @@ id: makeUniqueId("tx_"),
       showNewBookModal.value = false;
     };
 
-    const deleteBook = (targetId) => {
+    const deleteBook = async (targetId) => {
       if (encryptedBackupLocked.value || !dataLoaded.value)
-        return alert("⚠️ 本機加密備份尚未解鎖，不能刪除帳本。");
+        return showAppAlert("⚠️ 本機加密備份尚未解鎖，不能刪除帳本。");
       if (settings.booksIndex.length <= 1) {
-        return alert("系統至少須保留一個帳本，無法刪除！");
+        return showAppAlert("系統至少須保留一個帳本，無法刪除！");
       }
       if (
-        !confirm("確定要永久刪除此帳本及其所有本機儲存紀錄？此操作無法復原！\n\n注意：Google Drive 上的備份檔不會自動刪除，如需刪除請到 Drive 手動處理；本機收據圖片會一併清除。")
+        !await showAppConfirm("確定要永久刪除此帳本及其所有本機儲存紀錄？此操作無法復原！\n\n注意：Google Drive 上的備份檔不會自動刪除，如需刪除請到 Drive 手動處理；本機收據圖片會一併清除。")
       )
         return;
 
@@ -6455,7 +6494,7 @@ id: makeUniqueId("tx_"),
         const fallbackBookId = settings.booksIndex[0].id; currentBookId.value = fallbackBookId; settings.currentBookId = fallbackBookId; saveSettings(false); window.location.reload(true);
       } else {
         saveSettings(false);
-        alert("✅ 帳本刪除成功");
+        showAppAlert("✅ 帳本刪除成功");
       }
     };
 
@@ -6503,18 +6542,18 @@ id: makeUniqueId("tx_"),
 hasDownloadedBackup.value = !!(await exportData());
 };
 
-    const executeRollover = () => {
-      if (encryptedBackupLocked.value || !dataLoaded.value) return alert("⚠️ 本機加密備份尚未解鎖，不能執行封存。");
+    const executeRollover = async () => {
+      if (encryptedBackupLocked.value || !dataLoaded.value) return showAppAlert("⚠️ 本機加密備份尚未解鎖，不能執行封存。");
       if ((data.transactions || []).some((tx) => tx && tx.rollover_overlap_conflict))
-        return alert("⚠️ 偵測到兩台裝置封存來源部分重疊，共同明細可能重複計算。已阻擋再次封存，請先匯出 JSON 備份，停用第二台裝置記帳，並以單一裝置的正確備份還原後再處理。");
-      if (!hasDownloadedBackup.value) return alert("請先下載備份檔！");
-      if (!rolloverDate.value) return alert("請選擇切帳基準日！");
+        return showAppAlert("⚠️ 偵測到兩台裝置封存來源部分重疊，共同明細可能重複計算。已阻擋再次封存，請先匯出 JSON 備份，停用第二台裝置記帳，並以單一裝置的正確備份還原後再處理。");
+      if (!hasDownloadedBackup.value) return showAppAlert("請先下載備份檔！");
+      if (!rolloverDate.value) return showAppAlert("請選擇切帳基準日！");
       const cutoffDate = rolloverDate.value;
       if (cutoffDate >= getLocalISODate())
-        return alert("切帳基準日必須早於今天，避免建立未來日期的期初結轉，已取消封存。");
+        return showAppAlert("切帳基準日必須早於今天，避免建立未來日期的期初結轉，已取消封存。");
       const oldTxs = data.transactions.filter((tx) => tx && tx.date <= cutoffDate);
       const newTxs = data.transactions.filter((tx) => tx && tx.date > cutoffDate);
-      if (oldTxs.length === 0) return alert("該日期前沒有任何明細可結轉！");
+      if (oldTxs.length === 0) return showAppAlert("該日期前沒有任何明細可結轉！");
       let preview = rolloverPreview.value;
       let warning = "將刪除 " + cutoffDate + "（含）以前 " + oldTxs.length + " 筆明細（個人 " + preview.personalCount + " 筆、家庭 " + preview.familyCount + " 筆" + (preview.otherCount ? "、其他歸屬 " + preview.otherCount + " 筆" : "") + "），保留 " + newTxs.length + " 筆，並依歸屬分別建立期初結轉。帳戶餘額與淨值應保持不變。";
       if (preview.archiveYears) warning += "\n封存年份：" + preview.archiveYears + "。";
@@ -6522,7 +6561,7 @@ hasDownloadedBackup.value = !!(await exportData());
       warning += "\n請確認已下載 JSON 備份，清除後無法自動還原。";
       if (preview.removesAll)
         warning += "\n\n⚠️ 這會刪除全部歷史明細，只留下期初結轉。";
-      if (!confirm(warning + "\n\n確定執行？")) return;
+      if (!await showAppConfirm(warning + "\n\n確定執行？")) return;
 
       // 結轉前攔截歷史配息：明確標的固化至 base_dividend（含已賣出標的）；
       // 無標的或標的已刪除者封存於 archived_dividends_by_symbol，不誤歸其他股票也不遺失。
@@ -6745,20 +6784,20 @@ hasDownloadedBackup.value = !!(await exportData());
       showRolloverModal.value = false;
       autoBackup(true, true);
       updateCharts();
-      alert(`✅ 結轉成功！已清除 ${cutoffDate} (含) 之前的 ${oldTxs.length} 筆歷史明細，並建立 ${rolloverTxs.length} 筆個人與家庭期初結轉。` + (archivedSplitIds.size ? `另清除 ${archivedSplitIds.size} 個已結算分帳專案。` : "") + (archivedPersonalIds.size ? `另清除 ${archivedPersonalIds.size} 個已結束個人專案。` : ""));
+      showAppAlert(`✅ 結轉成功！已清除 ${cutoffDate} (含) 之前的 ${oldTxs.length} 筆歷史明細，並建立 ${rolloverTxs.length} 筆個人與家庭期初結轉。` + (archivedSplitIds.size ? `另清除 ${archivedSplitIds.size} 個已結算分帳專案。` : "") + (archivedPersonalIds.size ? `另清除 ${archivedPersonalIds.size} 個已結束個人專案。` : ""));
     };
     const submitNewAssetAccount = () => {
       const accountName = String(newAssetAcc.name || "").trim();
-      if (!accountName) return alert("請輸入帳戶名稱");
+      if (!accountName) return showAppAlert("請輸入帳戶名稱");
       if ((data.accounts || []).some((a) => a && String(a.name || "").trim().toLowerCase() === accountName.toLowerCase()))
-        return alert("已有相同名稱的帳戶或科目，請改用不同名稱");
+        return showAppAlert("已有相同名稱的帳戶或科目，請改用不同名稱");
       newAssetAcc.name = accountName;
       if (newAssetAcc.billingDay !== null && newAssetAcc.billingDay !== "" && newAssetAcc.billingDay !== undefined &&
           (!Number.isInteger(Number(newAssetAcc.billingDay)) || Number(newAssetAcc.billingDay) < 1 || Number(newAssetAcc.billingDay) > 31))
-        return alert("結帳日必須是 1 到 31 的整數");
+        return showAppAlert("結帳日必須是 1 到 31 的整數");
       if (newAssetAcc.paymentDueDay &&
           (!Number.isInteger(Number(newAssetAcc.paymentDueDay)) || Number(newAssetAcc.paymentDueDay) < 1 || Number(newAssetAcc.paymentDueDay) > 31))
-        return alert("繳款日必須是 1 到 31 的整數");
+        return showAppAlert("繳款日必須是 1 到 31 的整數");
       let finalType =
         newAssetAcc.name.includes("信用卡") ||
         newAssetAcc.name.includes("欠款") ||
@@ -6814,7 +6853,7 @@ hasDownloadedBackup.value = !!(await exportData());
       autoBackup(true, true);
       updateCharts();
       refreshIcons();
-      alert("✅ 帳戶建立成功！");
+      showAppAlert("✅ 帳戶建立成功！");
       newAssetAcc.icon = "";
       newAssetAcc.billingDay = 1;
       newAssetAcc.paymentDueDay = null;
@@ -6829,9 +6868,9 @@ hasDownloadedBackup.value = !!(await exportData());
         tx.is_reimbursed ||
         tx.auto_generated
       )
-        return alert("特殊狀態明細無法直接編輯。");
-      if (String(tx.id || "").startsWith("tx_gsp_") || tx.split_project_id) return alert("已結算分帳明細不可直接編輯，請先到分帳專案解除結算。");
-      if (tx.loan_init_id) return alert("貸款建立明細不可直接編輯，避免負債與還款紀錄脫節。");
+        return showAppAlert("特殊狀態明細無法直接編輯。");
+      if (String(tx.id || "").startsWith("tx_gsp_") || tx.split_project_id) return showAppAlert("已結算分帳明細不可直接編輯，請先到分帳專案解除結算。");
+      if (tx.loan_init_id) return showAppAlert("貸款建立明細不可直接編輯，避免負債與還款紀錄脫節。");
 
       editingTx.id = tx.id;
       editingTx.date = tx.date;
@@ -6864,25 +6903,25 @@ hasDownloadedBackup.value = !!(await exportData());
     };
 
     const saveEditTx = () => {
-      if (!isValidDateString(editingTx.date)) return alert("日期無效，請重新選擇日期");
+      if (!isValidDateString(editingTx.date)) return showAppAlert("日期無效，請重新選擇日期");
       let tx = data.transactions.find((t) => t && t.id === editingTx.id);
       if (!tx) return;
-      if (String(tx.id || "").startsWith("tx_gsp_") || tx.split_project_id) return alert("已結算分帳明細不可直接編輯，請先解除結算。");
-      if (tx.loan_init_id) return alert("貸款建立明細不可直接編輯。");
+      if (String(tx.id || "").startsWith("tx_gsp_") || tx.split_project_id) return showAppAlert("已結算分帳明細不可直接編輯，請先解除結算。");
+      if (tx.loan_init_id) return showAppAlert("貸款建立明細不可直接編輯。");
       const isStockDividendEdit = tx.invest_action === "stock_dividend";
       if (!isFinite(Number(editingTx.amount)) || Number(editingTx.amount) < 0 || (!isStockDividendEdit && tx.invest_action !== "sell" && Number(editingTx.amount) <= 0) || (isStockDividendEdit && Number(editingTx.amount) <= 0))
-        return alert(isStockDividendEdit ? "配股股數必須大於 0" : "金額不可為負數");
+        return showAppAlert(isStockDividendEdit ? "配股股數必須大於 0" : "金額不可為負數");
       let newBaseAmt = Number(editingTx.amount) || 0;
       let refundedAmt = Number(tx.refunded_amount) || 0;
       let reimbursedAmt = Number(tx.reimbursed_amount) || 0;
       if (!isStockDividendEdit && newBaseAmt + 0.005 < refundedAmt)
-        return alert("編輯後金額不可低於已退款金額 " + refundedAmt);
+        return showAppAlert("編輯後金額不可低於已退款金額 " + refundedAmt);
       if (!isStockDividendEdit && newBaseAmt + 0.005 < reimbursedAmt)
-        return alert("編輯後金額不可低於已報銷金額 " + reimbursedAmt);
+        return showAppAlert("編輯後金額不可低於已報銷金額 " + reimbursedAmt);
       if ((refundedAmt > 0 || reimbursedAmt > 0) &&
           ((editingTx.scope && editingTx.scope !== tx.scope) ||
            (tx.debits && tx.debits.length === 1 && editingTx.debitAcc && editingTx.debitAcc !== tx.debits[0].account_id)))
-        return alert("已有退款／報銷的明細不可直接變更歸屬或支出科目，請先刪除退款／報銷紀錄");
+        return showAppAlert("已有退款／報銷的明細不可直接變更歸屬或支出科目，請先刪除退款／報銷紀錄");
 
       const oldContributions = Array.isArray(tx.savings_goal_contributions)
         ? JSON.parse(JSON.stringify(tx.savings_goal_contributions)) : null;
@@ -6974,7 +7013,7 @@ tx.scope = editingTx.scope;
         const interestEntry = (tx.debits || []).find((e) => e.account_id === "5103");
         const principalEntry = (tx.debits || []).find((e) => e.account_id !== "5103" && e.account_id !== "1104");
         const fixedInterest = interestEntry ? Number(interestEntry.amount) || 0 : 0;
-        if (newBaseAmt < fixedInterest) return alert("還款總額不可低於當期利息 $" + fixedInterest);
+        if (newBaseAmt < fixedInterest) return showAppAlert("還款總額不可低於當期利息 $" + fixedInterest);
         if (principalEntry) principalEntry.amount = Math.max(0, newBaseAmt - fixedInterest);
         tx.debits = (tx.debits || []).filter((e) => (Number(e.amount) || 0) > 0 || e.account_id === "5103");
         scaleEntries(tx.credits);
@@ -7070,7 +7109,7 @@ tx.scope = editingTx.scope;
       editTxModal.value = false;
       autoBackup(true, true);
       updateCharts();
-      alert("✅ 明細修改成功");
+      showAppAlert("✅ 明細修改成功");
     };
 
     const viewInstallmentDetails = (tx) => {
@@ -7108,15 +7147,15 @@ tx.scope = editingTx.scope;
     const submitRefund = () => {
       if (!activeRefundTx.value) return;
       if (refundData.amount <= 0 || refundData.amount > refundData.maxAmount)
-        return alert("輸入金額無效或大於可退餘額");
-      if (!refundData.account) return alert("請選擇退款入帳帳戶");
+        return showAppAlert("輸入金額無效或大於可退餘額");
+      if (!refundData.account) return showAppAlert("請選擇退款入帳帳戶");
       let expenseEntries = (activeRefundTx.value.debits || []).filter((d) => {
         let a = (data.accounts || []).find((ac) => ac && ac.id === d.account_id);
         return a && a.type === "Expense" && Number(d.amount) > 0;
       });
       if (!expenseEntries.length && activeRefundTx.value.debits && activeRefundTx.value.debits[0])
         expenseEntries = [activeRefundTx.value.debits[0]];
-      if (!expenseEntries.length) return alert("無法解析原始支出科目");
+      if (!expenseEntries.length) return showAppAlert("無法解析原始支出科目");
       let alreadyByAccount = {};
       (data.transactions || []).forEach((item) => {
         if (item && item.is_refund && item.ref_tx_id === activeRefundTx.value.id)
@@ -7128,7 +7167,7 @@ tx.scope = editingTx.scope;
         account_id: d.account_id,
         remaining: Math.max(0, (Number(d.amount) || 0) - (alreadyByAccount[d.account_id] || 0)),
       })).filter((item) => item.remaining > 0);
-      if (!remainingEntries.length) return alert("此明細已無可退餘額");
+      if (!remainingEntries.length) return showAppAlert("此明細已無可退餘額");
       let remainingTotal = remainingEntries.reduce((sum, item) => sum + item.remaining, 0);
       let allocated = 0;
       let refundCredits = remainingEntries.map((item, idx) => {
@@ -7193,7 +7232,7 @@ tx.scope = editingTx.scope;
       closeRefundModal();
       autoBackup(true, true);
       updateCharts();
-      alert("✅ 退款沖銷成功！");
+      showAppAlert("✅ 退款沖銷成功！");
     };
 
     const openReimburseModal = (tx) => {
@@ -7211,12 +7250,12 @@ tx.scope = editingTx.scope;
     };
     const submitReimburse = () => {
       if (!activeReimburseTx.value || !reimburseData.account)
-        return alert("請選擇入帳帳戶");
+        return showAppAlert("請選擇入帳帳戶");
       if (
         reimburseData.amount <= 0 ||
         reimburseData.amount > reimburseData.maxAmount
       )
-        return alert("報銷金額無效或大於可報銷餘額");
+        return showAppAlert("報銷金額無效或大於可報銷餘額");
       reimburseTx(
         activeReimburseTx.value,
         reimburseData.account,
@@ -7241,7 +7280,7 @@ tx.scope = editingTx.scope;
       }
       autoBackup(true, true);
       updateCharts();
-      alert("✅ 報銷沖銷成功！");
+      showAppAlert("✅ 報銷沖銷成功！");
     };
 
     // ==========================================
@@ -7286,11 +7325,11 @@ tx.scope = editingTx.scope;
       if (!state) return;
       if (state.kind === "created") {
         const current = (data.transactions || []).find((tx) => tx && tx.id === state.tx.id);
-        if (!current || JSON.stringify(current) !== JSON.stringify(state.tx)) { alert("這筆資料已變更，為避免覆蓋新資料，取消復原。"); dismissUndo(); return; }
+        if (!current || JSON.stringify(current) !== JSON.stringify(state.tx)) { showAppAlert("這筆資料已變更，為避免覆蓋新資料，取消復原。"); dismissUndo(); return; }
         data.transactions = data.transactions.filter((tx) => tx && tx.id !== state.tx.id);
         trackDeletion(state.tx.id);
       } else if (state.kind === "deleted") {
-        if ((data.transactions || []).some((tx) => tx && tx.id === state.tx.id)) { alert("這筆明細已存在，取消復原。"); dismissUndo(); return; }
+        if ((data.transactions || []).some((tx) => tx && tx.id === state.tx.id)) { showAppAlert("這筆明細已存在，取消復原。"); dismissUndo(); return; }
         data.deleted_ids = (data.deleted_ids || []).filter((id) => id !== state.tx.id);
         if (data.deleted_id_times) delete data.deleted_id_times[state.tx.id];
         const restored = cloneForUndo(state.tx);
@@ -7301,17 +7340,17 @@ tx.scope = editingTx.scope;
       autoBackup(true, true);
       updateCharts();
     };
-    const deleteTransaction = (id, skipConfirm) => {
+    const deleteTransaction = async (id, skipConfirm) => {
       if (
         !skipConfirm &&
-        !confirm("確定刪除？此操作將連動還原相關庫存或排程狀態（若有）。")
+        !await showAppConfirm("確定刪除？此操作將連動還原相關庫存或排程狀態（若有）。")
       )
         return false;
       let idx = data.transactions.findIndex((t) => t && t.id === id);
       if (idx === -1) return false;
       let tx = data.transactions[idx];
       if (tx && (tx.is_rollover_opening || String(tx.id || "").startsWith("tx_rollover_"))) {
-        if (!confirm("⚠️ 這是封存舊資料建立的期初結轉分錄，刪除後帳戶餘額與淨值將失衡，且舊明細不會自動回來。仍要永久刪除？"))
+        if (!await showAppConfirm("⚠️ 這是封存舊資料建立的期初結轉分錄，刪除後帳戶餘額與淨值將失衡，且舊明細不會自動回來。仍要永久刪除？"))
           return false;
       }
 
@@ -7320,7 +7359,7 @@ tx.scope = editingTx.scope;
         (item.is_refund || String(item.id || "").startsWith("tx_reimb_")),
       );
       if (linkedReversals.length && !skipConfirm &&
-          !confirm("此明細有 " + linkedReversals.length + " 筆退款／報銷紀錄，將一併刪除，避免留下孤兒沖銷。確定繼續？"))
+          !await showAppConfirm("此明細有 " + linkedReversals.length + " 筆退款／報銷紀錄，將一併刪除，避免留下孤兒沖銷。確定繼續？"))
         return false;
 
       if (tx && tx.invest_symbol && ["buy", "init", "stock_dividend"].includes(tx.invest_action)) {
@@ -7340,15 +7379,15 @@ tx.scope = editingTx.scope;
           }
         });
         if (wouldGoNegative || availableShares < -0.000001)
-          return alert("⚠️ 此買進／建倉／配股明細後面已有賣出紀錄，直接刪除會讓持股與已實現損益脫節。請先刪除或修正後續賣出明細，再刪除這一筆。") || false;
+          return showAppAlert("⚠️ 此買進／建倉／配股明細後面已有賣出紀錄，直接刪除會讓持股與已實現損益脫節。請先刪除或修正後續賣出明細，再刪除這一筆。") || false;
       }
 
       if (tx && tx.loan_init_id) {
         const repayCount = (data.transactions || []).filter((item) => item && item.loan_id === tx.loan_init_id).length;
-        if (repayCount > 0) return alert("⚠️ 此貸款已有 " + repayCount + " 筆還款紀錄，不能只刪除貸款建立明細，否則會留下孤兒還款。請先刪除還款紀錄，或保留貸款。") || false;
+        if (repayCount > 0) return showAppAlert("⚠️ 此貸款已有 " + repayCount + " 筆還款紀錄，不能只刪除貸款建立明細，否則會留下孤兒還款。請先刪除還款紀錄，或保留貸款。") || false;
       }
       if (tx && (String(tx.id || "").startsWith("tx_gsp_") || tx.split_project_id) && !skipConfirm) {
-        if (!confirm("這是已結算分帳明細，刪除後專案會回到未結算。確定刪除？")) return false;
+        if (!await showAppConfirm("這是已結算分帳明細，刪除後專案會回到未結算。確定刪除？")) return false;
       }
       // [Phase 3] 將此明細 ID 寫入墓碑防雲端覆蓋復活
       if (typeof trackDeletion === "function") trackDeletion(id);
@@ -7514,7 +7553,7 @@ tx.scope = editingTx.scope;
         tx.is_reimbursed ||
         tx.auto_generated
       ) {
-        return alert("特殊狀態或系統自動生成的明細，不支援直接複製。");
+        return showAppAlert("特殊狀態或系統自動生成的明細，不支援直接複製。");
       }
 
       newTx.currency = "TWD";
@@ -7617,7 +7656,7 @@ tx.scope = editingTx.scope;
           );
           if (bankAcc) newTx.paymentAcc = bankAcc.id;
         } else {
-          alert("找不到「本薪」科目，請先於設定中建立。");
+          showAppAlert("找不到「本薪」科目，請先於設定中建立。");
         }
         return;
       }
@@ -7652,7 +7691,7 @@ tx.scope = editingTx.scope;
             if (cashAcc) newTx.paymentAcc = cashAcc.id;
           }
         } else {
-          alert(`找不到「${targetSubName}」科目，請先於設定中建立。`);
+          showAppAlert(`找不到「${targetSubName}」科目，請先於設定中建立。`);
         }
       }
     };
@@ -7789,7 +7828,7 @@ tx.scope = editingTx.scope;
         if (navigator.vibrate) navigator.vibrate(200);
         stopScanner();
         setTimeout(() => {
-          alert(`✅ 發票掃描成功！\n\n日期：${parsed.invoiceDate}\n金額：$${parsed.totalAmount}` + (inferredCategory && inferredCategory.categoryName ? `\n分類：${inferredCategory.categoryName}` : ""));
+          showAppAlert(`✅ 發票掃描成功！\n\n日期：${parsed.invoiceDate}\n金額：$${parsed.totalAmount}` + (inferredCategory && inferredCategory.categoryName ? `\n分類：${inferredCategory.categoryName}` : ""));
         }, 100);
         return true;
       }
@@ -8787,12 +8826,12 @@ tx.scope = editingTx.scope;
       return { source: t.name, count: t.count, target: candidates.length === 1 ? candidates[0].name : base, needsTarget: candidates.length !== 1 };
     }).filter(Boolean));
     const applyStackedTagSuggestion = (s) => { if (!s) return; mergeTagSource.value = s.source; mergeTagTarget.value = s.needsTarget ? "" : s.target; };
-    const mergeTagsManually = () => {
+    const mergeTagsManually = async () => {
       const source = String(mergeTagSource.value || "").replace(/#/g, "").trim();
       const target = String(mergeTagTarget.value || "").replace(/#/g, "").trim();
-      if (!source || !target) return alert("請先選擇要合併的來源標籤與目標標籤。");
-      if (source === target) return alert("來源與目標是同一個標籤，不需要合併。");
-      if (!confirm("確定把標籤「#" + source + "」全部合併到「#" + target + "」？明細、範本與快捷標籤都會一起更新，無法自動還原。")) return;
+      if (!source || !target) return showAppAlert("請先選擇要合併的來源標籤與目標標籤。");
+      if (source === target) return showAppAlert("來源與目標是同一個標籤，不需要合併。");
+      if (!await showAppConfirm("確定把標籤「#" + source + "」全部合併到「#" + target + "」？明細、範本與快捷標籤都會一起更新，無法自動還原。")) return;
       let changed = 0;
       (data.transactions || []).forEach((tx) => {
         if (!tx) return;
@@ -8830,12 +8869,12 @@ tx.scope = editingTx.scope;
       // 1. 寬鬆驗證：只強制要求名稱與金額上限
       projectBudgetForm.name = String(projectBudgetForm.name || "").trim();
       if (!projectBudgetForm.name || !isFinite(Number(projectBudgetForm.limit)) || Number(projectBudgetForm.limit) <= 0) {
-        return alert("請填妥專案名稱與大於 0 的預算總額上限！");
+        return showAppAlert("請填妥專案名稱與大於 0 的預算總額上限！");
       }
       if ((projectBudgetForm.startDate && !isValidDateString(projectBudgetForm.startDate)) || (projectBudgetForm.endDate && !isValidDateString(projectBudgetForm.endDate)))
-        return alert("專案日期無效，請重新選擇日期");
+        return showAppAlert("專案日期無效，請重新選擇日期");
       if (projectBudgetForm.startDate && projectBudgetForm.endDate && projectBudgetForm.startDate > projectBudgetForm.endDate)
-        return alert("專案結束日期不可早於開始日期！");
+        return showAppAlert("專案結束日期不可早於開始日期！");
 
       // 2. 絕對防呆：確保陣列結構存在
       if (!data.project_budgets) data.project_budgets = [];
@@ -8844,11 +8883,11 @@ tx.scope = editingTx.scope;
       let tagClean = (projectBudgetForm.tag || projectBudgetForm.name)
         .replace(/#/g, "")
         .trim();
-      if (!tagClean) return alert("請填寫專案標籤");
+      if (!tagClean) return showAppAlert("請填寫專案標籤");
       if ((data.project_budgets || []).some((p) => p && p.id !== editingProjectId.value && String(p.name || "").trim().toLowerCase() === projectBudgetForm.name.toLowerCase()))
-        return alert("已有相同名稱的專案，請改用不同名稱");
+        return showAppAlert("已有相同名稱的專案，請改用不同名稱");
       if ((data.project_budgets || []).some((p) => p && p.id !== editingProjectId.value && String(p.tag || "").replace(/#/g, "").trim() === tagClean))
-        return alert("已有相同標籤的專案，請改用不同標籤，避免同一筆支出重複計算");
+        return showAppAlert("已有相同標籤的專案，請改用不同標籤，避免同一筆支出重複計算");
       let sDate = projectBudgetForm.startDate || getLocalISODate();
       let eDate = projectBudgetForm.endDate || "2099-12-31";
 
@@ -8913,15 +8952,15 @@ tx.scope = editingTx.scope;
       autoBackup(true, true);
     };
 
-    const archiveProjectBudget = (id) => {
+    const archiveProjectBudget = async (id) => {
       const p = (data.project_budgets || []).find((x) => x && x.id === id);
       if (!p) return;
       if (p.archived_at) { p.archived_at = null; p.updated_at = Date.now(); showSaveToast("已恢復為進行中專案"); }
-      else { if (!confirm("確定封存此個人專案？封存後移到「已結束」，明細與標籤不會刪除。")) return; p.archived_at = Date.now(); p.updated_at = Date.now(); showSaveToast("已封存個人專案"); }
+      else { if (!await showAppConfirm("確定封存此個人專案？封存後移到「已結束」，明細與標籤不會刪除。")) return; p.archived_at = Date.now(); p.updated_at = Date.now(); showSaveToast("已封存個人專案"); }
       autoBackup(true, true);
     };
-    const deleteProjectBudget = (id) => {
-      if (confirm("確定刪除此專案預算？")) {
+    const deleteProjectBudget = async (id) => {
+      if (await showAppConfirm("確定刪除此專案預算？")) {
         trackDeletion(id);
         data.project_budgets = data.project_budgets.filter(
           (p) => p && p.id !== id,
@@ -8987,7 +9026,7 @@ tx.scope = editingTx.scope;
     const submitInitialStock = () => {
       initStock.symbol = normalizeStockSymbol(initStock.symbol);
       initStock.name = String(initStock.name || "").trim();
-      if (initStock.date && !isValidDateString(initStock.date)) return alert("日期無效，請重新選擇日期");
+      if (initStock.date && !isValidDateString(initStock.date)) return showAppAlert("日期無效，請重新選擇日期");
       let s = Number(initStock.shares) || 0;
       if (initStock.unitType === "lot") s *= 1000;
       if (
@@ -8995,7 +9034,7 @@ tx.scope = editingTx.scope;
         s <= 0 ||
         !(initStock.cost > 0 || initStock.price > 0)
       )
-        return alert(!initStock.symbol ? "請輸入股票代號" : s <= 0 ? "請輸入股數（必須大於 0）" : "請輸入單價或總成本（擇一，必須大於 0）");
+        return showAppAlert(!initStock.symbol ? "請輸入股票代號" : s <= 0 ? "請輸入股數（必須大於 0）" : "請輸入單價或總成本（擇一，必須大於 0）");
       let p = Number(initStock.price) || 0;
       let c = Number(initStock.cost) || 0;
       if (c <= 0 && p > 0) c = Math.round(s * p);
@@ -9068,7 +9107,7 @@ tx.scope = editingTx.scope;
     const submitFixedAsset = () => {
       initFA.name = String(initFA.name || "").trim();
       if (!initFA.name || !(Number(initFA.cost) > 0) || !(Number(initFA.months) > 0) || !Number.isInteger(Number(initFA.months)) || (initFA.date && !isValidDateString(initFA.date)))
-        return alert(!initFA.name ? "請輸入固定資產名稱" : !(Number(initFA.cost) > 0) ? "請輸入成本（必須大於 0）" : !(Number(initFA.months) > 0) || !Number.isInteger(Number(initFA.months)) ? "請輸入折舊月數（必須是大於 0 的整數）" : "請選擇有效日期");
+        return showAppAlert(!initFA.name ? "請輸入固定資產名稱" : !(Number(initFA.cost) > 0) ? "請輸入成本（必須大於 0）" : !(Number(initFA.months) > 0) || !Number.isInteger(Number(initFA.months)) ? "請輸入折舊月數（必須是大於 0 的整數）" : "請選擇有效日期");
       let monthlyDep = Math.round(initFA.cost / initFA.months);
       let newFaId = makeUniqueId("fa_");
       data.fixed_assets.push({
@@ -9100,7 +9139,7 @@ tx.scope = editingTx.scope;
       initFA.scope = "personal";
       autoBackup(true, true);
       updateCharts();
-      alert("✅ 固定資產登錄成功！");
+      showAppAlert("✅ 固定資產登錄成功！");
     };
 
     // --- 更新：支援政府補助金的處分/報廢邏輯 ---
@@ -9115,20 +9154,20 @@ tx.scope = editingTx.scope;
 
     const submitDisposal = () => {
       if (disposalForm.type === "sell" && (!isFinite(Number(disposalForm.price)) || Number(disposalForm.price) < 0))
-        return alert("出售價格不可為負數");
+        return showAppAlert("出售價格不可為負數");
       if (disposalForm.subsidyAmount !== null && disposalForm.subsidyAmount !== "" && disposalForm.subsidyAmount !== undefined && (!isFinite(Number(disposalForm.subsidyAmount)) || Number(disposalForm.subsidyAmount) < 0))
-        return alert("補助金額不可為負數");
+        return showAppAlert("補助金額不可為負數");
       if (
         disposalForm.type === "sell" &&
         (disposalForm.price === null || !disposalForm.account)
       )
-        return alert("請填寫出售金額與入帳帳戶");
+        return showAppAlert("請填寫出售金額與入帳帳戶");
       if (
         disposalForm.type === "scrap" &&
         disposalForm.subsidyAmount > 0 &&
         !disposalForm.account
       )
-        return alert("請選擇政府補助金的入帳帳戶");
+        return showAppAlert("請選擇政府補助金的入帳帳戶");
 
       let fa = disposalAsset.value;
       if (!fa) return;
@@ -9181,25 +9220,25 @@ tx.scope = editingTx.scope;
       showDisposalModal.value = false;
       autoBackup(true, true);
       updateCharts();
-      alert("✅ 處分/報廢完成！");
+      showAppAlert("✅ 處分/報廢完成！");
     };
 
     const submitAddLoan = () => {
       initLoan.name = String(initLoan.name || "").trim();
       const effectivePrincipal = initLoan.unknownPrincipal ? estimatedLoanPrincipal.value : Number(initLoan.principal);
       if (!initLoan.name || !isFinite(effectivePrincipal) || effectivePrincipal <= 0 || !isFinite(Number(initLoan.payment)) || Number(initLoan.payment) <= 0)
-        return alert(initLoan.unknownPrincipal ? "不知道剩餘本金時，請填每月還款與剩餘期數（或總期數＋已還期數）" : "請填妥貸款名稱、剩餘本金與每月還款");
+        return showAppAlert(initLoan.unknownPrincipal ? "不知道剩餘本金時，請填每月還款與剩餘期數（或總期數＋已還期數）" : "請填妥貸款名稱、剩餘本金與每月還款");
       if (initLoan.unknownPrincipal && initLoan.repayType === "grace_interest")
-        return alert("寬限期貸款無法用月付估算剩餘本金，請查銀行剩餘本金後再建立。");
+        return showAppAlert("寬限期貸款無法用月付估算剩餘本金，請查銀行剩餘本金後再建立。");
       if (!initLoan.unknownRate && (!isFinite(Number(initLoan.rate)) || Number(initLoan.rate) < 0))
-        return alert("請填寫年利率，或勾選不知道利率（估算）");
+        return showAppAlert("請填寫年利率，或勾選不知道利率（估算）");
       if (!editingLoanId.value && initLoan.loanKind === "new" && !initLoan.disbursementAccountId)
-        return alert("新貸款請選擇撥款入帳帳戶");
+        return showAppAlert("新貸款請選擇撥款入帳帳戶");
       let estimatedRate = Number(initLoan.rate) || 0;
       if (initLoan.unknownRate) {
         const periods = Number(initLoan.remainingPeriods) || ((Number(initLoan.totalPeriods) || 0) - (Number(initLoan.paidPeriods) || 0));
         if (!initLoan.unknownPrincipal && (!(periods > 0) || Number(initLoan.payment) * periods <= effectivePrincipal))
-          return alert("不知道利率時，請填正確剩餘期數，且月付乘期數需大於剩餘本金，才能反推利率。");
+          return showAppAlert("不知道利率時，請填正確剩餘期數，且月付乘期數需大於剩餘本金，才能反推利率。");
         if (periods > 0 && Number(initLoan.payment) * periods > effectivePrincipal) {
           let lo = 0, hi = 0.05;
           for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; const pay = mid === 0 ? effectivePrincipal / periods : effectivePrincipal * mid / (1 - Math.pow(1 + mid, -periods)); if (pay < Number(initLoan.payment)) lo = mid; else hi = mid; }
@@ -9210,12 +9249,12 @@ tx.scope = editingTx.scope;
         initLoan.autoDeduct &&
         (!initLoan.deductDay || !initLoan.deductAccountId)
       )
-        return alert("請填寫自動扣款日與扣繳帳戶");
+        return showAppAlert("請填寫自動扣款日與扣繳帳戶");
       if (initLoan.repayType === "grace_interest" && (!isFinite(Number(initLoan.graceMonths)) || Number(initLoan.graceMonths) < 1))
-        return alert("請填寫寬限期月數");
+        return showAppAlert("請填寫寬限期月數");
       if (editingLoanId.value) {
         const loan = (data.loans || []).find((l) => l && l.id === editingLoanId.value);
-        if (!loan) return alert("找不到要編輯的貸款");
+        if (!loan) return showAppAlert("找不到要編輯的貸款");
         const currentBalance = Math.abs(calculateBalance(loan.liability_acc_id || "", "all"));
         const diff = Math.round((effectivePrincipal - currentBalance) * 100) / 100;
         loan.name = initLoan.name;
@@ -9249,7 +9288,7 @@ tx.scope = editingTx.scope;
         showAddLoanModal.value = false;
         autoBackup(true, true);
         updateCharts();
-        alert("✅ 貸款已更新");
+        showAppAlert("✅ 貸款已更新");
         return;
       }
 
@@ -9310,7 +9349,7 @@ tx.scope = editingTx.scope;
       showAddLoanModal.value = false;
       autoBackup(true, true);
       updateCharts();
-      alert("✅ 貸款建立成功！");
+      showAppAlert("✅ 貸款建立成功！");
     };
 
 
@@ -9344,18 +9383,18 @@ tx.scope = editingTx.scope;
       initLoan.totalPeriods = null; initLoan.paidPeriods = null;
       showAddLoanModal.value = true;
     };
-    const deleteLoan = (loan) => {
+    const deleteLoan = async (loan) => {
       if (!loan) return;
       const repayCount = (data.transactions || []).filter((tx) => tx && tx.loan_id === loan.id).length;
       const balance = Math.abs(calculateBalance(loan.liability_acc_id || "", "all"));
       if (repayCount > 0 || balance > 0) {
-        if (!confirm("此貸款已有 " + repayCount + " 筆還款紀錄、剩餘本金 $" + Math.round(balance).toLocaleString() + "。\n\n確定結案？結案後不再顯示於貸款清單、停止自動扣款，歷史明細保留。")) return;
+        if (!await showAppConfirm("此貸款已有 " + repayCount + " 筆還款紀錄、剩餘本金 $" + Math.round(balance).toLocaleString() + "。\n\n確定結案？結案後不再顯示於貸款清單、停止自動扣款，歷史明細保留。")) return;
         loan.closed = true; loan.auto_deduct = false; loan.closed_at = Date.now(); loan.updated_at = Date.now();
         autoBackup(true, true); updateCharts();
-        alert("✅ 貸款已結案");
+        showAppAlert("✅ 貸款已結案");
         return;
       }
-      if (!confirm("確定刪除此貸款？建立明細與負債科目會一併移除。")) return;
+      if (!await showAppConfirm("確定刪除此貸款？建立明細與負債科目會一併移除。")) return;
       (data.transactions || []).filter((tx) => tx && tx.loan_init_id === loan.id).forEach((tx) => trackDeletion(tx.id));
       data.transactions = (data.transactions || []).filter((tx) => !(tx && tx.loan_init_id === loan.id));
       if (loan.liability_acc_id) trackDeletion(loan.liability_acc_id);
@@ -9370,26 +9409,26 @@ tx.scope = editingTx.scope;
       showRateModal.value = true;
     };
     const submitRateAdjust = () => {
-      if (!isFinite(Number(rateData.rate)) || Number(rateData.rate) < 0) return alert("請輸入不小於 0 的利率");
+      if (!isFinite(Number(rateData.rate)) || Number(rateData.rate) < 0) return showAppAlert("請輸入不小於 0 的利率");
       activeLoan.value.interest_rate = Number(rateData.rate);
       activeLoan.value.rate_estimated = false;
       showRateModal.value = false;
       autoBackup(true, true);
-      alert("✅ 利率修改成功！修正後從下一期開始計算，不會回溯修改過去明細。");
+      showAppAlert("✅ 利率修改成功！修正後從下一期開始計算，不會回溯修改過去明細。");
     };
 
     const submitAddGoal = () => {
-      if (initGoal.deadline && !isValidDateString(initGoal.deadline)) return alert("截止日期無效，請重新選擇日期");
+      if (initGoal.deadline && !isValidDateString(initGoal.deadline)) return showAppAlert("截止日期無效，請重新選擇日期");
       initGoal.name = String(initGoal.name || "").trim();
       if (!initGoal.name || !isFinite(Number(initGoal.target)) || Number(initGoal.target) <= 0)
-        return alert("請填寫目標名稱與大於 0 的金額");
+        return showAppAlert("請填寫目標名稱與大於 0 的金額");
       let tagClean = initGoal.tag
         ? initGoal.tag.replace("#", "").trim()
         : initGoal.name.replace(/\s+/g, "");
       let duplicateGoal = (data.savings_goals || []).some((g) =>
         g && g.id !== initGoal.id && (g.tag === tagClean || String(g.name || "").trim().toLowerCase() === initGoal.name.toLowerCase()),
       );
-      if (duplicateGoal) return alert("已有相同名稱或標籤的儲蓄目標，請改用不同標籤");
+      if (duplicateGoal) return showAppAlert("已有相同名稱或標籤的儲蓄目標，請改用不同標籤");
 
       if (initGoal.id) {
         // 編輯模式
@@ -9417,7 +9456,7 @@ tx.scope = editingTx.scope;
       initGoal.target = null;
       initGoal.deadline = "";
       autoBackup(true, true);
-      alert("✅ 目標儲存成功！");
+      showAppAlert("✅ 目標儲存成功！");
     };
     const openUpdateGoalModal = (goal) => {
       activeGoal.value = goal;
@@ -9426,9 +9465,9 @@ tx.scope = editingTx.scope;
       showUpdateGoalModal.value = true;
     };
     const submitUpdateGoal = () => {
-      if (!activeGoal.value || !isFinite(Number(updateGoalData.amount))) return alert("請輸入有效金額");
-      if (updateGoalData.type === "add" && Number(updateGoalData.amount) <= 0) return alert("新增金額必須大於 0");
-      if (updateGoalData.type !== "add" && Number(updateGoalData.amount) < 0) return alert("進度不可為負數");
+      if (!activeGoal.value || !isFinite(Number(updateGoalData.amount))) return showAppAlert("請輸入有效金額");
+      if (updateGoalData.type === "add" && Number(updateGoalData.amount) <= 0) return showAppAlert("新增金額必須大於 0");
+      if (updateGoalData.type !== "add" && Number(updateGoalData.amount) < 0) return showAppAlert("進度不可為負數");
       if (updateGoalData.type === "add") {
         activeGoal.value.saved = (Number(activeGoal.value.saved) || 0) + Number(updateGoalData.amount);
       } else {
@@ -9437,10 +9476,10 @@ tx.scope = editingTx.scope;
       if (activeGoal.value.saved < 0) activeGoal.value.saved = 0;
       showUpdateGoalModal.value = false;
       autoBackup(true, true);
-      alert("✅ 進度已更新！");
+      showAppAlert("✅ 進度已更新！");
     };
-    const deleteGoal = (id) => {
-      if (!confirm("確定刪除此儲蓄目標？")) return;
+    const deleteGoal = async (id) => {
+      if (!await showAppConfirm("確定刪除此儲蓄目標？")) return;
       trackDeletion(id);
       data.savings_goals = data.savings_goals.filter((g) => g && g.id !== id);
       autoBackup(true, true);
@@ -9473,17 +9512,17 @@ tx.scope = editingTx.scope;
     const addRecurring = () => {
       newRecurring.desc = String(newRecurring.desc || "").trim();
       if (!newRecurring.desc || !isFinite(Number(newRecurring.amount)) || Number(newRecurring.amount) <= 0 || !newRecurring.account)
-        return alert("請填妥排程資訊，金額必須大於 0");
+        return showAppAlert("請填妥排程資訊，金額必須大於 0");
       if (newRecurring.type === "transfer" && (!newRecurring.toAccount || newRecurring.toAccount === newRecurring.account))
-        return alert("轉帳排程請選擇不同的轉出與轉入帳戶");
+        return showAppAlert("轉帳排程請選擇不同的轉出與轉入帳戶");
       if (!Number.isInteger(Number(newRecurring.day)) || Number(newRecurring.day) < 1 || Number(newRecurring.day) > 31)
-        return alert("每月執行日必須是 1 到 31 的整數");
+        return showAppAlert("每月執行日必須是 1 到 31 的整數");
       let categoryAcc = (data.accounts || []).find((a) => a && a.id === newRecurring.categoryAcc);
       if (newRecurring.type !== "transfer" && newRecurring.categoryAcc && (!categoryAcc || categoryAcc.type !== (newRecurring.type === "income" ? "Income" : "Expense")))
-        return alert("排程分類與收支類型不符，請重新選擇");
+        return showAppAlert("排程分類與收支類型不符，請重新選擇");
       if (editingRecurringId.value) {
         const rec = (data.recurring || []).find((r) => r && r.id === editingRecurringId.value);
-        if (!rec) return alert("找不到要編輯的排程");
+        if (!rec) return showAppAlert("找不到要編輯的排程");
         rec.type = newRecurring.type; rec.desc = newRecurring.desc;
         rec.amount = newRecurring.amount; rec.day = newRecurring.day;
         rec.account = newRecurring.account;
@@ -9492,7 +9531,7 @@ tx.scope = editingTx.scope;
         rec.updated_at = Date.now();
         cancelEditRecurring();
         autoBackup(true, true);
-        alert("✅ 排程已更新");
+        showAppAlert("✅ 排程已更新");
         return;
       }
       data.recurring.push({
@@ -9514,7 +9553,7 @@ tx.scope = editingTx.scope;
       newRecurring.categoryAcc = "";
       newRecurring.toAccount = "";
       autoBackup(true, true);
-      alert("✅ 排程建立成功！");
+      showAppAlert("✅ 排程建立成功！");
     };
     const deleteRecurring = (id) => {
       trackDeletion(id);
@@ -9525,9 +9564,9 @@ tx.scope = editingTx.scope;
     const addMainCategory = () => {
       let list = data.main_categories[settingCategoryMode.value] || [];
       const categoryName = String(newMainCat.value || "").trim();
-      if (!categoryName) return alert("請輸入主分類名稱");
+      if (!categoryName) return showAppAlert("請輸入主分類名稱");
       if (list.some((name) => String(name || "").trim().toLowerCase() === categoryName.toLowerCase()))
-        return alert("已有相同名稱的主分類");
+        return showAppAlert("已有相同名稱的主分類");
       if (categoryName) {
         clearDeletedKey("mcat:" + settingCategoryMode.value + ":" + categoryName);
         data.main_categories[settingCategoryMode.value].push(categoryName);
@@ -9536,14 +9575,14 @@ tx.scope = editingTx.scope;
       }
     };
 
-    const renameMainCategory = (type, oldName) => {
-      const input = prompt("主分類改名", oldName);
+    const renameMainCategory = async (type, oldName) => {
+      const input = await showAppPrompt("主分類改名", oldName);
       if (input === null) return;
       const name = String(input || "").trim();
       if (!name || name === oldName) return;
       const list = (data.main_categories && data.main_categories[type]) || [];
       if (list.some((c) => String(c || "").trim().toLowerCase() === name.toLowerCase()))
-        return alert("已有相同名稱的主分類");
+        return showAppAlert("已有相同名稱的主分類");
       data.main_categories[type] = list.map((c) => c === oldName ? name : c);
       (data.accounts || []).forEach((a) => { if (a && a.type === type && a.category === oldName) { a.category = name; a.updated_at = Date.now(); } });
       if (data.budgets && data.budgets[oldName] !== undefined) {
@@ -9556,15 +9595,15 @@ tx.scope = editingTx.scope;
       clearDeletedKey("mcat:" + type + ":" + name);
       autoBackup(true, true); updateCharts();
     };
-    const renameSubCategory = (acc) => {
+    const renameSubCategory = async (acc) => {
       if (!acc) return;
-      const input = prompt("子分類改名", acc.name || "");
+      const input = await showAppPrompt("子分類改名", acc.name || "");
       if (input === null) return;
       const name = String(input || "").trim();
-      if (!name) return alert("名稱不可空白");
+      if (!name) return showAppAlert("名稱不可空白");
       if ((data.accounts || []).some((a) => a && a.id !== acc.id && String(a.name || "").trim().toLowerCase() === name.toLowerCase()))
-        return alert("已有相同名稱的帳戶或科目，請改用不同名稱");
-      const iconInput = prompt("子分類圖示（emoji）", acc.icon || "🏷️");
+        return showAppAlert("已有相同名稱的帳戶或科目，請改用不同名稱");
+      const iconInput = await showAppPrompt("子分類圖示（emoji）", acc.icon || "🏷️");
       if (iconInput === null) return;
       acc.name = name;
       if (String(iconInput || "").trim()) acc.icon = String(iconInput).trim();
@@ -9572,21 +9611,21 @@ tx.scope = editingTx.scope;
       (data.quick_entries || []).forEach((q) => { if (q && q.subAccount === acc.id) { q.subAccountName = name; q.updated_at = Date.now(); } });
       autoBackup(true, true); refreshIcons(); updateCharts();
     };
-    const renameQuickTag = (idx) => {
+    const renameQuickTag = async (idx) => {
       const oldTag = (data.quick_tags || [])[idx];
       if (!oldTag) return;
-      const input = prompt("標籤改名（無須加 #）", oldTag);
+      const input = await showAppPrompt("標籤改名（無須加 #）", oldTag);
       if (input === null) return;
       const name = String(input || "").replace(/#/g, "").trim();
       if (!name || name === oldTag) return;
       if ((data.quick_tags || []).includes(name) || (data.custom_tags || []).includes(name))
-        return alert("已有相同標籤，請改用下方「標籤合併清理」合併。");
+        return showAppAlert("已有相同標籤，請改用下方「標籤合併清理」合併。");
       mergeTagSource.value = oldTag; mergeTagTarget.value = name;
-      mergeTagsManually();
+      await mergeTagsManually();
     };
     const deleteMainCategory = (type, name) => {
       if (getSubAccounts(type, name, true).length > 0)
-        return alert("請先清空子類別");
+        return showAppAlert("請先清空子類別");
       trackDeletedKey("mcat:" + type + ":" + name);
       data.main_categories[type] = (data.main_categories[type] || []).filter(
         (c) => c !== name,
@@ -9595,9 +9634,9 @@ tx.scope = editingTx.scope;
     };
     const addSubCategory = () => {
       const subCategoryName = String(newSubCat.name || "").trim();
-      if (!subCategoryName || !newSubCat.main) return alert("請填寫子分類名稱並選擇主分類");
+      if (!subCategoryName || !newSubCat.main) return showAppAlert("請填寫子分類名稱並選擇主分類");
       if ((data.accounts || []).some((a) => a && String(a.name || "").trim().toLowerCase() === subCategoryName.toLowerCase()))
-        return alert("已有相同名稱的帳戶或科目，請改用不同名稱");
+        return showAppAlert("已有相同名稱的帳戶或科目，請改用不同名稱");
       if (subCategoryName && newSubCat.main) {
         data.accounts.push({
           id: makeUniqueId("acc_"),
@@ -9644,7 +9683,7 @@ tx.scope = editingTx.scope;
         refreshIcons();
       }
     };
-    const deleteAccount = (id) => {
+    const deleteAccount = async (id) => {
       // 【新增】系統核心帳戶防刪保護
       const systemReservedIds = [
         "1101",
@@ -9659,15 +9698,15 @@ tx.scope = editingTx.scope;
         "5103",
       ];
       if (systemReservedIds.includes(id)) {
-        return alert(
+        return showAppAlert(
           "⚠️ 此為系統核心保留科目，無法刪除！\n若不想使用，請點選左側「眼睛」圖示將其隱藏。",
         );
       }
 
       const linkedTxCount = (data.transactions || []).filter((tx) => tx && [].concat(tx.debits || [], tx.credits || []).some((e) => e && e.account_id === id)).length;
       const linkedRefCount = (data.quick_entries || []).filter((q) => q && [q.subAccount,q.paymentAcc,q.fromAcc,q.toAcc].includes(id)).length + (data.loans || []).filter((l) => l && [l.liability_acc_id,l.deduct_account_id].includes(id)).length + (data.installments || []).filter((i) => i && [i.debit_acc,i.credit_acc].includes(id)).length;
-      if (linkedTxCount) return alert("已有 " + linkedTxCount + " 筆紀錄" + (linkedRefCount ? "，另有 " + linkedRefCount + " 個範本／貸款／分期連動" : "") + "，請改用隱藏");
-      if (confirm((linkedRefCount ? "⚠️ 仍被 " + linkedRefCount + " 個範本／貸款／分期使用，刪除後那些設定會失效。\n\n" : "") + "確定刪除?")) {
+      if (linkedTxCount) return showAppAlert("已有 " + linkedTxCount + " 筆紀錄" + (linkedRefCount ? "，另有 " + linkedRefCount + " 個範本／貸款／分期連動" : "") + "，請改用隱藏");
+      if (await showAppConfirm((linkedRefCount ? "⚠️ 仍被 " + linkedRefCount + " 個範本／貸款／分期使用，刪除後那些設定會失效。\n\n" : "") + "確定刪除?")) {
         trackDeletion(id);
         data.accounts = data.accounts.filter((a) => a && a.id !== id);
         autoBackup(true, true);
@@ -9710,7 +9749,7 @@ tx.scope = editingTx.scope;
       if (!settings.notificationTime) settings.notificationTime = "20:00";
       if (!("Notification" in window)) {
         const isIosSafari = /iPad|iPhone|iPod/.test(navigator.userAgent || "") && /Safari/.test(navigator.userAgent || "");
-        alert(isIosSafari && !isStandalonePwa()
+        showAppAlert(isIosSafari && !isStandalonePwa()
           ? "⚠️ Safari 分頁不支援系統推播。請點分享按鈕 →「加入主畫面」，再從主畫面圖示打開 Kadu 後開啟提醒。"
           : "⚠️ 您的設備或瀏覽器不支援系統推播通知。請改用已加入主畫面的 App 開啟。");
         settings.notificationsEnabled = false;
@@ -9719,11 +9758,11 @@ tx.scope = editingTx.scope;
       if (settings.notificationsEnabled) {
         const permission = await Notification.requestPermission();
         if (permission === "granted") {
-          alert("✅ 每日記帳提醒已開啟：每天 " + settings.notificationTime + " 後，若今天還沒記帳且 App 在背景開啟中，會跳出提醒。App 完全關閉時瀏覽器無法保證推播。");
+          showAppAlert("✅ 每日記帳提醒已開啟：每天 " + settings.notificationTime + " 後，若今天還沒記帳且 App 在背景開啟中，會跳出提醒。App 完全關閉時瀏覽器無法保證推播。");
           saveSettings(false);
           runAutoTasks();
         } else {
-          alert("⚠️ 推播權限遭拒，請至瀏覽器／系統設定中手動允許通知。");
+          showAppAlert("⚠️ 推播權限遭拒，請至瀏覽器／系統設定中手動允許通知。");
           settings.notificationsEnabled = false;
         }
       } else {
@@ -10066,9 +10105,9 @@ tx.scope = editingTx.scope;
           const SAFE_LIMIT = 50000000; // [修改] IndexedDB 容量大，警戒值提升至 50MB
           if (serializedData.length > SAFE_LIMIT && !hasShownStorageWarning) {
             hasShownStorageWarning = true;
-            setTimeout(() => {
+            setTimeout(async () => {
               if (
-                confirm(
+                await showAppConfirm(
                   "⚠️ 系統偵測到您的帳本資料量已達龐大級別！\n建議您使用「封存舊資料」，是否立即前往？",
                 )
               ) {
@@ -10087,7 +10126,7 @@ tx.scope = editingTx.scope;
           console.warn("本機備份寫入失敗，原備份未覆寫", e);
           if (e && (e.name === "QuotaExceededError" || e.name === "ConstraintError") && !suppressQuotaAlert && Date.now() - lastQuotaAlertAt > 60000) {
             lastQuotaAlertAt = Date.now();
-            alert(
+            showAppAlert(
               "⚠️ 本機空間已滿，這次變更尚未寫入，原有資料未被刪除。\n請先匯出 JSON 備份，再封存舊資料或刪除不需要的收據圖片，之後重新儲存。",
             );
           }
@@ -10116,7 +10155,7 @@ tx.scope = editingTx.scope;
       let saved;
       try { saved = await autoBackup(true, true); } finally { suppressQuotaAlert = false; }
       while (!saved) {
-        if (!confirm("⚠️ 尚未成功寫入本機，資料仍保留在畫面中。\n請確認空間後按確定重試寫入；按取消則先不儲存，請勿關閉 App 並先匯出 JSON 備份。")) return false;
+        if (!await showAppConfirm("⚠️ 尚未成功寫入本機，資料仍保留在畫面中。\n請確認空間後按確定重試寫入；按取消則先不儲存，請勿關閉 App 並先匯出 JSON 備份。")) return false;
         suppressQuotaAlert = true;
         try { saved = await autoBackup(true, true); } finally { suppressQuotaAlert = false; }
       }
@@ -10189,9 +10228,9 @@ tx.scope = editingTx.scope;
             // 取消/返回後舊授權狀態可能卡住：重建 token client，下次重試才乾淨。
             googleAuthCancelledOnce = true;
             SyncService.tokenClient = null;
-            return alert("⚠️ 登入未完成。請重新整理畫面後再試一次；若是 App，請完全關閉後重新開啟再登入。");
+            return showAppAlert("⚠️ 登入未完成。請重新整理畫面後再試一次；若是 App，請完全關閉後重新開啟再登入。");
           }
-          return alert(
+          return showAppAlert(
             code === "access_denied"
               ? "⚠️ Google 授權未完成。若此 App 仍在測試模式，只有已加入測試使用者的 Google 帳號可以登入；請改用受邀帳號，或請管理者將你加入測試使用者／發布 App。"
               : "⚠️ Google 登入失敗，請確認網路後再試一次；若剛取消過登入，請重新整理畫面（App 請完全關閉後重新開啟）再試。",
@@ -10209,13 +10248,13 @@ tx.scope = editingTx.scope;
     };
 
     const handleGoogleAuth = async () => {
-      if (!navigator.onLine) return alert("⚠️ 目前離線，無法登入 Google。資料會先存在這台裝置，連上網路後再點登入同步。");
+      if (!navigator.onLine) return showAppAlert("⚠️ 目前離線，無法登入 Google。資料會先存在這台裝置，連上網路後再點登入同步。");
       settings.googleClientId = DEFAULT_GOOGLE_CLIENT_ID;
       // token client 已存在時在點擊手勢當下同步呼叫，避免 await 後 popup 被擋；
       // 僅在尚未建立時才 await 初始化（取消後 callback 已會清除殘留 client）。
       if (!SyncService.tokenClient) await initGoogleAuth();
       if (!SyncService.login()) {
-        alert("⚠️ Google 登入元件尚未載入，請稍候幾秒再試；若持續失敗，請重新整理畫面（App 請完全關閉後重新開啟）。");
+        showAppAlert("⚠️ Google 登入元件尚未載入，請稍候幾秒再試；若持續失敗，請重新整理畫面（App 請完全關閉後重新開啟）。");
       }
     };
     const handleGoogleSignout = () => {
@@ -10224,13 +10263,13 @@ tx.scope = editingTx.scope;
     };
 
     const prepareCloudRecovery = async () => {
-      if (encryptedBackupLocked.value || !dataLoaded.value) return alert("⚠️ 本機加密備份尚未解鎖，已取消雲端救援同步，避免覆寫原備份。請先用 PIN 或救援碼解鎖本機帳本。");
+      if (encryptedBackupLocked.value || !dataLoaded.value) return showAppAlert("⚠️ 本機加密備份尚未解鎖，已取消雲端救援同步，避免覆寫原備份。請先用 PIN 或救援碼解鎖本機帳本。");
       if (!CryptoUtils.isValidSecret(cloudRecovery.newPin))
-        return alert("請先設定新的 4 位數字 PIN，或 10 字以上長密碼（建議 12 字以上）。");
+        return showAppAlert("請先設定新的 4 位數字 PIN，或 10 字以上長密碼（建議 12 字以上）。");
       if (CryptoUtils.normalizeRecoveryCode(cloudRecovery.code).length !== 26)
-        return alert("請輸入完整救援碼。舊版加密備份已不支援，請改用 JSON 匯入或重置測試資料。");
+        return showAppAlert("請輸入完整救援碼。舊版加密備份已不支援，請改用 JSON 匯入或重置測試資料。");
       cloudRecovery.prepared = true;
-      alert("已準備加密備份還原。請登入 Google 或按立即同步，系統會用救援碼解密並設定新 PIN。");
+      showAppAlert("已準備加密備份還原。請登入 Google 或按立即同步，系統會用救援碼解密並設定新 PIN。");
       if (settings.googleToken) await syncWithGoogleDrive(true);
     };
 
@@ -10260,7 +10299,7 @@ tx.scope = editingTx.scope;
       cloudRecovery.newPin = "";
       cloudRecovery.prepared = false;
       saveSettings(false);
-      alert("✅ 已還原加密雲端備份，並設定新 PIN。建議之後重新產生救援碼。");
+      showAppAlert("✅ 已還原加密雲端備份，並設定新 PIN。建議之後重新產生救援碼。");
       return {
         plaintext: plaintext,
         pin: newPin,
@@ -10398,7 +10437,7 @@ tx.scope = editingTx.scope;
     const doSyncWithGoogleDrive = async (isManual = false) => {
       if (encryptedBackupLocked.value || !dataLoaded.value) {
         syncStatus.value = "warning";
-        if (isManual) alert("⚠️ 本機加密備份尚未解鎖，已取消同步，避免空白資料覆寫雲端或本機備份。");
+        if (isManual) showAppAlert("⚠️ 本機加密備份尚未解鎖，已取消同步，避免空白資料覆寫雲端或本機備份。");
         return;
       }
       ensureDeviceId();
@@ -10427,10 +10466,10 @@ tx.scope = editingTx.scope;
 
     const executeFactoryReset = async () => {
       if (resetConfirmText.value !== "RESET") {
-        return alert("請輸入大寫 RESET 才能執行系統重置；資料未刪除。");
+        return showAppAlert("請輸入大寫 RESET 才能執行系統重置；資料未刪除。");
       }
       if (encryptedBackupLocked.value || !dataLoaded.value)
-        return alert("⚠️ 本機加密備份尚未解鎖，不能執行系統重置。現行加密請先用 PIN 或救援碼解鎖；舊版格式請在鎖定畫面匯入 JSON 或重置測試資料。");
+        return showAppAlert("⚠️ 本機加密備份尚未解鎖，不能執行系統重置。現行加密請先用 PIN 或救援碼解鎖；舊版格式請在鎖定畫面匯入 JSON 或重置測試資料。");
       const bookIds = Array.from(new Set(
         (settings.booksIndex || []).map((book) => book && book.id).filter(Boolean)
           .concat([currentBookId.value, "default"]),
@@ -10462,7 +10501,7 @@ tx.scope = editingTx.scope;
         }
       }
       if (cloudFailures.length)
-        alert("⚠️ 本機將重置，但 " + cloudFailures.length + " 本已知雲端備份清空失敗，雲端舊資料可能仍存在。");
+        showAppAlert("⚠️ 本機將重置，但 " + cloudFailures.length + " 本已知雲端備份清空失敗，雲端舊資料可能仍存在。");
       try {
         if (typeof StorageDB !== "undefined" && StorageDB.clearAll) await StorageDB.clearAll();
         else if (typeof StorageDB !== "undefined" && StorageDB.remove) {
@@ -10500,11 +10539,11 @@ tx.scope = editingTx.scope;
       window.location.reload();
     };
     const clearAppCache = async () => {
-      if (!confirm("清除 App 快取並重新啟動？\n帳本資料、PIN 與設定都會保留，只會清除程式快取。")) return;
+      if (!await showAppConfirm("清除 App 快取並重新啟動？\n帳本資料、PIN 與設定都會保留，只會清除程式快取。")) return;
       if (typeof window !== "undefined" && window.clearLedgerPwaCache) {
         await window.clearLedgerPwaCache(false);
       } else {
-        alert("目前瀏覽器不支援清除快取，請完全關閉 App 後重新開啟。");
+        showAppAlert("目前瀏覽器不支援清除快取，請完全關閉 App 後重新開啟。");
       }
     };
     const updateStockPrices = async (isSilent = false) => {
@@ -10556,7 +10595,7 @@ tx.scope = editingTx.scope;
             negativeTtlMs: 0,
             cooldownOnUnavailable: false,
             // 官方來源未提供可靠瀏覽器 CORS；只嘗試兩條有限代理路線，不直連硬打或無限換路線。
-            routes: StockApiUtils.proxyRoutes(url).slice(0, 2),
+            routes: StockApiUtils.proxyRoutes(url).slice(0, 3),
             transform: (rows) => {
               if (!Array.isArray(rows)) return null;
               const map = {};
@@ -10612,8 +10651,8 @@ tx.scope = editingTx.scope;
             scope: "finmind-price",
             ttlMs: 30 * 60 * 1000,
             timeout: 15000,
-            // 逾時只重試一次（第二條同網址路線）；402/429 在第一條即停止，不重試。
-            routes: [finmindUrl, finmindUrl],
+            // 直連失敗（瀏覽器 CORS／連線）才走有限代理備援；402/429 在任一條即停止，不再換路線。
+            routes: [finmindUrl].concat(StockApiUtils.proxyRoutes(finmindUrl).slice(0, 2)),
             rateLimitStatuses: [402, 429],
             negativeTtlMs: 0,
             cooldownOnUnavailable: false,
@@ -10659,7 +10698,7 @@ tx.scope = editingTx.scope;
                 scope: "yahoo-price-" + yahooSymbol,
                 ttlMs: 30 * 60 * 1000,
                 timeout: 12000,
-                routes: [yahooUrl].concat(StockApiUtils.proxyRoutes(yahooUrl).slice(0, 2)),
+                routes: StockApiUtils.proxyRoutes(yahooUrl).slice(0, 3), // Yahoo 無 CORS header，直連必失敗，只走代理
                 rateLimitStatuses: [429],
                 negativeTtlMs: 0,
                 cooldownOnUnavailable: false,
@@ -10727,13 +10766,19 @@ tx.scope = editingTx.scope;
         }
 
         const seenSymbols = new Set();
+        const alreadyNewerSymbols = new Set();
         const quoteDates = new Set();
         for (let inv of twdInvestments) {
           let rawSym = rawStockSymbol(inv.symbol);
           const quote = rawSym ? priceMap[rawSym] : null;
           if (!quote) continue;
           const existingDate = inv.last_price_date || (inv.last_price_at ? getLocalISODate(new Date(inv.last_price_at)) : "");
-          if (quote.date && existingDate && quote.date < existingDate) continue;
+          if (quote.date && existingDate && quote.date < existingDate) {
+            // 已抓到報價，但本機已有較新日期（例如手動更新）：保留原價並視為已是最新，不可誤報連線失敗。
+            alreadyNewerSymbols.add(rawSym);
+            seenSymbols.add(rawSym);
+            continue;
+          }
           inv.last_price = quote.price;
           inv.last_price_date = quote.date || getLocalISODate();
           inv.last_price_source = quote.source || "公開報價";
@@ -10745,20 +10790,32 @@ tx.scope = editingTx.scope;
             updatedCount++;
           }
         }
+        updatedCount = seenSymbols.size;
         const uniqueHoldingCount = holdingSymbols.length;
         const rateLimitedResult = sourceResults.find((r) => r && r.error === "rate_limited");
         const usedStale = sourceResults.some((r) => r && r.stale && r.data);
-        const quoteDateText = quoteDates.size ? "報價日期：" + Array.from(quoteDates).sort().join("、") + "。" : "來源未提供報價日期，已以今日標示。";
+        const quoteDateText = quoteDates.size ? "報價日期：" + Array.from(quoteDates).sort().join("、") + "。" : (alreadyNewerSymbols.size ? "本機已有較新報價日期，保留原股價。" : "來源未提供報價日期，已以今日標示。");
         const usedSources = Array.from(new Set(twdInvestments.filter((inv) => inv && seenSymbols.has(rawStockSymbol(inv.symbol))).map((inv) => inv.last_price_source).filter(Boolean)));
         const attributionText = usedSources.length ? "資料來源：" + usedSources.join("／") + "。" : "";
         const missingSymbolsAfterUpdate = holdingSymbols.filter((symbol) => !seenSymbols.has(symbol));
         const quoteFailureReason = (symbol) => {
+          if (alreadyNewerSymbols.has(symbol)) return "本機已有較新報價日期，保留原股價";
           if (rateLimitedResult) return "資料來源限流 HTTP " + (rateLimitedResult.status || 429);
           const fm = finmindResults[symbol];
-          const all = [fm, yahooResults[symbol]].concat(officialResults).filter(Boolean);
-          if (all.some((r) => r.error === "timeout")) return "連線逾時（FinMind／Yahoo／官方備援回應太慢），稍後再更新";
-          if (fm && fm.error === "not_found" && yahooResults[symbol] && yahooResults[symbol].error === "not_found") return "FinMind 與 Yahoo 均無此標的報價資料";
-          return "連線失敗（FinMind／Yahoo／官方備援暫時無法連線），稍後再更新";
+          const yh = yahooResults[symbol];
+          const all = [fm, yh].concat(officialResults).filter(Boolean);
+          const describe = (label, result) => {
+            if (!result) return label + "未查詢";
+            if (result.error === "timeout") return label + "逾時";
+            if (result.error === "not_found") return label + "無資料";
+            if (result.error === "rate_limited") return label + "限流 HTTP " + (result.status || 429);
+            return label + "連線失敗" + (result.status ? " HTTP " + result.status : "");
+          };
+          const official = officialResults.length ? officialResults[officialResults.length - 1] : null;
+          const detail = [describe("FinMind", fm), describe("Yahoo", yh), describe("官方備援", official)].join("、");
+          if (all.some((r) => r.error === "timeout")) return "連線逾時（" + detail + "），稍後再更新";
+          if (fm && fm.error === "not_found" && yh && yh.error === "not_found") return "FinMind 與 Yahoo 均無此標的報價資料（" + detail + "）";
+          return "連線失敗（" + detail + "），稍後再更新";
         };
         saveStockQuoteFailures(missingSymbolsAfterUpdate.map((symbol) => ({
           symbol: symbol,
@@ -10811,14 +10868,14 @@ tx.scope = editingTx.scope;
     };
 
     const submitManualStockUpdate = () => {
-      if (!isValidDateString(manualStockQuoteDate.value)) return alert("請選擇有效報價日期");
+      if (!isValidDateString(manualStockQuoteDate.value)) return showAppAlert("請選擇有效報價日期");
       let updatedCount = 0;
       for (let draft of manualStockDrafts.value) {
         if (draft.price === null || draft.price === "" || draft.price === undefined) continue;
         if (!isFinite(Number(draft.price)) || Number(draft.price) <= 0)
-          return alert("股價必須大於 0，請檢查 " + (draft.name || draft.symbol || ""));
+          return showAppAlert("股價必須大於 0，請檢查 " + (draft.name || draft.symbol || ""));
         if (draft.quoteDate && !isValidDateString(draft.quoteDate))
-          return alert("報價日期無效，請檢查 " + (draft.name || draft.symbol || ""));
+          return showAppAlert("報價日期無效，請檢查 " + (draft.name || draft.symbol || ""));
       }
       manualStockDrafts.value.forEach((draft) => {
         if (draft.price === null || draft.price === "" || draft.price === undefined) return;
@@ -10832,14 +10889,14 @@ tx.scope = editingTx.scope;
           updatedCount++;
         }
       });
-      if (!updatedCount) return alert("請至少輸入一檔股價");
+      if (!updatedCount) return showAppAlert("請至少輸入一檔股價");
       saveStockQuoteFailures((stockQuoteFailures.value || []).filter((item) =>
         !manualStockDrafts.value.some((draft) => draft.price !== null && draft.price !== "" && rawStockSymbol(draft.symbol) === rawStockSymbol(item && item.symbol))
       ));
       showManualStockModal.value = false;
       autoBackup(true, true);
       updateCharts();
-      alert("✅ 手動股價更新完成（" + updatedCount + " 檔，報價日期 " + manualStockQuoteDate.value + "）");
+      showAppAlert("✅ 手動股價更新完成（" + updatedCount + " 檔，報價日期 " + manualStockQuoteDate.value + "）");
     };
 
     const setHistoryToCurrentMonth = () => {
@@ -11214,7 +11271,7 @@ tx.scope = editingTx.scope;
       isUnlocked.value = true;
       await initData();
       if (!encryptedBackupLocked.value)
-        alert("✅ 已用救援碼解鎖並設定新 PIN。建議到設定重新產生救援碼，讓舊救援碼失效。");
+        showAppAlert("✅ 已用救援碼解鎖並設定新 PIN。建議到設定重新產生救援碼，讓舊救援碼失效。");
     };
 
     const saveSettings = (showAlert = true) => {
@@ -11242,11 +11299,11 @@ tx.scope = editingTx.scope;
         console.warn("設定儲存失敗", e);
         if (showAlert || Date.now() - lastSettingsSaveAlertAt > 60000) {
           lastSettingsSaveAlertAt = Date.now();
-          alert("⚠️ 設定儲存失敗（本機空間可能已滿），這次設定變更可能不會保留。請先匯出 JSON 備份並清理空間後再試。");
+          showAppAlert("⚠️ 設定儲存失敗（本機空間可能已滿），這次設定變更可能不會保留。請先匯出 JSON 備份並清理空間後再試。");
         }
         return false;
       }
-      if (showAlert) alert("設定已儲存");
+      if (showAlert) showAppAlert("設定已儲存");
       if (settings.googleClientId) initGoogleAuth();
       return true;
     };
@@ -11338,14 +11395,14 @@ tx.scope = editingTx.scope;
     };
 
     const startPinRecoverySetup = async (mode) => {
-      if (encryptedBackupLocked.value || !dataLoaded.value) return alert("⚠️ 本機加密備份尚未解鎖，不能變更安全模式。");
+      if (encryptedBackupLocked.value || !dataLoaded.value) return showAppAlert("⚠️ 本機加密備份尚未解鎖，不能變更安全模式。");
       if (pinMigrationBusy || pendingPinRecovery) return;
       if (!CryptoUtils.isValidSecret(sessionPin)) {
         isPinSettingOpen.value = true;
-        return alert("啟用進階加密前，請先設定 4 位數字 PIN，或 10 字以上長密碼（建議 12 字以上）。");
+        return showAppAlert("啟用進階加密前，請先設定 4 位數字 PIN，或 10 字以上長密碼（建議 12 字以上）。");
       }
       if (mode === "rotate" && (!settings.pinKeyring || !sessionDataKeyBytes)) {
-        return alert("請先解鎖 App，才能重新產生救援碼。");
+        return showAppAlert("請先解鎖 App，才能重新產生救援碼。");
       }
       pinMigrationBusy = true;
       try {
@@ -11377,7 +11434,7 @@ tx.scope = editingTx.scope;
         showPinRecoverySetup.value = true;
       } catch (e) {
         pendingPinRecovery = null;
-        alert("⚠️ 救援碼產生失敗，原設定未變更。");
+        showAppAlert("⚠️ 救援碼產生失敗，原設定未變更。");
       } finally {
         pinMigrationBusy = false;
       }
@@ -11395,9 +11452,9 @@ tx.scope = editingTx.scope;
       if (!pinRecoverySetup.recoveryCode) return;
       try {
         await navigator.clipboard.writeText(pinRecoverySetup.recoveryCode);
-        alert("救援碼已複製，請存到安全的地方，不要只留在剪貼簿。");
+        showAppAlert("救援碼已複製，請存到安全的地方，不要只留在剪貼簿。");
       } catch (e) {
-        alert("無法自動複製，請手動抄下救援碼。");
+        showAppAlert("無法自動複製，請手動抄下救援碼。");
       }
     };
 
@@ -11422,13 +11479,13 @@ tx.scope = editingTx.scope;
     };
 
     const confirmPinRecoverySetup = async () => {
-      if (encryptedBackupLocked.value || !dataLoaded.value) return alert("⚠️ 本機加密備份尚未解鎖，不能變更安全模式。");
+      if (encryptedBackupLocked.value || !dataLoaded.value) return showAppAlert("⚠️ 本機加密備份尚未解鎖，不能變更安全模式。");
       if (!pendingPinRecovery || pinRecoverySetup.busy) return;
       if (!pinRecoverySetup.exported) {
-        return alert("請先匯出 JSON 備份，再繼續。");
+        return showAppAlert("請先匯出 JSON 備份，再繼續。");
       }
       if (!pinRecoverySetup.savedConfirmed) {
-        return alert("請確認已安全保存救援碼。");
+        return showAppAlert("請確認已安全保存救援碼。");
       }
       pinRecoverySetup.busy = true;
       pinMigrationBusy = true;
@@ -11462,7 +11519,7 @@ tx.scope = editingTx.scope;
         pendingPinRecovery = null;
         pinRecoverySetup.recoveryCode = "";
         showPinRecoverySetup.value = false;
-        alert(
+        showAppAlert(
           pending.mode === "rotate"
             ? "✅ 新救援碼已啟用，舊救援碼已失效。"
             : "✅ 進階加密已啟用，所有帳本已加密；Drive 之後上傳也會加密。請安全保管救援碼。",
@@ -11474,7 +11531,7 @@ tx.scope = editingTx.scope;
         settings.pinKeyring = oldSettings.pinKeyring;
         settings.pinVerifier = oldSettings.pinVerifier;
         if (rollback) await rollback();
-        alert("⚠️ 設定失敗，原設定與備份未變更。" + (e && e.message && e.message.includes("舊版") ? "\n" + e.message : ""));
+        showAppAlert("⚠️ 設定失敗，原設定與備份未變更。" + (e && e.message && e.message.includes("舊版") ? "\n" + e.message : ""));
       } finally {
         pinRecoverySetup.busy = false;
         pinMigrationBusy = false;
@@ -11482,17 +11539,17 @@ tx.scope = editingTx.scope;
     };
 
     const migrateToSimpleMode = async (options) => {
-      if (encryptedBackupLocked.value || !dataLoaded.value) return alert("⚠️ 本機加密備份尚未解鎖，不能變更安全模式。");
+      if (encryptedBackupLocked.value || !dataLoaded.value) return showAppAlert("⚠️ 本機加密備份尚未解鎖，不能變更安全模式。");
       const opts = options || {};
       if (!isAdvancedEncryption() || pinMigrationBusy) return false;
       if (!hasPinSession()) {
-        alert("請先用 PIN 或救援碼解鎖，才能改用一般模式。");
+        showAppAlert("請先用 PIN 或救援碼解鎖，才能改用一般模式。");
         return false;
       }
       if (settings.googleToken) {
         await syncWithGoogleDrive(true);
         if (syncStatus.value !== "ok") {
-          alert("⚠️ 尚未完成加密 Drive 同步，已取消改用一般模式，避免遺漏雲端資料。");
+          showAppAlert("⚠️ 尚未完成加密 Drive 同步，已取消改用一般模式，避免遺漏雲端資料。");
           return false;
         }
       }
@@ -11500,7 +11557,7 @@ tx.scope = editingTx.scope;
       const driveText = settings.googleToken
         ? "完成後會立即把目前帳本的 Drive 備份改寫為一般（未加密）格式；其他帳本會在各自下次同步時明確改寫。"
         : "目前未登入 Google；本機先改為一般模式，下次同步各帳本時才會把 Drive 加密備份改寫為一般格式。";
-      if (!confirm("改用一般模式？\n\nPIN 只保留為 App 防窺鎖，本機與 Drive 備份不再加密，忘記 PIN 可重設且不刪資料。拿到已解鎖裝置或 Google 帳號的人可能看到資料。\n\n" + driveText + "\n\n確定繼續嗎？")) return false;
+      if (!await showAppConfirm("改用一般模式？\n\nPIN 只保留為 App 防窺鎖，本機與 Drive 備份不再加密，忘記 PIN 可重設且不刪資料。拿到已解鎖裝置或 Google 帳號的人可能看到資料。\n\n" + driveText + "\n\n確定繼續嗎？")) return false;
       pinMigrationBusy = true;
       const oldMode = settings.securityMode;
       const oldEnabled = settings.pinEnabled;
@@ -11528,13 +11585,13 @@ tx.scope = editingTx.scope;
         settings.pinEnabled = oldEnabled;
         settings.pendingDrivePlainMigrationBooks = oldPending;
         if (rollback) await rollback();
-        alert("⚠️ 改用一般模式失敗，原加密設定與備份未變更。" + (e && e.message && e.message.includes("舊版") ? "\n" + e.message : ""));
+        showAppAlert("⚠️ 改用一般模式失敗，原加密設定與備份未變更。" + (e && e.message && e.message.includes("舊版") ? "\n" + e.message : ""));
         pinMigrationBusy = false;
         return false;
       }
       pinMigrationBusy = false;
       if (settings.googleToken) await syncWithGoogleDrive(true);
-      alert(
+      showAppAlert(
         hasPendingDrivePlainMigration()
           ? "✅ 本機已改用一般模式。尚有帳本的 Drive 備份待下次同步時改寫為一般格式；在此之前不會靜默降級其他帳本。"
           : "✅ 已改用一般模式，PIN 只作為 App 防窺鎖，救援碼不再需要。",
@@ -11543,7 +11600,7 @@ tx.scope = editingTx.scope;
     };
 
     const handlePinEnabledChange = async (event) => {
-      if (encryptedBackupLocked.value || !dataLoaded.value) { if (event && event.target) event.target.checked = !!settings.pinEnabled; return alert("⚠️ 本機加密備份尚未解鎖，不能變更 PIN 設定。"); }
+      if (encryptedBackupLocked.value || !dataLoaded.value) { if (event && event.target) event.target.checked = !!settings.pinEnabled; return showAppAlert("⚠️ 本機加密備份尚未解鎖，不能變更 PIN 設定。"); }
       const desired = !!(event && event.target && event.target.checked);
       const oldEnabled = settings.pinEnabled;
       if (pinMigrationBusy || desired === oldEnabled) return;
@@ -11552,12 +11609,12 @@ tx.scope = editingTx.scope;
           settings.pinEnabled = oldEnabled;
           if (event && event.target) event.target.checked = oldEnabled;
           isPinSettingOpen.value = true;
-          return alert("請先在下方設定 4 位數字 PIN 或長密碼，再開啟 App 防窺鎖。");
+          return showAppAlert("請先在下方設定 4 位數字 PIN 或長密碼，再開啟 App 防窺鎖。");
         }
         settings.securityMode = settings.securityMode === "advanced" ? "advanced" : "simple";
         settings.pinEnabled = true;
         saveSettings(false);
-        alert("✅ App PIN 防窺鎖已開啟。一般模式不加密資料，忘記 PIN 可重設且不刪帳本。");
+        showAppAlert("✅ App PIN 防窺鎖已開啟。一般模式不加密資料，忘記 PIN 可重設且不刪帳本。");
         return;
       }
       if (isAdvancedEncryption()) {
@@ -11568,21 +11625,21 @@ tx.scope = editingTx.scope;
       }
       settings.pinEnabled = false;
       saveSettings(false);
-      alert("✅ App PIN 防窺鎖已關閉，帳本資料未變更。");
+      showAppAlert("✅ App PIN 防窺鎖已關閉，帳本資料未變更。");
     };
 
     const handlePinCodeChange = async (event) => {
-      if (encryptedBackupLocked.value || !dataLoaded.value) return alert("⚠️ 本機加密備份尚未解鎖，不能變更 PIN。");
+      if (encryptedBackupLocked.value || !dataLoaded.value) return showAppAlert("⚠️ 本機加密備份尚未解鎖，不能變更 PIN。");
       const oldPin = sessionPin;
       const newPin = String(event && event.target ? event.target.value : "").trim();
       if (pinMigrationBusy || !newPin) return;
       if (!CryptoUtils.isValidSecret(newPin)) {
         if (event && event.target) event.target.value = "";
-        return alert("請設定 4 位數字 PIN，或 10 字以上長密碼（進階加密建議 12 字以上、含英數）。原 PIN 未變更。");
+        return showAppAlert("請設定 4 位數字 PIN，或 10 字以上長密碼（進階加密建議 12 字以上、含英數）。原 PIN 未變更。");
       }
       if (isAdvancedEncryption() && (!CryptoUtils.isValidSecret(oldPin) || !sessionDataKeyBytes)) {
         if (event && event.target) event.target.value = "";
-        return alert("請先用 PIN 或救援碼解鎖 App，才能變更進階加密 PIN。");
+        return showAppAlert("請先用 PIN 或救援碼解鎖 App，才能變更進階加密 PIN。");
       }
       pinMigrationBusy = true;
       const oldKeyring = settings.pinKeyring;
@@ -11601,7 +11658,7 @@ tx.scope = editingTx.scope;
         if (saveSettings(false) === false) throw new Error("設定儲存失敗");
         sessionPin = newPin;
           if (event && event.target) event.target.value = "";
-        alert(
+        showAppAlert(
           isAdvancedEncryption()
             ? "✅ PIN 碼已更新，救援碼仍可使用。"
             : settings.pinEnabled
@@ -11614,14 +11671,14 @@ tx.scope = editingTx.scope;
         settings.pinVerifier = oldVerifier;
         if (rollback) await rollback();
         if (event && event.target) event.target.value = "";
-        alert("⚠️ PIN 碼更新失敗，原 PIN 與備份未變更。");
+        showAppAlert("⚠️ PIN 碼更新失敗，原 PIN 與備份未變更。");
       } finally {
         pinMigrationBusy = false;
       }
     };
 
     const exportData = async () => {
-      if (isAdvancedEncryption() && !confirm("⚠️ JSON 匯出的帳本內容是未加密明文（進階模式收據圖片維持加密），拿到檔案的人可直接讀取帳本。請只保存在安全位置。確定匯出？"))
+      if (isAdvancedEncryption() && !await showAppConfirm("⚠️ JSON 匯出的帳本內容是未加密明文（進階模式收據圖片維持加密），拿到檔案的人可直接讀取帳本。請只保存在安全位置。確定匯出？"))
         return false;
       // 收據圖片納入 JSON 備份，避免換機／還原後圖片遺失。
       const receiptImages = {};
@@ -11651,8 +11708,8 @@ tx.scope = editingTx.scope;
     };
 
     // --- CSV 匯出：人讀欄位（借貸明細與投資資訊不用 JSON），匯入仍相容舊版 JSON 格式。 ---
-        const exportCSV = () => {
-      if (isAdvancedEncryption() && !confirm("⚠️ CSV 匯出是未加密明文，拿到檔案的人可直接讀取帳本。請只保存在安全位置。確定匯出？"))
+        const exportCSV = async () => {
+      if (isAdvancedEncryption() && !await showAppConfirm("⚠️ CSV 匯出是未加密明文，拿到檔案的人可直接讀取帳本。請只保存在安全位置。確定匯出？"))
         return false;
       const escape = typeof escapeCsvCell === "function"
         ? escapeCsvCell
@@ -11717,7 +11774,7 @@ tx.scope = editingTx.scope;
         encryptedBackupLocked.value && unsupportedBackupLocked.value;
       if ((encryptedBackupLocked.value || !dataLoaded.value) && !replacingUnsupportedBackup) {
         if (e && e.target) e.target.value = "";
-        return alert("⚠️ 本機進階加密備份尚未解鎖，已取消匯入，避免覆寫原備份。請先用 PIN 或救援碼解鎖。");
+        return showAppAlert("⚠️ 本機進階加密備份尚未解鎖，已取消匯入，避免覆寫原備份。請先用 PIN 或救援碼解鎖。");
       }
       const f = e.target.files[0];
       if (!f) return;
@@ -11726,33 +11783,33 @@ tx.scope = editingTx.scope;
         try {
           let importText = ev.target.result;
           if (CryptoUtils.isUnsupportedEncryptedPayload(importText)) {
-            return alert("⚠️ 此檔案是本版不支援的舊版加密備份，未匯入且本機原備份未覆寫。請改匯入未加密 JSON。");
+            return showAppAlert("⚠️ 此檔案是本版不支援的舊版加密備份，未匯入且本機原備份未覆寫。請改匯入未加密 JSON。");
           }
           if (CryptoUtils.isEncryptedPayload(importText)) {
-            const recoveryCode = prompt("此檔案為現行進階加密備份。請輸入救援碼（若目前已解鎖同一進階加密帳本，可留空）：", "");
-            if (recoveryCode === null) return alert("已取消匯入。");
+            const recoveryCode = await showAppPrompt("此檔案為現行進階加密備份。請輸入救援碼（若目前已解鎖同一進階加密帳本，可留空）：", "", { inputType: "password" });
+            if (recoveryCode === null) return showAppAlert("已取消匯入。");
             importText = await CryptoUtils.decryptEnvelope(importText, sessionPin, {
               recoveryCode: String(recoveryCode || "").trim(),
               keyring: settings.pinKeyring || null,
               dataKeyBytes: sessionDataKeyBytes || null,
             });
-            if (!importText) return alert("⚠️ 無法解密此備份，請確認救援碼。");
+            if (!importText) return showAppAlert("⚠️ 無法解密此備份，請確認救援碼。");
           }
           const p = sanitizePrototypeKeys(JSON.parse(importText));
           // 入口驗證（任何 mutation 之前）：null／陣列／非物件或已知欄位
           // 型別錯誤一律明確提示並整包拒絕，不靜默無反應、不變更本機資料。
           const isPlainImportObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
           if (!isPlainImportObject(p))
-            return alert("⚠️ 無效的帳本備份檔！檔案內容不是帳本資料，未匯入且本機資料未變更。");
+            return showAppAlert("⚠️ 無效的帳本備份檔！檔案內容不是帳本資料，未匯入且本機資料未變更。");
           const badImportArrayField = ["transactions","accounts","fixed_assets","installments","loans","savings_goals","recurring","project_budgets","split_projects","split_records","quick_entries","investments","quick_tags","custom_tags","deleted_ids","deleted_keys"].find(
             (field) => p[field] !== undefined && !Array.isArray(p[field]),
           );
           if (badImportArrayField)
-            return alert("⚠️ 無效的帳本備份檔！欄位「" + badImportArrayField + "」格式錯誤，未匯入且本機資料未變更。");
+            return showAppAlert("⚠️ 無效的帳本備份檔！欄位「" + badImportArrayField + "」格式錯誤，未匯入且本機資料未變更。");
           {
             // 1. 基本防呆：確認是否為有效的帳本備份檔
             if (!p.transactions && !p.accounts) {
-              return alert("⚠️ 無效的帳本備份檔！");
+              return showAppAlert("⚠️ 無效的帳本備份檔！");
             }
             if (p.receipt_images && typeof p.receipt_images === "object") {
               for (const [imgId, imgData] of Object.entries(p.receipt_images)) {
@@ -11826,11 +11883,11 @@ tx.scope = editingTx.scope;
             ["loans","investments","split_projects","split_records","project_budgets","savings_goals","fixed_assets","installments","recurring"].forEach((field) => {
               if (Array.isArray(p[field])) p[field] = p[field].filter((item) => item && typeof item === "object" && item.id && (field !== "loans" || item.liability_acc_id) && (field !== "investments" || item.symbol));
             });
-            (p.transactions || []).forEach((tx) => {
-              if (!tx || typeof tx !== "object") { invalidTxCount++; return; }
+            for (const tx of (p.transactions || [])) {
+              if (!tx || typeof tx !== "object") { invalidTxCount++; continue; }
               if (Array.isArray(tx.debits)) tx.debits = tx.debits.filter((entry) => entry && typeof entry === "object" && entry.account_id && isFinite(Number(entry.amount)));
               if (Array.isArray(tx.credits)) tx.credits = tx.credits.filter((entry) => entry && typeof entry === "object" && entry.account_id && isFinite(Number(entry.amount)));
-              if (!isValidDateString(tx.date)) { invalidDateCount++; return; }
+              if (!isValidDateString(tx.date)) { invalidDateCount++; continue; }
               if (!tx.id) {
                 tx.id = makeUniqueId("tx_import_");
                 missingIdCount++;
@@ -11844,7 +11901,7 @@ tx.scope = editingTx.scope;
               ) {
                 let s = Number(tx.invest_shares);
                 if (!s || isNaN(s) || s <= 0) {
-                  let userInput = prompt(
+                  let userInput = await showAppPrompt(
                     `系統偵測到 JSON 內的股票明細缺少股數：\n「${tx.desc}」\n請輸入實際股數 (若按取消則略過此筆)：`,
                     "",
                   );
@@ -11854,7 +11911,7 @@ tx.scope = editingTx.scope;
                       `⚠️ 未輸入有效股數，明細 ${tx.id} 已略過。`,
                     );
                     invalidTxCount++;
-                    return;
+                    continue;
                   }
                   tx.invest_shares = s;
                 }
@@ -11871,7 +11928,7 @@ tx.scope = editingTx.scope;
                 if (tx.invest_cost_value === undefined)
                   tx.invest_cost_value = 0;
                 validTransactions.push(tx);
-                return;
+                continue;
               }
               if (tx.debits && tx.debits.length > 0) {
                 tx.debits.forEach((d) => {
@@ -11909,17 +11966,17 @@ tx.scope = editingTx.scope;
                 if (!isFinite(debitBase) || !isFinite(creditBase) || Math.abs(debitBase - creditBase) > 0.02) {
                   console.warn("略過借貸不平衡的匯入明細", tx.id, debitBase, creditBase);
                   invalidTxCount++;
-                  return;
+                  continue;
                 }
-                if (debitBase <= 0 && creditBase <= 0) { zeroTxCount++; return; }
+                if (debitBase <= 0 && creditBase <= 0) { zeroTxCount++; continue; }
                 validTransactions.push(tx);
               }
-            });
-            p.transactions = validTransactions;
+            }
+p.transactions = validTransactions;
 
             if (replacingUnsupportedBackup) {
-              if (!confirm("已驗證這是有效的 JSON 帳本備份。\n\n確定用它取代本機不支援的舊版加密測試備份嗎？舊備份會被刪除，並切換為一般模式。取消則保留舊備份不覆寫。"))
-                return alert("已取消匯入，舊備份仍未覆寫。");
+              if (!await showAppConfirm("已驗證這是有效的 JSON 帳本備份。\n\n確定用它取代本機不支援的舊版加密測試備份嗎？舊備份會被刪除，並切換為一般模式。取消則保留舊備份不覆寫。"))
+                return showAppAlert("已取消匯入，舊備份仍未覆寫。");
               resetData();
               Object.assign(data, p);
               settings.securityMode = "simple";
@@ -11940,7 +11997,7 @@ tx.scope = editingTx.scope;
               saveSettings(false);
               autoBackup(false, true);
               updateCharts();
-              return alert("✅ 已匯入 JSON 並取代舊版加密測試備份，現在是一般模式。");
+              return showAppAlert("✅ 已匯入 JSON 並取代舊版加密測試備份，現在是一般模式。");
             }
 
             // ==========================================
@@ -12053,7 +12110,7 @@ tx.scope = editingTx.scope;
             // 匯入前自動快照目前帳本（IndexedDB），誤操作可由支援流程還原
             try { await StorageDB.set("ledger_preimport_snapshot_" + currentBookId.value, JSON.stringify({ savedAt: new Date().toISOString(), data: data })); } catch (e) {}
             const importMode = await askImportMode();
-            if (importMode === "cancel") return alert("已取消匯入，您的資料未受影響。");
+            if (importMode === "cancel") return showAppAlert("已取消匯入，您的資料未受影響。");
             const doMerge = importMode === "merge";
 
             let successCount = 0;
@@ -12138,7 +12195,7 @@ tx.scope = editingTx.scope;
                 data.split_records = p.split_records || []; // 分帳明細一併覆蓋
                 successCount = data.transactions.length;
               } else {
-                return alert("已安全取消匯入作業，您的歷史明細未受影響。");
+                return showAppAlert("已安全取消匯入作業，您的歷史明細未受影響。");
               }
             }
 
@@ -12168,17 +12225,17 @@ tx.scope = editingTx.scope;
               msg += `\n(您原有的自訂帳戶與科目皆已安全保留)`;
               if (duplicateCount > 0)
                 msg += `\n\n⚠️ 已自動攔截並略過 ${duplicateCount} 筆「已存在系統中」的重複明細。`;
-              alert(msg + importWarnings);
+              showAppAlert(msg + importWarnings);
             } else if (duplicateCount > 0) {
-              alert(
+              showAppAlert(
                 `🛡️ 檔案內的所有明細 (${duplicateCount}筆) 系統中皆已存在，已自動略過以防止重複記帳。` + importWarnings,
               );
             } else {
-              alert("⚠️ 找不到可新增的有效明細。" + importWarnings);
+              showAppAlert("⚠️ 找不到可新增的有效明細。" + importWarnings);
             }
           }
         } catch (err) {
-          alert("匯入失敗: " + err.message);
+          showAppAlert("匯入失敗: " + err.message);
         }
       };
       r.readAsText(f);
@@ -12186,14 +12243,14 @@ tx.scope = editingTx.scope;
     };
 
     const importCSV = (e) => {
-      if (encryptedBackupLocked.value || !dataLoaded.value) { if (e && e.target) e.target.value = ""; return alert("⚠️ 本機加密備份尚未解鎖，已取消 CSV 匯入，避免覆寫原備份。"); }
+      if (encryptedBackupLocked.value || !dataLoaded.value) { if (e && e.target) e.target.value = ""; return showAppAlert("⚠️ 本機加密備份尚未解鎖，已取消 CSV 匯入，避免覆寫原備份。"); }
       const f = e.target.files[0];
       if (!f) return;
       const r = new FileReader();
-      r.onload = (ev) => {
+      r.onload = async (ev) => {
         try {
           const rows = typeof parseCsvText === "function" ? parseCsvText(ev.target.result) : [];
-          if (rows.length < 2) return alert("檔案無有效資料");
+          if (rows.length < 2) return showAppAlert("檔案無有效資料");
           const header = rows[0].map((value) => String(value || "").trim());
           const findCol = (names, fallback) => {
             const idx = header.findIndex((value) => names.some((name) => value.includes(name)));
@@ -12398,7 +12455,7 @@ tx.scope = editingTx.scope;
                 investName = stockMatch[3];
                 investShares = parseInt(stockMatch[4]);
                 if (!investShares || isNaN(investShares) || investShares <= 0) {
-                  investShares = parseInt(prompt(`系統偵測到股票交易：\n「${targetDesc}」\n\n但摘要中未標明股數，請輸入實際成交股數：`, ""));
+                  investShares = parseInt(await showAppPrompt(`系統偵測到股票交易：\n「${targetDesc}」\n\n但摘要中未標明股數，請輸入實際成交股數：`, ""));
                   if (!investShares || isNaN(investShares) || investShares <= 0) { invalidCount++; continue; }
                 }
               }
@@ -12525,9 +12582,9 @@ tx.scope = editingTx.scope;
           if (invalidCount > 0) msg += `\n⚠️ 已略過 ${invalidCount} 筆日期／金額／格式無效明細。`;
           if (damagedDetailRows.size > 0) msg += `\n⚠️ 有 ${damagedDetailRows.size} 列借貸明細 JSON 已損壞，已改用摘要欄位還原，請檢查該幾列。`;
           if (invalidMetadataCount > 0) msg += `\n⚠️ 有 ${invalidMetadataCount} 個信用卡結帳／繳款日無效，已忽略該設定。`;
-          alert(msg);
+          showAppAlert(msg);
         } catch (err) {
-          alert("匯入失敗: " + err.message);
+          showAppAlert("匯入失敗: " + err.message);
         }
       };
       r.readAsText(f);
@@ -12972,6 +13029,9 @@ tx.scope = editingTx.scope;
       showSaveToast,
       appDialog,
       showAppDialog,
+      showAppAlert,
+      showAppConfirm,
+      showAppPrompt,
       closeAppDialog,
       setEntryDateOffset,
       isEntryDateOffset,

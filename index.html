@@ -15,7 +15,7 @@
     default-src 'self'; 
     script-src 'self' 'unsafe-inline' 'unsafe-eval' https://accounts.google.com https://apis.google.com; 
     style-src 'self' 'unsafe-inline'; 
-    connect-src 'self' https://www.googleapis.com https://accounts.google.com https://api.exchangerate-api.com https://api.allorigins.win https://corsproxy.io https://api.codetabs.com https://api.finmindtrade.com https://openapi.twse.com.tw https://www.tpex.org.tw; 
+    connect-src 'self' https://www.googleapis.com https://accounts.google.com https://api.exchangerate-api.com https://api.allorigins.win https://corsproxy.io https://api.codetabs.com https://api.finmindtrade.com https://query1.finance.yahoo.com https://query2.finance.yahoo.com https://openapi.twse.com.tw https://www.tpex.org.tw; 
     img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'; worker-src 'self'; 
     frame-src https://accounts.google.com; manifest-src 'self'; font-src 'self' data:; media-src 'self' blob:;
   "
@@ -33,11 +33,11 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>html{background:#FAFAF8}[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}html.kadu-update-reload{background:#FAFAF8}html.kadu-update-reload #dashboard-skeleton{display:none!important}html.kadu-update-reload #native-loading{display:none!important}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.130";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
+    <script>window.__KADU_INDEX_VERSION="1.1.131";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
 try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__upd&&Date.now()-__upd<30000){window.__kaduUpdateReload=true;document.documentElement.classList.add("kadu-update-reload");}sessionStorage.removeItem("kadu_update_splash_at");}catch(e){}
     if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;var __kaduReloading=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!__kaduHadController||__kaduReloading)return;try{var __last=Number(sessionStorage.getItem("kadu_sw_reload_at")||0);if(Date.now()-__last<60000)return;sessionStorage.setItem("kadu_sw_reload_at",String(Date.now()));sessionStorage.setItem("kadu_update_splash_at",String(Date.now()));}catch(e){}__kaduReloading=true;location.reload();});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.130" />
+    <link rel="manifest" href="./manifest.json?v=1.1.131" />
 
     <script>
       (function () {
@@ -60,7 +60,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.130" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.131" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -124,13 +124,68 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
         if (errorScreen) errorScreen.style.display = "flex";
         if (errorMsg) errorMsg.innerText = e.message || "未知錯誤";
       });
+      window.kaduRecoveryDialog = function (message, options) {
+        var opts = options || {};
+        return new Promise(function (resolve) {
+          var overlay = document.createElement("div");
+          overlay.setAttribute("role", "alertdialog");
+          overlay.setAttribute("aria-modal", "true");
+          overlay.setAttribute("aria-label", "卡度記帳");
+          overlay.style.cssText = "position:fixed;inset:0;z-index:100003;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui,sans-serif";
+          var card = document.createElement("div");
+          card.style.cssText = "width:100%;max-width:448px;max-height:85dvh;overflow-y:auto;background:#fff;color:#1e293b;border-radius:24px;padding:20px;box-shadow:0 25px 50px rgba(0,0,0,.25)";
+          var title = document.createElement("div");
+          title.textContent = "卡度記帳";
+          title.style.cssText = "font-size:18px;font-weight:900;margin-bottom:12px";
+          var body = document.createElement("div");
+          body.textContent = String(message || "");
+          body.style.cssText = "font-size:14px;line-height:1.7;white-space:pre-line";
+          card.appendChild(title); card.appendChild(body);
+          var input = null;
+          if (opts.showInput) {
+            input = document.createElement("input");
+            input.type = opts.inputType || "text";
+            input.value = opts.inputValue || "";
+            input.style.cssText = "margin-top:16px;width:100%;box-sizing:border-box;border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;font-size:16px";
+            card.appendChild(input);
+          }
+          var actions = document.createElement("div");
+          actions.style.cssText = "display:flex;justify-content:flex-end;gap:8px;margin-top:20px";
+          var finish = function (result) {
+            document.removeEventListener("keydown", onKey, true);
+            overlay.remove();
+            resolve(opts.showInput ? (result ? String(input.value || "") : null) : !!result);
+          };
+          var onKey = function (event) {
+            if (event.key === "Escape") finish(false);
+            if (event.key === "Enter" && opts.showInput) finish(true);
+          };
+          document.addEventListener("keydown", onKey, true);
+          if (opts.showCancel) {
+            var cancel = document.createElement("button");
+            cancel.type = "button"; cancel.textContent = "取消";
+            cancel.style.cssText = "padding:8px 16px;border-radius:12px;border:1px solid #e2e8f0;background:#fff;font-weight:700";
+            cancel.onclick = function () { finish(false); };
+            actions.appendChild(cancel);
+          }
+          var ok = document.createElement("button");
+          ok.type = "button"; ok.textContent = "確定";
+          ok.style.cssText = "padding:8px 16px;border-radius:12px;border:0;background:#2563eb;color:#fff;font-weight:700";
+          ok.onclick = function () { finish(true); };
+          actions.appendChild(ok);
+          card.appendChild(actions);
+          overlay.appendChild(card);
+          document.body.appendChild(overlay);
+          if (input) { input.focus(); input.select(); } else ok.focus();
+        });
+      };
       window.clearLedgerPwaCache = async function (wipeLocalData) {
         if (wipeLocalData) {
-          var confirmed = window.confirm("⚠️ 這不是一般清除快取。\n\n它會永久清空這台裝置上的所有本機帳本、設定與加密備份，無法復原。\n若只是 App 卡住，請取消並改用設定裡的「清除 App 快取」。\n\n確定要清空本機資料嗎？");
+          var confirmed = await window.kaduRecoveryDialog("⚠️ 這不是一般清除快取。\n\n它會永久清空這台裝置上的所有本機帳本、設定與加密備份，無法復原。\n若只是 App 卡住，請取消並改用設定裡的「清除 App 快取」。\n\n確定要清空本機資料嗎？", { showCancel: true });
           if (!confirmed) return;
-          var typed = window.prompt("請輸入大寫 RESET 以確認永久清空本機資料：");
+          var typed = await window.kaduRecoveryDialog("請輸入大寫 RESET 以確認永久清空本機資料：", { showCancel: true, showInput: true });
           if (typed !== "RESET") {
-            window.alert("輸入錯誤，已取消清空；本機資料未刪除。");
+            await window.kaduRecoveryDialog("輸入錯誤，已取消清空；本機資料未刪除。");
             return;
           }
         }
@@ -202,7 +257,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     <script src="./lib/tailwindcss.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.130"></script>
+    <script src="./syncService.js?v=1.1.131"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -925,9 +980,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
         </div>
         <div v-if="saveToast" class="fixed bottom-24 left-1/2 -translate-x-1/2 bg-slate-800/95 dark:bg-slate-100 text-white dark:text-slate-800 px-5 py-2.5 rounded-full shadow-lg z-[10000] text-sm font-bold" role="status">{{ saveToast }}</div>
         <div v-if="appDialog" class="fixed inset-0 z-[100002] bg-black/50 flex items-center justify-center p-4" role="alertdialog" aria-modal="true" aria-label="卡度記帳">
-          <div class="w-full max-w-md bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border dark:border-slate-700 p-5">
+          <div class="w-full max-w-md max-h-[85dvh] overflow-y-auto bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border dark:border-slate-700 p-5" @keyup.esc="closeAppDialog(false)">
             <div class="text-lg font-black text-slate-800 dark:text-white mb-3">{{ appDialog.title }}</div>
             <div class="text-sm leading-relaxed text-slate-700 dark:text-slate-200 whitespace-pre-line">{{ appDialog.message }}</div>
+            <input v-if="appDialog.showInput" v-model="appDialog.inputValue" :type="appDialog.inputType" class="mt-4 w-full rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2.5 text-slate-800 dark:text-white" @keyup.enter="closeAppDialog(true)" />
             <div class="flex justify-end gap-2 mt-5">
               <button v-if="appDialog.showCancel" type="button" @click="closeAppDialog(false)" class="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-600 font-bold text-slate-600 dark:text-slate-200">{{ appDialog.cancelText }}</button>
               <button type="button" @click="closeAppDialog(true)" class="px-4 py-2 rounded-xl bg-blue-600 text-white font-bold">{{ appDialog.confirmText }}</button>
@@ -9390,10 +9446,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.130"></script>
-    <script src="./helpers.js?v=1.1.130"></script>
-    <script src="./reports.js?v=1.1.130"></script>
-    <script src="./charts.js?v=1.1.130"></script>
-    <script src="./app.js?v=1.1.130"></script>
+    <script src="./constants.js?v=1.1.131"></script>
+    <script src="./helpers.js?v=1.1.131"></script>
+    <script src="./reports.js?v=1.1.131"></script>
+    <script src="./charts.js?v=1.1.131"></script>
+    <script src="./app.js?v=1.1.131"></script>
   </body>
 </html>
