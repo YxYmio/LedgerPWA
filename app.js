@@ -1,5 +1,5 @@
-// v1.1.131 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.131";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.132 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.132";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -22,7 +22,7 @@ const app = createApp({
     let suppressQuotaAlert = false; // persistWithFeedback 已有重試對話框時不重複彈
     let lastSettingsSaveAlertAt = 0;
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.131"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.132"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const updateReady = ref(!!window.__kaduUpdateReady);
     const updateChecking = ref(false);
     const updateCheckStatus = ref("");
@@ -5772,7 +5772,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
     };
     try {
       if (window.Worker) {
-        reportWorker = new Worker("./worker.js?v=1.1.131");
+        reportWorker = new Worker("./worker.js?v=1.1.132");
         reportWorker.onmessage = (e) => {
           const msg = e.data || {};
           if (Number(msg.reqId) !== reportReqId) return;
@@ -10557,10 +10557,26 @@ tx.scope = editingTx.scope;
         else if (!isSilent) showAppDialog("目前無持股需要更新");
         return;
       }
-      const lastUpdate = localStorage.getItem("ledger_stock_last_update");
-      if (lastUpdate && Date.now() - Number(lastUpdate) < 30 * 60 * 1000) {
+      // 30 分鐘快取逐檔計算：只有成功更新的標的被快取擋下；
+      // 失敗或尚無報價日期的標的（如 4979）不被整體時間戳擋住，可立即重試。
+      const allHoldingSymbols = Array.from(new Set(twdInvestments.map((inv) => rawStockSymbol(inv.symbol)).filter(Boolean)));
+      let stockSuccessAt = {};
+      try { stockSuccessAt = JSON.parse(localStorage.getItem("ledger_stock_success_at") || "{}") || {}; } catch (e) { stockSuccessAt = {}; }
+      const failedSymbolSet = new Set((stockQuoteFailures.value || []).map((item) => String(item && item.symbol || "").trim().toUpperCase()).filter(Boolean));
+      const legacyLastUpdate = Number(localStorage.getItem("ledger_stock_last_update") || 0);
+      if (legacyLastUpdate && Date.now() - legacyLastUpdate < 30 * 60 * 1000) {
+        // 舊版整體時間戳遷移：只把已有報價日期且不在失敗清單的標的視為成功快取。
+        allHoldingSymbols.forEach((symbol) => {
+          const inv = twdInvestments.find((item) => rawStockSymbol(item.symbol) === symbol);
+          if (!stockSuccessAt[symbol] && inv && inv.last_price_date && !failedSymbolSet.has(symbol)) stockSuccessAt[symbol] = legacyLastUpdate;
+        });
+      }
+      const freshSymbols = allHoldingSymbols.filter((symbol) => Number(stockSuccessAt[symbol] || 0) && Date.now() - Number(stockSuccessAt[symbol]) < 30 * 60 * 1000 && !failedSymbolSet.has(symbol));
+      const targetSymbols = allHoldingSymbols.filter((symbol) => freshSymbols.indexOf(symbol) < 0);
+      if (targetSymbols.length === 0 && allHoldingSymbols.length > 0) {
         if (isSilent) return;
-        let mins = Math.max(1, Math.ceil((30 * 60 * 1000 - (Date.now() - Number(lastUpdate))) / 60000));
+        const oldestFresh = Math.min.apply(null, freshSymbols.map((symbol) => Number(stockSuccessAt[symbol])));
+        let mins = Math.max(1, Math.ceil((30 * 60 * 1000 - (Date.now() - oldestFresh)) / 60000));
         if (!(await showAppDialog(`⏱️ FinMind 報價 30 分鐘內已更新，使用快取即可。\n距離下次自動更新還需約 ${mins} 分鐘。\n\n要跳過自動連線，直接進入「手動更新模式」嗎？`, { showCancel: true }))) return;
         openManualStockModal();
         return;
@@ -10586,7 +10602,7 @@ tx.scope = editingTx.scope;
       try {
         const priceMap = {};
         const sourceResults = [];
-        const holdingSymbols = Array.from(new Set(twdInvestments.map((inv) => rawStockSymbol(inv.symbol)).filter(Boolean)));
+        const holdingSymbols = targetSymbols.slice();
         const fetchPriceSource = async (scope, url, codeKey, priceKey, sourceName) => {
           const result = await StockApiUtils.fetchJson(url, {
             scope: scope,
@@ -10765,7 +10781,7 @@ tx.scope = editingTx.scope;
           }
         }
 
-        const seenSymbols = new Set();
+        const seenSymbols = new Set(freshSymbols);
         const alreadyNewerSymbols = new Set();
         const quoteDates = new Set();
         for (let inv of twdInvestments) {
@@ -10791,13 +10807,13 @@ tx.scope = editingTx.scope;
           }
         }
         updatedCount = seenSymbols.size;
-        const uniqueHoldingCount = holdingSymbols.length;
+        const uniqueHoldingCount = allHoldingSymbols.length;
         const rateLimitedResult = sourceResults.find((r) => r && r.error === "rate_limited");
         const usedStale = sourceResults.some((r) => r && r.stale && r.data);
         const quoteDateText = quoteDates.size ? "報價日期：" + Array.from(quoteDates).sort().join("、") + "。" : (alreadyNewerSymbols.size ? "本機已有較新報價日期，保留原股價。" : "來源未提供報價日期，已以今日標示。");
         const usedSources = Array.from(new Set(twdInvestments.filter((inv) => inv && seenSymbols.has(rawStockSymbol(inv.symbol))).map((inv) => inv.last_price_source).filter(Boolean)));
         const attributionText = usedSources.length ? "資料來源：" + usedSources.join("／") + "。" : "";
-        const missingSymbolsAfterUpdate = holdingSymbols.filter((symbol) => !seenSymbols.has(symbol));
+        const missingSymbolsAfterUpdate = allHoldingSymbols.filter((symbol) => !seenSymbols.has(symbol));
         const quoteFailureReason = (symbol) => {
           if (alreadyNewerSymbols.has(symbol)) return "本機已有較新報價日期，保留原股價";
           if (rateLimitedResult) return "資料來源限流 HTTP " + (rateLimitedResult.status || 429);
@@ -10817,6 +10833,11 @@ tx.scope = editingTx.scope;
           if (fm && fm.error === "not_found" && yh && yh.error === "not_found") return "FinMind 與 Yahoo 均無此標的報價資料（" + detail + "）";
           return "連線失敗（" + detail + "），稍後再更新";
         };
+        holdingSymbols.forEach((symbol) => {
+          if (seenSymbols.has(symbol)) stockSuccessAt[symbol] = Date.now();
+          else delete stockSuccessAt[symbol];
+        });
+        try { localStorage.setItem("ledger_stock_success_at", JSON.stringify(stockSuccessAt)); } catch (e) {}
         saveStockQuoteFailures(missingSymbolsAfterUpdate.map((symbol) => ({
           symbol: symbol,
           reason: quoteFailureReason(symbol),
