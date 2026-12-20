@@ -227,7 +227,11 @@ const StockApiUtils = (() => {
       while (cacheKeys.length > 200) { delete cache[cacheKeys.shift()]; pruned = true; }
       if (pruned) writeJson(storage, cacheKey, cache);
       const cached = cache[url] && typeof cache[url] === "object" ? cache[url] : null;
-      const negativeTtlMs = Math.max(0, Number(opts.negativeTtlMs) || 5 * 60 * 1000);
+      const negativeTtlMs = opts.negativeTtlMs === undefined ? 5 * 60 * 1000 : Math.max(0, Number(opts.negativeTtlMs) || 0);
+      if (cached && cached.negative && negativeTtlMs === 0) {
+        delete cache[url];
+        writeJson(storage, cacheKey, cache);
+      }
       if (cached && cached.negative && negativeTtlMs > 0 && startNow - (Number(cached.at) || 0) < negativeTtlMs) {
         return { ok: false, error: "unavailable", data: cached.data, cached: true, stale: false, negative: true, status: 200, retryAfterMs: 0 };
       }
@@ -288,15 +292,21 @@ const StockApiUtils = (() => {
           const rawEmpty = !data || (Array.isArray(data.data) && data.data.length === 0) || (Array.isArray(data) && data.length === 0);
           if (typeof opts.transform === "function") data = opts.transform(data);
           if (typeof opts.validate === "function" && !opts.validate(data)) {
-            if (rawEmpty) {
+            if (rawEmpty) sawNotFound = true;
+            if (rawEmpty && negativeTtlMs > 0) {
               cache[url] = { at: nowFn(), data: data, negative: true };
               writeJson(storage, cacheKey, cache);
             }
             continue;
           }
           const isEmptyData = rawEmpty || (data && data.found === false);
-          cache[url] = { at: nowFn(), data: data, negative: isEmptyData };
-          writeJson(storage, cacheKey, cache);
+          if (!isEmptyData || negativeTtlMs > 0) {
+            cache[url] = { at: nowFn(), data: data, negative: isEmptyData };
+            writeJson(storage, cacheKey, cache);
+          } else if (cache[url]) {
+            delete cache[url];
+            writeJson(storage, cacheKey, cache);
+          }
           if (cooldowns[scope]) {
             delete cooldowns[scope];
             writeJson(storage, cooldownKey, cooldowns);
@@ -314,7 +324,7 @@ const StockApiUtils = (() => {
         writeJson(storage, cooldownKey, cooldowns);
       }
       return {
-        ok: false, error: sawTimeout ? "timeout" : (sawNotFound ? "not_found" : "unavailable"), negative: !!(cache[url] && cache[url].negative),
+        ok: false, error: sawTimeout ? "timeout" : (sawNotFound ? "not_found" : "unavailable"), negative: negativeTtlMs > 0 && !!(cache[url] && cache[url].negative),
         status: lastStatus || 0, retryAfterMs: cooldownOnUnavailable ? 60 * 1000 : 0,
         data: cached ? cached.data : null, cached: !!cached, stale: !!cached,
       };
@@ -326,7 +336,20 @@ const StockApiUtils = (() => {
     );
     return task;
   };
-  return { fetchJson: fetchJson, proxyRoutes: proxyRoutes };
+  const clearNegativeCache = (match, providedStorage) => {
+    const storage = safeStorage(providedStorage);
+    const cache = readJson(storage, cacheKey, {});
+    let changed = false;
+    Object.keys(cache).forEach((key) => {
+      if (cache[key] && cache[key].negative && (!match || key.indexOf(String(match)) >= 0)) {
+        delete cache[key];
+        changed = true;
+      }
+    });
+    if (changed) writeJson(storage, cacheKey, cache);
+    return changed;
+  };
+  return { fetchJson: fetchJson, proxyRoutes: proxyRoutes, clearNegativeCache: clearNegativeCache };
 })();
 
 // 支援非自然月的計費週期推算邏輯
@@ -1797,7 +1820,7 @@ const StorageDB = {
       tx.objectStore(this.storeName).clear();
       tx.objectStore(this.imgStoreName).clear();
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      tx.onerror = () => reject(tx.error || new Error("IndexedDB 交易失敗")); tx.onabort = () => reject(tx.error || new Error("IndexedDB 交易已中止"));
     });
   },
   async init() {
@@ -1829,7 +1852,8 @@ const StorageDB = {
       let tx = db.transaction(this.storeName, "readonly");
       let req = tx.objectStore(this.storeName).get(key);
       req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
+      req.onerror = () => reject(req.error || tx.error || new Error("IndexedDB 讀取失敗"));
+      tx.onabort = () => reject(tx.error || req.error || new Error("IndexedDB 交易已中止"));
     });
   },
   async set(key, val) {
@@ -1838,7 +1862,7 @@ const StorageDB = {
       let tx = db.transaction(this.storeName, "readwrite");
       tx.objectStore(this.storeName).put(val, key);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      tx.onerror = () => reject(tx.error || new Error("IndexedDB 交易失敗")); tx.onabort = () => reject(tx.error || new Error("IndexedDB 交易已中止"));
     });
   },
   async remove(key) {
@@ -1847,7 +1871,7 @@ const StorageDB = {
       let tx = db.transaction(this.storeName, "readwrite");
       tx.objectStore(this.storeName).delete(key);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      tx.onerror = () => reject(tx.error || new Error("IndexedDB 交易失敗")); tx.onabort = () => reject(tx.error || new Error("IndexedDB 交易已中止"));
     });
   },
   // --- 新增：圖片專用非同步讀寫方法 ---
@@ -1857,7 +1881,8 @@ const StorageDB = {
       let tx = db.transaction(this.imgStoreName, "readonly");
       let req = tx.objectStore(this.imgStoreName).get(key);
       req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
+      req.onerror = () => reject(req.error || tx.error || new Error("IndexedDB 讀取失敗"));
+      tx.onabort = () => reject(tx.error || req.error || new Error("IndexedDB 交易已中止"));
     });
   },
   async setImg(key, val) {
@@ -1866,7 +1891,7 @@ const StorageDB = {
       let tx = db.transaction(this.imgStoreName, "readwrite");
       tx.objectStore(this.imgStoreName).put(val, key);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      tx.onerror = () => reject(tx.error || new Error("IndexedDB 交易失敗")); tx.onabort = () => reject(tx.error || new Error("IndexedDB 交易已中止"));
     });
   },
   async removeImg(key) {
@@ -1875,7 +1900,7 @@ const StorageDB = {
       let tx = db.transaction(this.imgStoreName, "readwrite");
       tx.objectStore(this.imgStoreName).delete(key);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      tx.onerror = () => reject(tx.error || new Error("IndexedDB 交易失敗")); tx.onabort = () => reject(tx.error || new Error("IndexedDB 交易已中止"));
     });
   },
 };

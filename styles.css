@@ -722,3 +722,8 @@ div:has(>.kadu-credit-card-amount){min-width:76px;align-items:flex-end}
 .kadu-reports .mb-4{margin-bottom:.625rem!important}
 .kadu-reports .mt-2{margin-top:.375rem!important}
 .kadu-reports .py-1\.5{padding-top:.375rem!important;padding-bottom:.375rem!important}
+
+/* v1.1.130 investment actions: keep one row without cropping the fourth label */
+.kadu-invest-actions{gap:.25rem!important;grid-template-columns:.92fr 1fr 1.08fr 1.12fr!important}
+.kadu-invest-actions button.kadu-invest-action{font-size:.72rem!important;padding-left:.125rem!important;padding-right:.125rem!important;letter-spacing:-.02em;overflow:hidden;text-overflow:clip}
+.kadu-invest-actions button.kadu-invest-action svg{display:none!important}
