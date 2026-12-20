@@ -1,5 +1,5 @@
-// v1.1.125 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.125";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.126 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.126";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -22,7 +22,7 @@ const app = createApp({
     let suppressQuotaAlert = false; // persistWithFeedback 已有重試對話框時不重複彈
     let lastSettingsSaveAlertAt = 0;
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.125"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.126"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const updateReady = ref(!!window.__kaduUpdateReady);
     const updateChecking = ref(false);
     const updateCheckStatus = ref("");
@@ -506,6 +506,55 @@ data.fixed_assets = data.fixed_assets.filter(
     const showAddGoalModal = ref(false);
     const showUpdateGoalModal = ref(false);
     const showManualStockModal = ref(false);
+    const showEditHoldingModal = ref(false);
+    const editingHolding = reactive({ symbol: "", name: "", shares: null, totalCost: null, currency: "TWD", lastPrice: null });
+    const openEditHolding = (inv) => {
+      if (!inv) return;
+      const real = (data.investments || []).find((i) => i && i.symbol === inv.symbol) || inv;
+      editingHolding.symbol = real.symbol || "";
+      editingHolding.name = String(real.name || "").replace(/^\[.*?\]\s*/, "");
+      editingHolding.shares = Number(real.shares) || 0;
+      editingHolding.totalCost = Number(real.total_cost) || 0;
+      editingHolding.currency = real.currency || "TWD";
+      editingHolding.lastPrice = Number(real.last_price) || null;
+      showEditHoldingModal.value = true;
+    };
+    const submitEditHolding = () => {
+      const inv = (data.investments || []).find((i) => i && i.symbol === editingHolding.symbol);
+      if (!inv) return alert("找不到要編輯的持股");
+      if (!isFinite(Number(editingHolding.shares)) || Number(editingHolding.shares) < 0)
+        return alert("股數不可為負數");
+      if (!isFinite(Number(editingHolding.totalCost)) || Number(editingHolding.totalCost) < 0)
+        return alert("總成本不可為負數");
+      if (editingHolding.lastPrice !== null && editingHolding.lastPrice !== "" && (!isFinite(Number(editingHolding.lastPrice)) || Number(editingHolding.lastPrice) < 0))
+        return alert("現價不可為負數");
+      inv.name = String(editingHolding.name || "").trim() || inv.name;
+      inv.shares = Number(editingHolding.shares) || 0;
+      inv.total_cost = inv.shares > 0 ? Number(editingHolding.totalCost) || 0 : 0;
+      inv.currency = editingHolding.currency || "TWD";
+      if (Number(editingHolding.lastPrice) > 0) {
+        inv.last_price = Number(editingHolding.lastPrice);
+        inv.last_price_at = Date.now();
+        inv.last_price_date = getLocalISODate();
+        inv.last_price_source = "手動修正";
+      }
+      inv.updated_at = Date.now();
+      showEditHoldingModal.value = false;
+      autoBackup(true, true); updateCharts();
+      alert("✅ 持股已更新");
+    };
+    const deleteHolding = (inv) => {
+      if (!inv) return;
+      const txCount = (data.transactions || []).filter((tx) => tx && tx.invest_symbol === inv.symbol).length;
+      const warn = Number(inv.shares) > 0
+        ? "此持股仍有 " + inv.shares + " 股，刪除後投資總覽不再顯示；" + txCount + " 筆買賣／配息明細會保留在明細中。\n\n確定刪除持股紀錄？"
+        : "確定移除此零股持股紀錄？歷史明細保留。";
+      if (!confirm(warn)) return;
+      if (inv.id) trackDeletion(inv.id);
+      trackDeletedKey("inv:" + inv.symbol + "|" + String(inv.currency || "TWD").toUpperCase());
+      data.investments = (data.investments || []).filter((i) => !(i && i.symbol === inv.symbol && String(i.currency || "TWD").toUpperCase() === String(inv.currency || "TWD").toUpperCase()));
+      autoBackup(true, true); updateCharts();
+    };
     const manualStockDrafts = ref([]);
     const manualStockQuoteDate = ref(getLocalISODate());
     const manualStockImportText = ref("");
@@ -1573,6 +1622,29 @@ data.fixed_assets = data.fixed_assets.filter(
         isUploadingImage.value = false;
       }
     };
+    const handleEditReceiptUpload = async (e) => {
+      const file = e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      if (!/\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || "") && !/^image\//.test(file.type || ""))
+        return alert("請選擇 JPG、PNG、WebP 或 HEIC 圖片檔案。");
+      isUploadingImage.value = true;
+      try {
+        const base64Str = await compressImage(file, 800, 800, 0.6);
+        const imgId = makeUniqueId("img_");
+        const storedImg = isAdvancedEncryption() && sessionDataKeyBytes
+          ? await CryptoUtils.encryptImageValue(base64Str, sessionDataKeyBytes)
+          : base64Str;
+        await StorageDB.setImg(imgId, storedImg);
+        editingTx.receiptImageId = imgId;
+        editingTx.receiptRemoved = false;
+      } catch (err) {
+        alert("⚠️ 圖片處理失敗，請嘗試其他照片。");
+      } finally {
+        isUploadingImage.value = false;
+      }
+    };
+    const removeEditReceipt = () => { editingTx.receiptImageId = null; editingTx.receiptRemoved = true; };
     const initStock = reactive({
       date:
         typeof getLocalISODate === "function"
@@ -1639,6 +1711,9 @@ data.fixed_assets = data.fixed_assets.filter(
       if (total > 0) initLoan.remainingPeriods = Math.max(0, total - paid);
     };
     const activeLoan = ref(null);
+    const editingLoanId = ref("");
+    const editingRecurringId = ref("");
+    const editingQuickEntryId = ref("");
     const rateData = reactive({ rate: null });
     const newRecurring = reactive({
       type: "expense",
@@ -1700,12 +1775,32 @@ data.fixed_assets = data.fixed_assets.filter(
       );
     });
 
+    const openEditQuickEntry = (qe) => {
+      if (!qe) return;
+      editingQuickEntryId.value = qe.id;
+      newQuickEntry.name = qe.name || "";
+      newQuickEntry.amount = Number(qe.amount) || null;
+      newQuickEntry.desc = qe.desc || "";
+      newQuickEntry.type = qe.type || "expense";
+      newQuickEntry.fromAcc = qe.fromAcc || "";
+      newQuickEntry.toAcc = qe.toAcc || "";
+      newQuickEntry.subAccount = qe.subAccount || "";
+      newQuickEntry.paymentAcc = qe.paymentAcc || "";
+      newQuickEntry.currency = qe.currency || "TWD";
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    };
+    const cancelEditQuickEntry = () => {
+      editingQuickEntryId.value = "";
+      newQuickEntry.name = ""; newQuickEntry.amount = null; newQuickEntry.desc = "";
+      newQuickEntry.type = "expense"; newQuickEntry.fromAcc = ""; newQuickEntry.toAcc = "";
+      newQuickEntry.subAccount = ""; newQuickEntry.paymentAcc = ""; newQuickEntry.currency = "TWD";
+    };
     const addQuickEntry = () => {
       const templateName = String(newQuickEntry.name || "").trim();
       if (!templateName || !isFinite(Number(newQuickEntry.amount)) || Number(newQuickEntry.amount) <= 0) {
         return alert("請填妥範本名稱與大於 0 的預設金額！");
       }
-      if ((data.quick_entries || []).some((q) => q && String(q.name || "").trim().toLowerCase() === templateName.toLowerCase()))
+      if ((data.quick_entries || []).some((q) => q && q.id !== editingQuickEntryId.value && String(q.name || "").trim().toLowerCase() === templateName.toLowerCase()))
         return alert("已有相同名稱的記帳範本，請改用不同名稱");
       if (newQuickEntry.type !== "transfer") {
         const categoryAcc = (data.accounts || []).find((a) => a && a.id === newQuickEntry.subAccount);
@@ -1724,6 +1819,22 @@ data.fixed_assets = data.fixed_assets.filter(
         return alert("請選擇轉出與轉入帳戶！");
       }
       if (!data.quick_entries) data.quick_entries = [];
+      if (editingQuickEntryId.value) {
+        const qe = data.quick_entries.find((q) => q && q.id === editingQuickEntryId.value);
+        if (!qe) return alert("找不到要編輯的範本");
+        qe.name = templateName; qe.amount = newQuickEntry.amount; qe.desc = newQuickEntry.desc;
+        qe.type = newQuickEntry.type; qe.fromAcc = newQuickEntry.fromAcc; qe.toAcc = newQuickEntry.toAcc;
+        qe.subAccount = newQuickEntry.subAccount; qe.paymentAcc = newQuickEntry.paymentAcc;
+        qe.subAccountName = ((data.accounts || []).find((x) => x && x.id === newQuickEntry.subAccount) || {}).name || "";
+        qe.paymentAccName = ((data.accounts || []).find((x) => x && x.id === newQuickEntry.paymentAcc) || {}).name || "";
+        qe.fromAccName = ((data.accounts || []).find((x) => x && x.id === newQuickEntry.fromAcc) || {}).name || "";
+        qe.toAccName = ((data.accounts || []).find((x) => x && x.id === newQuickEntry.toAcc) || {}).name || "";
+        qe.currency = newQuickEntry.currency || "TWD"; qe.updated_at = Date.now();
+        cancelEditQuickEntry();
+        autoBackup(true, true);
+        alert("✅ 記帳範本已更新");
+        return;
+      }
       data.quick_entries.push({
         id: makeUniqueId("qe_"),
         name: templateName,
@@ -1847,6 +1958,9 @@ data.fixed_assets = data.fixed_assets.filter(
       debitAcc: "",
       creditAcc: "",
       investAction: "",
+      tags: "",
+      receiptImageId: null,
+      receiptRemoved: false,
     });
     const selectedInstallment = ref(null);
     const projectBudgetForm = reactive({
@@ -4031,7 +4145,7 @@ trackDeletion(id);
     const safeFixedAssets = computed(() =>
       (data.fixed_assets || []).filter((fa) => fa && !fa.is_disposed),
     );
-    const safeLoans = computed(() => data.loans || []);
+    const safeLoans = computed(() => (data.loans || []).filter((loan) => loan && !loan.closed));
     const safeRecurring = computed(() => data.recurring || []);
     const safeSavingsGoals = computed(() => data.savings_goals || []);
     const receivableOriginalAmount = (tx) => (tx && tx.debits ? tx.debits : []).filter((d) => d && d.account_id === "1104").reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
@@ -4083,9 +4197,9 @@ trackDeletion(id);
       (data.recurring || []).forEach((rec) => {
         if (!rec) return;
         const key = rec.type === "income" ? "income" : rec.type === "transfer" ? "transfer" : "expense";
-        byKey[key].items.push({ id: "rec:" + rec.id, kind: key, name: rec.desc || "排程", day: rec.day || 1, amount: Number(rec.amount) || 0, rec: rec, readonly: false });
+        byKey[key].items.push({ id: "rec:" + rec.id, kind: key, name: rec.desc || "排程", day: rec.day || 1, amount: Number(rec.amount) || 0, rec: rec, readonly: false, paused: !!rec.paused, note: rec.paused ? "已暫停" : "" });
       });
-      (data.loans || []).filter((loan) => loan && loan.auto_deduct).forEach((loan) => {
+      (data.loans || []).filter((loan) => loan && loan.auto_deduct && !loan.closed).forEach((loan) => {
         byKey.loan.items.push({ id: "loan:" + loan.id, kind: "loan", name: loan.name || "貸款", day: loan.deduct_day || 1, amount: Number(loan.monthly_payment) || 0, readonly: true, note: "貸款自動扣款" });
       });
       (data.installments || []).filter((inst) => inst && Number(inst.paid_periods) < Number(inst.periods)).forEach((inst) => {
@@ -5523,7 +5637,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.125");
+      reportWorker = new Worker("./worker.js?v=1.1.126");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -6642,11 +6756,10 @@ hasDownloadedBackup.value = !!(await exportData());
 
       // [修改] 將隱藏的標籤陣列重新組合回摘要文字框中，讓使用者可以編輯
       let cleanDesc = getTxDesc(tx).replace(/#\S+/g, "").trim();
-      if (tx.tags && tx.tags.length > 0) {
-        cleanDesc +=
-          (cleanDesc ? " " : "") + tx.tags.map((t) => "#" + t).join(" ");
-      }
       editingTx.desc = cleanDesc;
+      editingTx.tags = (tx.tags || []).map((t) => String(t).replace(/#/g, "").trim()).filter(Boolean).join(" ");
+      editingTx.receiptImageId = tx.receipt_image_id || null;
+      editingTx.receiptRemoved = false;
 
       if (tx.invest_action === "stock_dividend") {
         editingTx.amount = Number(tx.invest_shares) || 0;
@@ -6709,7 +6822,18 @@ hasDownloadedBackup.value = !!(await exportData());
       let extractedTags = [];
       let tagMatches = (editingTx.desc || "").match(/#\S+/g);
       if (tagMatches) extractedTags = tagMatches.map((t) => t.substring(1));
-      tx.desc = (editingTx.desc || "").trim();
+      String(editingTx.tags || "").split(/[\s,，]+/).forEach((t) => {
+        const clean = t.replace(/#/g, "").trim();
+        if (clean && !extractedTags.includes(clean)) extractedTags.push(clean);
+      });
+      const baseDesc = (editingTx.desc || "").replace(/#\S+/g, "").trim();
+      tx.desc = (baseDesc + (extractedTags.length ? (baseDesc ? " " : "") + extractedTags.map((t) => "#" + t).join(" ") : "")).trim();
+      if (editingTx.receiptRemoved || (editingTx.receiptImageId && editingTx.receiptImageId !== tx.receipt_image_id)) {
+        if (tx.receipt_image_id && typeof StorageDB !== "undefined" && StorageDB.removeImg)
+          StorageDB.removeImg(tx.receipt_image_id).catch(() => {});
+      }
+      tx.receipt_image_id = editingTx.receiptRemoved ? null : (editingTx.receiptImageId || tx.receipt_image_id || null);
+      if (editingTx.receiptRemoved) tx.receipt_image = null;
        tx.tags = extractedTags;
 if (extractedTags.length) {
 if (!Array.isArray(data.custom_tags)) data.custom_tags = [];
@@ -7544,7 +7668,8 @@ tx.scope = editingTx.scope;
       const parsed = parseInvoiceQrText(decodedText);
       if (parsed) {
         scannerHandled = true;
-        entryMode.value = "expense";
+        const keepIncomeMode = entryMode.value === "income";
+        if (!keepIncomeMode) entryMode.value = "expense";
         newTx.currency = "TWD";
         newTx.date = parsed.invoiceDate;
         newTx.amount = parsed.totalAmount;
@@ -7554,14 +7679,14 @@ tx.scope = editingTx.scope;
         const categorySource = [(staleDesc ? "" : newTx.desc), decodedText, parsed.sellerId ? "seller:" + parsed.sellerId : ""].join(" ");
         newTx.desc = staleDesc ? `發票 ${parsed.invNumber}`
           : (newTx.desc.includes(parsed.invNumber) ? newTx.desc : newTx.desc + ` (發票 ${parsed.invNumber})`);
-        newTx.mainCategory = ""; newTx.subAccount = "";
+        if (!keepIncomeMode) { newTx.mainCategory = ""; newTx.subAccount = ""; }
         let inferredCategory = null;
         // 同賣方歷史學習：手動選過記住的分類優先，其次之前同統編發票的類別。
-        if (parsed.sellerId && data.invoice_seller_categories && data.invoice_seller_categories[parsed.sellerId]) {
+        if (!keepIncomeMode && parsed.sellerId && data.invoice_seller_categories && data.invoice_seller_categories[parsed.sellerId]) {
           const learnedAcc = (data.accounts || []).find((a) => a && a.id === data.invoice_seller_categories[parsed.sellerId] && a.type === "Expense");
           if (learnedAcc) inferredCategory = { mainCategory: learnedAcc.category || "", subAccount: learnedAcc.id, categoryName: learnedAcc.name };
         }
-        if (!inferredCategory && parsed.sellerId) {
+        if (!keepIncomeMode && !inferredCategory && parsed.sellerId) {
           const prev = (data.transactions || []).find((tx) => tx && tx.invoice_seller_id === parsed.sellerId && tx.debits && tx.debits[0]);
           if (prev) {
             const prevAcc = (data.accounts || []).find((a) => a && a.id === prev.debits[0].account_id && a.type === "Expense");
@@ -7571,7 +7696,7 @@ tx.scope = editingTx.scope;
         if (inferredCategory) {
           if (inferredCategory.mainCategory) newTx.mainCategory = inferredCategory.mainCategory;
           if (inferredCategory.subAccount) newTx.subAccount = inferredCategory.subAccount;
-        } else if (typeof inferInvoiceCategory === "function") {
+        } else if (!keepIncomeMode && typeof inferInvoiceCategory === "function") {
           inferredCategory = inferInvoiceCategory(categorySource, data.accounts || []);
           if (inferredCategory) {
             if (inferredCategory.mainCategory) newTx.mainCategory = inferredCategory.mainCategory;
@@ -8989,7 +9114,7 @@ tx.scope = editingTx.scope;
         return alert("寬限期貸款無法用月付估算剩餘本金，請查銀行剩餘本金後再建立。");
       if (!initLoan.unknownRate && (!isFinite(Number(initLoan.rate)) || Number(initLoan.rate) < 0))
         return alert("請填寫年利率，或勾選不知道利率（估算）");
-      if (initLoan.loanKind === "new" && !initLoan.disbursementAccountId)
+      if (!editingLoanId.value && initLoan.loanKind === "new" && !initLoan.disbursementAccountId)
         return alert("新貸款請選擇撥款入帳帳戶");
       let estimatedRate = Number(initLoan.rate) || 0;
       if (initLoan.unknownRate) {
@@ -9009,6 +9134,45 @@ tx.scope = editingTx.scope;
         return alert("請填寫自動扣款日與扣繳帳戶");
       if (initLoan.repayType === "grace_interest" && (!isFinite(Number(initLoan.graceMonths)) || Number(initLoan.graceMonths) < 1))
         return alert("請填寫寬限期月數");
+      if (editingLoanId.value) {
+        const loan = (data.loans || []).find((l) => l && l.id === editingLoanId.value);
+        if (!loan) return alert("找不到要編輯的貸款");
+        const currentBalance = Math.abs(calculateBalance(loan.liability_acc_id || "", "all"));
+        const diff = Math.round((effectivePrincipal - currentBalance) * 100) / 100;
+        loan.name = initLoan.name;
+        loan.interest_rate = estimatedRate;
+        loan.rate_estimated = !!initLoan.unknownRate;
+        loan.principal_estimated = !!initLoan.unknownPrincipal;
+        loan.original_principal = Number(initLoan.originalPrincipal) || loan.original_principal || null;
+        loan.remaining_periods = Number(initLoan.remainingPeriods) || loan.remaining_periods || 0;
+        loan.monthly_payment = initLoan.payment;
+        loan.auto_deduct = initLoan.autoDeduct;
+        loan.deduct_day = initLoan.deductDay;
+        loan.deduct_account_id = initLoan.deductAccountId;
+        loan.repay_type = initLoan.repayType;
+        loan.grace_months = initLoan.repayType === "grace_interest" ? Math.floor(Number(initLoan.graceMonths)) : 0;
+        if (initLoan.repayType === "grace_interest" && !loan.grace_start_month) loan.grace_start_month = getLocalISODate().substring(0, 7);
+        loan.updated_at = Date.now();
+        const liabAcc = (data.accounts || []).find((a) => a && a.id === loan.liability_acc_id);
+        if (liabAcc) liabAcc.name = initLoan.name;
+        if (Math.abs(diff) >= 0.01) {
+          data.transactions.unshift({
+            id: makeUniqueId("tx_loan_adj_"),
+            date: getLocalISODate(),
+            scope: "personal",
+            desc: "貸款本金修正: " + initLoan.name,
+            debits: [{ account_id: diff > 0 ? "3101" : loan.liability_acc_id, amount: Math.abs(diff) }],
+            credits: [{ account_id: diff > 0 ? loan.liability_acc_id : "3101", amount: Math.abs(diff) }],
+            loan_adj_id: loan.id,
+          });
+        }
+        resetInitLoan();
+        showAddLoanModal.value = false;
+        autoBackup(true, true);
+        updateCharts();
+        alert("✅ 貸款已更新");
+        return;
+      }
 
       let accId = makeUniqueId("loan_liab_");
       let loanId = makeUniqueId("loan_");
@@ -9070,6 +9234,57 @@ tx.scope = editingTx.scope;
       alert("✅ 貸款建立成功！");
     };
 
+
+    const resetInitLoan = () => {
+      initLoan.name = ""; initLoan.principal = null; initLoan.rate = null; initLoan.payment = null;
+      initLoan.autoDeduct = false; initLoan.deductDay = 1; initLoan.deductAccountId = "";
+      initLoan.repayType = "principal_interest"; initLoan.graceMonths = null;
+      initLoan.loanKind = "existing"; initLoan.disbursementAccountId = ""; initLoan.remainingPeriods = null;
+      initLoan.unknownRate = false; initLoan.unknownPrincipal = false; initLoan.originalPrincipal = null;
+      initLoan.totalPeriods = null; initLoan.paidPeriods = null; editingLoanId.value = "";
+    };
+    const openAddLoan = () => { resetInitLoan(); showAddLoanModal.value = true; };
+    const openEditLoan = (loan) => {
+      if (!loan) return;
+      editingLoanId.value = loan.id;
+      initLoan.name = loan.name || "";
+      initLoan.principal = Math.abs(calculateBalance(loan.liability_acc_id || "", "all"));
+      initLoan.rate = Number(loan.interest_rate) || 0;
+      initLoan.payment = Number(loan.monthly_payment) || null;
+      initLoan.autoDeduct = !!loan.auto_deduct;
+      initLoan.deductDay = Number(loan.deduct_day) || 1;
+      initLoan.deductAccountId = loan.deduct_account_id || "";
+      initLoan.repayType = loan.repay_type || "principal_interest";
+      initLoan.graceMonths = Number(loan.grace_months) || null;
+      initLoan.loanKind = loan.loan_kind || "existing";
+      initLoan.disbursementAccountId = "";
+      initLoan.remainingPeriods = Number(loan.remaining_periods) || null;
+      initLoan.unknownRate = !!loan.rate_estimated;
+      initLoan.unknownPrincipal = false;
+      initLoan.originalPrincipal = Number(loan.original_principal) || null;
+      initLoan.totalPeriods = null; initLoan.paidPeriods = null;
+      showAddLoanModal.value = true;
+    };
+    const deleteLoan = (loan) => {
+      if (!loan) return;
+      const repayCount = (data.transactions || []).filter((tx) => tx && tx.loan_id === loan.id).length;
+      const balance = Math.abs(calculateBalance(loan.liability_acc_id || "", "all"));
+      if (repayCount > 0 || balance > 0) {
+        if (!confirm("此貸款已有 " + repayCount + " 筆還款紀錄、剩餘本金 $" + Math.round(balance).toLocaleString() + "。\n\n確定結案？結案後不再顯示於貸款清單、停止自動扣款，歷史明細保留。")) return;
+        loan.closed = true; loan.auto_deduct = false; loan.closed_at = Date.now(); loan.updated_at = Date.now();
+        autoBackup(true, true); updateCharts();
+        alert("✅ 貸款已結案");
+        return;
+      }
+      if (!confirm("確定刪除此貸款？建立明細與負債科目會一併移除。")) return;
+      (data.transactions || []).filter((tx) => tx && tx.loan_init_id === loan.id).forEach((tx) => trackDeletion(tx.id));
+      data.transactions = (data.transactions || []).filter((tx) => !(tx && tx.loan_init_id === loan.id));
+      if (loan.liability_acc_id) trackDeletion(loan.liability_acc_id);
+      data.accounts = (data.accounts || []).filter((a) => !(a && a.id === loan.liability_acc_id));
+      trackDeletion(loan.id);
+      data.loans = (data.loans || []).filter((l) => l && l.id !== loan.id);
+      autoBackup(true, true); updateCharts();
+    };
     const openRateModal = (loan) => {
       activeLoan.value = loan;
       rateData.rate = loan.interest_rate;
@@ -9152,6 +9367,30 @@ tx.scope = editingTx.scope;
       autoBackup(true, true);
     };
 
+    const openEditRecurring = (rec) => {
+      if (!rec) return;
+      editingRecurringId.value = rec.id;
+      newRecurring.type = rec.type || "expense";
+      newRecurring.desc = rec.desc || "";
+      newRecurring.amount = Number(rec.amount) || null;
+      newRecurring.day = Number(rec.day) || 1;
+      newRecurring.account = rec.account || "";
+      newRecurring.toAccount = rec.to_account || "";
+      newRecurring.categoryAcc = rec.category_acc || "";
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    };
+    const cancelEditRecurring = () => {
+      editingRecurringId.value = "";
+      newRecurring.desc = ""; newRecurring.amount = null; newRecurring.day = 1;
+      newRecurring.categoryAcc = ""; newRecurring.toAccount = "";
+    };
+    const toggleRecurringPaused = (rec) => {
+      if (!rec) return;
+      rec.paused = !rec.paused;
+      rec.updated_at = Date.now();
+      if (!rec.paused) rec.last_exec_month = getLocalISODate().substring(0, 7);
+      autoBackup(true, true);
+    };
     const addRecurring = () => {
       newRecurring.desc = String(newRecurring.desc || "").trim();
       if (!newRecurring.desc || !isFinite(Number(newRecurring.amount)) || Number(newRecurring.amount) <= 0 || !newRecurring.account)
@@ -9163,6 +9402,20 @@ tx.scope = editingTx.scope;
       let categoryAcc = (data.accounts || []).find((a) => a && a.id === newRecurring.categoryAcc);
       if (newRecurring.type !== "transfer" && newRecurring.categoryAcc && (!categoryAcc || categoryAcc.type !== (newRecurring.type === "income" ? "Income" : "Expense")))
         return alert("排程分類與收支類型不符，請重新選擇");
+      if (editingRecurringId.value) {
+        const rec = (data.recurring || []).find((r) => r && r.id === editingRecurringId.value);
+        if (!rec) return alert("找不到要編輯的排程");
+        rec.type = newRecurring.type; rec.desc = newRecurring.desc;
+        rec.amount = newRecurring.amount; rec.day = newRecurring.day;
+        rec.account = newRecurring.account;
+        rec.category_acc = newRecurring.type === "transfer" ? "" : (newRecurring.categoryAcc || "");
+        rec.to_account = newRecurring.type === "transfer" ? newRecurring.toAccount : "";
+        rec.updated_at = Date.now();
+        cancelEditRecurring();
+        autoBackup(true, true);
+        alert("✅ 排程已更新");
+        return;
+      }
       data.recurring.push({
         id: makeUniqueId("rec_"),
         type: newRecurring.type,
@@ -9202,6 +9455,55 @@ tx.scope = editingTx.scope;
         newMainCat.value = "";
         autoBackup(true, true);
       }
+    };
+
+    const renameMainCategory = (type, oldName) => {
+      const input = prompt("主分類改名", oldName);
+      if (input === null) return;
+      const name = String(input || "").trim();
+      if (!name || name === oldName) return;
+      const list = (data.main_categories && data.main_categories[type]) || [];
+      if (list.some((c) => String(c || "").trim().toLowerCase() === name.toLowerCase()))
+        return alert("已有相同名稱的主分類");
+      data.main_categories[type] = list.map((c) => c === oldName ? name : c);
+      (data.accounts || []).forEach((a) => { if (a && a.type === type && a.category === oldName) { a.category = name; a.updated_at = Date.now(); } });
+      if (data.budgets && data.budgets[oldName] !== undefined) {
+        data.budgets[name] = data.budgets[oldName];
+        delete data.budgets[oldName];
+        trackDeletedKey("budget:" + oldName); clearDeletedKey("budget:" + name);
+        markObjectUpdated("budgets");
+      }
+      trackDeletedKey("mcat:" + type + ":" + oldName);
+      clearDeletedKey("mcat:" + type + ":" + name);
+      autoBackup(true, true); updateCharts();
+    };
+    const renameSubCategory = (acc) => {
+      if (!acc) return;
+      const input = prompt("子分類改名", acc.name || "");
+      if (input === null) return;
+      const name = String(input || "").trim();
+      if (!name) return alert("名稱不可空白");
+      if ((data.accounts || []).some((a) => a && a.id !== acc.id && String(a.name || "").trim().toLowerCase() === name.toLowerCase()))
+        return alert("已有相同名稱的帳戶或科目，請改用不同名稱");
+      const iconInput = prompt("子分類圖示（emoji）", acc.icon || "🏷️");
+      if (iconInput === null) return;
+      acc.name = name;
+      if (String(iconInput || "").trim()) acc.icon = String(iconInput).trim();
+      acc.updated_at = Date.now();
+      (data.quick_entries || []).forEach((q) => { if (q && q.subAccount === acc.id) { q.subAccountName = name; q.updated_at = Date.now(); } });
+      autoBackup(true, true); refreshIcons(); updateCharts();
+    };
+    const renameQuickTag = (idx) => {
+      const oldTag = (data.quick_tags || [])[idx];
+      if (!oldTag) return;
+      const input = prompt("標籤改名（無須加 #）", oldTag);
+      if (input === null) return;
+      const name = String(input || "").replace(/#/g, "").trim();
+      if (!name || name === oldTag) return;
+      if ((data.quick_tags || []).includes(name) || (data.custom_tags || []).includes(name))
+        return alert("已有相同標籤，請改用下方「標籤合併清理」合併。");
+      mergeTagSource.value = oldTag; mergeTagTarget.value = name;
+      mergeTagsManually();
     };
     const deleteMainCategory = (type, name) => {
       if (getSubAccounts(type, name, true).length > 0)
@@ -9486,7 +9788,9 @@ tx.scope = editingTx.scope;
 
       // 週期性收支排程：補齊漏跑月份，deterministic ID 防重複。
       (data.recurring || []).forEach((rec) => {
-        if (!rec || !(Number(rec.amount) > 0) || !rec.account) return;
+        if (!rec) return;
+        if (rec.paused) { rec.last_exec_month = curM; return; }
+        if (!(Number(rec.amount) > 0) || !rec.account) return;
         if (rec.type !== "expense" && rec.type !== "income" && rec.type !== "transfer") return;
         let recPayAcc = (data.accounts || []).find((a) => a && a.id === rec.account);
         if (!recPayAcc || (recPayAcc.type !== "Asset" && recPayAcc.type !== "Liability")) return;
@@ -9566,7 +9870,7 @@ tx.scope = editingTx.scope;
 
       // 獨立的貸款自動扣款引擎：補齊漏跑月份，逐月重算本息。
       (data.loans || []).forEach((loan) => {
-        if (!loan || !loan.auto_deduct || !(Number(loan.monthly_payment) > 0) || !loan.deduct_account_id) return;
+        if (!loan || loan.closed || !loan.auto_deduct || !(Number(loan.monthly_payment) > 0) || !loan.deduct_account_id) return;
         let day = Math.min(31, Math.max(1, Number(loan.deduct_day) || 1));
         let cursor = loan.start_month || (loan.created_date ? String(loan.created_date).substring(0,7) : curM);
         if (loan.pending_auto_debit && loan.pending_auto_debit.month) cursor = loan.pending_auto_debit.month;
@@ -12593,6 +12897,11 @@ getGoalStatus,
       showAddGoalModal,
       showUpdateGoalModal,
       showManualStockModal,
+      showEditHoldingModal,
+      editingHolding,
+      openEditHolding,
+      submitEditHolding,
+      deleteHolding,
       manualStockDrafts,
       manualStockQuoteDate,
       manualStockImportText,
@@ -12719,6 +13028,8 @@ getGoalStatus,
       newTx,
       isUploadingImage,
       handleReceiptUpload,
+      handleEditReceiptUpload,
+      removeEditReceipt,
       txError,
       newTxBaseAmount,
       historyFilter,
@@ -12743,6 +13054,9 @@ getGoalStatus,
       currentModeQuickEntries,
       addQuickEntry,
       deleteQuickEntry,
+      editingQuickEntryId,
+      openEditQuickEntry,
+      cancelEditQuickEntry,
       initGoal,
       editGoal,
       activeGoal,
@@ -12816,6 +13130,9 @@ getGoalStatus,
       mergeTagTarget,
       allTagOptions,
       mergeTagsManually, stackedTagSuggestions, applyStackedTagSuggestion,
+      renameMainCategory,
+      renameSubCategory,
+      renameQuickTag,
       safeInvestments,
       safeFixedAssets,
       safeLoans,
@@ -12982,6 +13299,10 @@ groupedPaginatedTransactions,
       openDisposalModal,
       submitDisposal,
       submitAddLoan,
+      editingLoanId,
+      openAddLoan,
+      openEditLoan,
+      deleteLoan,
       openRateModal,
       submitRateAdjust,
       submitAddGoal,
@@ -12990,6 +13311,10 @@ groupedPaginatedTransactions,
       deleteGoal,
       addRecurring,
       deleteRecurring,
+      editingRecurringId,
+      openEditRecurring,
+      cancelEditRecurring,
+      toggleRecurringPaused,
       addMainCategory,
       deleteMainCategory,
       addSubCategory,
