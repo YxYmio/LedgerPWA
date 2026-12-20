@@ -33,11 +33,11 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>html{background:#FAFAF8}[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}html.kadu-update-reload{background:#FAFAF8}html.kadu-update-reload #dashboard-skeleton{display:none!important}html.kadu-update-reload #native-loading{display:none!important}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.123";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
+    <script>window.__KADU_INDEX_VERSION="1.1.124";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
 try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__upd&&Date.now()-__upd<30000){window.__kaduUpdateReload=true;document.documentElement.classList.add("kadu-update-reload");}sessionStorage.removeItem("kadu_update_splash_at");}catch(e){}
     if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;var __kaduReloading=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!__kaduHadController||__kaduReloading)return;try{var __last=Number(sessionStorage.getItem("kadu_sw_reload_at")||0);if(Date.now()-__last<60000)return;sessionStorage.setItem("kadu_sw_reload_at",String(Date.now()));sessionStorage.setItem("kadu_update_splash_at",String(Date.now()));}catch(e){}__kaduReloading=true;location.reload();});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.123" />
+    <link rel="manifest" href="./manifest.json?v=1.1.124" />
 
     <script>
       (function () {
@@ -60,7 +60,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.123" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.124" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -202,7 +202,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     <script src="./lib/tailwindcss.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.123"></script>
+    <script src="./syncService.js?v=1.1.124"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -873,7 +873,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               class="kadu-icon-btn relative inline-flex items-center justify-center bg-blue-800 p-2 rounded-full hover:bg-blue-600 transition"
             >
               <svg class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
-              <span v-if="unreadNotificationCount > 0" class="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[0.625rem] font-black flex items-center justify-center border border-white">{{ unreadNotificationCount > 9 ? '9+' : unreadNotificationCount }}</span>
+              <span v-if="unreadNotificationCount > 0" class="kadu-header-badge absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[0.625rem] font-black flex items-center justify-center border border-white">{{ unreadNotificationCount > 9 ? '9+' : unreadNotificationCount }}</span>
             </button>
             <button
               @click.stop="syncWithGoogleDrive(true)"
@@ -896,7 +896,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 <path d="M3 3v5h5" />
               </svg>
               <span
-                class="absolute top-0 right-0 w-3 h-3 rounded-full border-2 border-blue-700"
+                class="kadu-sync-dot absolute top-0 right-0 w-3 h-3 rounded-full border-2 border-blue-700"
                 :class="syncStatus === 'ok' ? 'bg-green-400' : (syncStatus === 'offline' ? 'bg-yellow-400' : 'bg-red-500')"
               ></span>
             </button>
@@ -906,7 +906,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
           <div class="w-full max-w-md max-h-[75vh] overflow-y-auto bg-white dark:bg-slate-800 rounded-2xl shadow-2xl border dark:border-slate-700">
             <div class="flex items-center justify-between px-4 py-3 border-b dark:border-slate-700">
               <div class="font-black text-slate-800 dark:text-white">通知中心</div>
-              <button @click="showNotificationCenter = false" class="p-2 text-slate-500 hover:text-slate-800 dark:hover:text-white" aria-label="關閉通知中心">✕</button>
+              <button @click="showNotificationCenter = false" class="kadu-modal-close p-2 text-slate-500 hover:text-slate-800 dark:hover:text-white" aria-label="關閉通知中心">✕</button>
             </div>
             <div v-if="notificationItems.length === 0" class="px-4 py-8 text-center text-sm text-slate-400">目前沒有提醒</div>
             <div v-for="item in notificationItems" :key="item.id" class="flex items-center gap-2 px-4 py-3 border-b last:border-b-0 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60">
@@ -1127,7 +1127,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
           <div v-if="budgetStats.overCategories && budgetStats.overCategories.length" class="text-xs font-bold text-red-500 mt-2">已超過預算：<span v-for="item in budgetStats.overCategories" :key="item.category">{{ item.category }} 超過 ${{ displayAmount(item.over) }}；</span></div>
         </div>
 
-        <div class="grid grid-cols-3 gap-2 mt-2 pt-2 border-t dark:border-slate-700">
+        <div class="kadu-insight-grid grid grid-cols-3 gap-2 mt-2 pt-2 border-t dark:border-slate-700">
           <div class="min-w-0">
             <div class="text-[0.6875rem] font-bold text-slate-500">最大支出</div>
             <div v-if="dashboardInsights.maxExpense" class="mt-1"><div class="text-sm font-bold text-slate-800 dark:text-white">{{ dashboardInsights.maxExpense.category }}</div><div class="kadu-dashboard-amount text-base font-mono font-bold">${{ displayAmount(dashboardInsights.maxExpense.amount) }}</div></div>
@@ -1136,9 +1136,9 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
           <div class="min-w-0">
             <div class="text-[0.6875rem] font-bold text-slate-500">異常提醒</div>
             <div v-if="dashboardInsights.anomaly" class="mt-1"><div class="text-sm font-bold text-slate-800 dark:text-white">{{ dashboardInsights.anomaly.category }}比上月多 {{ dashboardInsights.anomaly.pct }}%</div><div class="kadu-dashboard-amount text-base font-mono font-bold text-red-500">+${{ displayAmount(dashboardInsights.anomaly.diff) }}</div></div>
-            <div v-else class="text-xs text-slate-400 mt-2">目前沒有明顯異常</div>
+            <div v-else class="kadu-insight-empty text-xs font-bold text-slate-500 dark:text-slate-400 mt-1">目前沒有明顯異常</div>
           </div>
-          <button type="button" @click="showUpcomingBills = !showUpcomingBills" class="min-w-0 text-left" aria-label="查看30天內應繳項目">
+          <button type="button" @click="showUpcomingBills = !showUpcomingBills" class="kadu-dues-col min-w-0 text-left" aria-label="查看30天內應繳項目">
             <div class="text-[0.6875rem] font-bold text-slate-500">30天內應繳 ›</div>
             <div class="kadu-dashboard-amount text-base font-mono font-bold mt-1" :class="cashflowWarning && !noAssetsYet ? 'text-red-600' : 'text-slate-800 dark:text-white'">${{ displayAmount(upcomingBillsTotal) }}</div>
             <div class="text-[0.6875rem] text-slate-500">活存 ${{ displayAmount(totalLiquidAssets) }}｜{{ cashflowStatusText }}</div>
@@ -1177,7 +1177,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
             <div><div class="text-[0.6875rem] text-white/90 font-bold">總資產</div><div class="font-bold font-mono">${{ displayAmount(totalAssets) }}</div></div>
             <div class="text-right"><div class="text-[0.6875rem] text-white/90 font-bold">總負債</div><div class="font-bold font-mono">${{ displayAmount(totalLiabilities) }}</div></div>
           </div>
-          <button v-if="receivableTotal > 0" type="button" @click="openReceivables" class="relative z-10 mt-2 text-xs font-bold text-white underline underline-offset-2">應收款 ${{ displayAmount(receivableTotal) }}（別人欠你的錢）›</button>
+          <button v-if="receivableTotal > 0" type="button" @click="openReceivables" class="kadu-receivable-link relative z-10 mt-2 text-xs font-bold text-white underline underline-offset-2">應收款 ${{ displayAmount(receivableTotal) }}（別人欠你的錢）›</button>
         </div>
 
         <!-- 總覽：資產配置 -->
@@ -1188,7 +1188,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
         </div>
 
         <!-- 總覽：投資摘要（點進投資總覽） -->
-        <div class="bg-white dark:bg-slate-800 p-4 rounded-xl shadow-sm border dark:border-slate-700 cursor-pointer" @click="changeTab('investments')">
+        <div class="kadu-invest-summary bg-white dark:bg-slate-800 p-3 rounded-xl shadow-sm border dark:border-slate-700 cursor-pointer" @click="changeTab('investments')">
           <div class="flex justify-between items-center gap-3">
             <div>
               <div class="text-xs font-bold text-slate-500 dark:text-slate-400">投資總覽</div>
@@ -1197,7 +1197,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
             <div class="text-right">
               <div class="text-[0.6875rem] font-bold text-slate-500">未實現損益</div>
               <div class="font-bold font-mono" :style="{ color: portfolioStats.unrealized >= 0 ? '#B42318' : '#027A48' }">${{ displayAmount(portfolioStats.unrealized) }}</div>
-              <div class="text-[0.6875rem] text-slate-400 mt-1">點此查看持股 ›</div>
+              <div class="kadu-invest-summary-note text-[0.6875rem] text-slate-400 mt-0.5">點此查看持股 ›</div>
             </div>
           </div>
         </div>
@@ -1217,10 +1217,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       </div>
 
           <!-- ================= 2. 記帳 Tab (Entry) ================= -->
-          <div v-show="activeTab === 'entry'" class="space-y-3">
+          <div v-show="activeTab === 'entry'" class="kadu-entry-page space-y-2">
             <!-- 記帳模式切換頁籤 -->
             <div
-              class="flex overflow-x-auto bg-white dark:bg-slate-800 rounded-xl p-1.5 gap-1 custom-scrollbar shadow-sm border dark:border-slate-700"
+              class="kadu-entry-mode-tabs flex overflow-x-auto bg-white dark:bg-slate-800 rounded-xl p-1 gap-1 custom-scrollbar shadow-sm border dark:border-slate-700"
             >
               <button
                 @click="switchEntryMode('expense')"
@@ -1259,13 +1259,13 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               </button>
             </div>
             <div
-              class="bg-white dark:bg-slate-800 p-3 rounded-xl shadow-sm border dark:border-slate-700 space-y-3"
+              class="kadu-entry-form bg-white dark:bg-slate-800 p-2.5 rounded-xl shadow-sm border dark:border-slate-700 space-y-2"
             >
               <!-- 表單右上：語音與掃描 -->
-              <div class="flex items-center justify-between gap-2 -mb-2 flex-wrap">
+              <div class="kadu-entry-scope-row flex items-center justify-between gap-2 flex-wrap">
                 <div class="flex bg-slate-100 dark:bg-slate-700 rounded-lg p-0.5" role="group" aria-label="帳務歸屬">
-                  <button type="button" @click="newTx.scope = 'personal'" :class="newTx.scope === 'personal' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-500 dark:text-slate-300'" class="px-3 py-1.5 rounded-md text-xs font-bold transition">個人</button>
-                  <button type="button" @click="newTx.scope = 'family'" :class="newTx.scope === 'family' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-500 dark:text-slate-300'" class="px-3 py-1.5 rounded-md text-xs font-bold transition">家庭</button>
+                  <button type="button" @click="newTx.scope = 'personal'" :class="newTx.scope === 'personal' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-500 dark:text-slate-300'" class="kadu-scope-btn px-3 py-1.5 rounded-md text-xs font-bold transition">個人</button>
+                  <button type="button" @click="newTx.scope = 'family'" :class="newTx.scope === 'family' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-500 dark:text-slate-300'" class="kadu-scope-btn px-3 py-1.5 rounded-md text-xs font-bold transition">家庭</button>
                 </div>
                 <div class="flex gap-2">
                 <button
@@ -1513,7 +1513,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               <!-- 貸款模式 -->
               <template v-if="entryMode === 'loan_repay'">
                 <div v-if="showEntryLoanIntro" class="bg-rose-50 dark:bg-rose-900/20 border border-rose-100 dark:border-rose-800 rounded-xl p-3 mb-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  <div class="flex items-center justify-between gap-2 mb-1"><div class="font-black text-sm">貸款說明</div><button type="button" @click="dismissEntryLoanIntro" class="px-2 py-1 rounded-lg bg-white/70 dark:bg-slate-800/70 font-bold">知道了</button></div>
+                  <div class="flex items-center justify-between gap-2 mb-1"><div class="font-black text-sm">貸款說明</div><button type="button" @click="dismissEntryLoanIntro" class="kadu-info-dismiss px-2 py-1 rounded-lg bg-white/70 dark:bg-slate-800/70 font-bold">知道了</button></div>
                   <div>請先新增一筆貸款，再記錄還款。借入本金會先記為負債；還款時系統會拆分歸還本金與利息費用，本金減少負債、利息計入支出。</div>
                   <div class="mt-1">貸款還款會自動拆本金和利息，本金減少負債，利息計入支出。寬限期先還利息，本金不減少。</div>
                 </div>
@@ -1630,9 +1630,9 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
 
               <!-- 投資模式 -->
               <!-- 投資模式 -->
-              <template v-if="entryMode === 'invest'">
+              <template v-if="entryMode === 'invest'"><div class="kadu-entry-invest">
                 <div v-if="showEntryInvestIntro" class="bg-indigo-50 dark:bg-indigo-900/30 border border-indigo-100 dark:border-indigo-800 rounded-xl p-3 mb-2 text-xs text-indigo-900 dark:text-indigo-100 leading-relaxed">
-                  <div class="flex items-center justify-between gap-2 mb-1"><div class="font-black text-sm">投資說明</div><button type="button" @click="dismissEntryInvestIntro" class="px-2 py-1 rounded-lg bg-white/70 dark:bg-slate-800/70 font-bold">知道了</button></div>
+                  <div class="flex items-center justify-between gap-2 mb-1"><div class="font-black text-sm">投資說明</div><button type="button" @click="dismissEntryInvestIntro" class="kadu-info-dismiss px-2 py-1 rounded-lg bg-white/70 dark:bg-slate-800/70 font-bold">知道了</button></div>
                   <div>買賣股票會記錄持股和成本，配息自動計入收入。買入選股票代號和股數，賣出自動計算損益，配息選現金或股票，股價可自動更新。</div>
                 </div>
                 <div
@@ -1640,7 +1640,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 >
                   <button
                     @click="newTx.investAction = 'buy'"
-                    :class="newTx.investAction==='buy' ? 'bg-red-500 text-white shadow font-bold' : 'text-slate-500 dark:text-slate-300'"
+                     :class="newTx.investAction==='buy' ? 'bg-blue-600 text-white shadow font-bold' : 'text-slate-500 dark:text-slate-300'"
                     class="flex-1 py-1.5 rounded-md text-sm transition"
                   >
                     買進
@@ -1654,7 +1654,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   </button>
                   <button
                     @click="newTx.investAction = 'dividend'"
-                    :class="newTx.investAction==='dividend' ? 'bg-indigo-600 text-white shadow font-bold' : 'text-slate-500 dark:text-slate-300'"
+                     :class="newTx.investAction==='dividend' ? 'bg-blue-600 text-white shadow font-bold' : 'text-slate-500 dark:text-slate-300'"
                     class="flex-1 py-1.5 rounded-md text-sm transition"
                   >
                     領配息
@@ -1662,7 +1662,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   <!-- 全新：領配股按鈕 -->
                   <button
                     @click="newTx.investAction = 'stock_dividend'"
-                    :class="newTx.investAction==='stock_dividend' ? 'bg-teal-500 text-white shadow font-bold' : 'text-slate-500 dark:text-slate-300'"
+                     :class="newTx.investAction==='stock_dividend' ? 'bg-blue-600 text-white shadow font-bold' : 'text-slate-500 dark:text-slate-300'"
                     class="flex-1 py-1.5 rounded-md text-sm transition"
                   >
                     領配股
@@ -1906,7 +1906,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     acc.name : '' }} (餘額: ${{ displayAmount(acc && acc.balance
                     ? acc.balance : 0) }})
                   </option>
-                </select>
+                </select></div>
               </template>
 
               <datalist id="kadu-stock-suggestions"><option v-for="item in stockSuggestions" :key="item.symbol" :value="item.symbol">{{ item.name }}</option></datalist><datalist id="kadu-stock-name-suggestions"><option v-for="item in stockSuggestions" :key="item.symbol" :value="item.name">{{ item.symbol }}</option></datalist>
@@ -2106,7 +2106,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               <!-- 常用範本：已存範本 + 最近紀錄去重 -->
               <div v-if="entryMode === 'expense' || entryMode === 'income' || entryMode === 'transfer'" class="pt-1">
                 <div class="text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">常用範本</div>
-                <div class="flex flex-nowrap gap-2 overflow-x-auto pb-1" style="scrollbar-width:none">
+                <div class="kadu-chip-row flex flex-nowrap gap-2 overflow-x-auto pb-1" style="scrollbar-width:none">
                   <button v-if="entryMode === 'expense' && lastExpenseTx" @click="applyRecentTx(lastExpenseTx)" class="shrink-0 bg-blue-600 text-white border border-blue-600 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm">重複上一筆</button>
                   <button v-if="entryMode === 'expense' || entryMode === 'income'" @click="smartPredictEntry" class="shrink-0 bg-slate-50 text-slate-700 border border-slate-200 dark:bg-slate-700 dark:text-slate-200 dark:border-slate-600 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm">快填</button>
                   <button v-for="qe in currentModeQuickEntries" :key="qe && qe.id ? qe.id : ''" @click="applyQuickEntry(qe)" class="shrink-0 max-w-[220px] truncate bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 border border-indigo-100 dark:border-indigo-800 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm">{{ qe && qe.name ? qe.name : '' }}</button>
@@ -2444,9 +2444,9 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   type="text"
                   v-model="historyFilter.keyword"
                   placeholder="搜尋摘要、科目或 #標籤..."
-                  class="border px-2 py-1.5 h-9 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
+                  class="kadu-history-search border px-2 py-1.5 h-9 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
                  aria-label="搜尋摘要、科目或 #標籤..." />
-                <button type="button" @click="showHistoryFilterPanel = !showHistoryFilterPanel" :class="showHistoryFilterPanel ? 'bg-blue-600 text-white border-blue-600' : 'bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-600'" class="h-9 px-3 rounded-lg border text-xs font-bold whitespace-nowrap">篩選</button>
+                <button type="button" @click="showHistoryFilterPanel = !showHistoryFilterPanel" :class="showHistoryFilterPanel ? 'bg-blue-600 text-white border-blue-600' : 'bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-600'" class="kadu-history-filter-btn h-9 px-3 rounded-lg border text-xs font-bold whitespace-nowrap">篩選</button>
               </div>
               <div v-if="historyFilter.scope !== 'all' || historyFilter.dateFrom || historyFilter.dateTo || historyFilter.category || historyFilter.filterAccountId || historyFilter.amountMin || historyFilter.amountMax" class="flex flex-wrap items-center gap-1.5">
                 <span v-if="historyFilter.scope === 'personal'" class="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">僅個人 <button type="button" @click="historyFilter.scope = 'all'" aria-label="移除個人篩選">×</button></span>
@@ -2454,7 +2454,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 <span v-if="historyFilter.category" class="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">{{ historyFilter.category }} <button type="button" @click="historyFilter.category = ''" aria-label="移除分類篩選">×</button></span>
                 <span v-if="historyFilter.dateFrom || historyFilter.dateTo" class="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">{{ historyFilter.dateFrom || '…' }} 至 {{ historyFilter.dateTo || '…' }} <button type="button" @click="historyFilter.dateFrom = ''; historyFilter.dateTo = ''" aria-label="移除日期篩選">×</button></span>
                 <span v-if="historyFilter.amountMin || historyFilter.amountMax" class="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">${{ historyFilter.amountMin || '0' }}–${{ historyFilter.amountMax || '∞' }} <button type="button" @click="historyFilter.amountMin = ''; historyFilter.amountMax = ''" aria-label="移除金額篩選">×</button></span>
-                <button type="button" @click="clearHistoryFilters" class="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300 text-xs font-bold">清除全部</button>
+                <button type="button" @click="clearHistoryFilters" class="kadu-filter-chip px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300 text-xs font-bold">清除全部</button>
               </div>
               <div v-if="showHistoryFilterPanel" class="space-y-3 pt-1">
                 <select v-model="historyFilter.scope" class="border p-2 rounded-lg w-full dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white" aria-label="帳務歸屬">
@@ -2578,8 +2578,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     </span>
                   </div>
 
-                  <div class="text-xs text-slate-500 mt-1 font-mono flex gap-2">
-                    <span>{{ tx && tx.date ? tx.date : '' }}</span>
+                  <div class="kadu-tx-meta text-xs text-slate-500 mt-1 font-mono flex gap-2">
                     <span
                       v-if="tx && tx.refunded_amount > 0 && !tx.is_refund"
                       class="text-orange-500 font-bold"
@@ -2772,11 +2771,11 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
           </div>
 
           <!-- ================= 全新獨立：群組結算中心 Tab (Group Split) ================= -->
-          <div v-if="activeTab === 'group_split'" class="space-y-4">
+          <div v-if="activeTab === 'group_split'" class="kadu-split-page space-y-3">
             <!-- 專案大廳 (Project Lobby) -->
             <div v-if="!activeSplitProjectId">
               <div
-                class="flex justify-between items-center border-b dark:border-slate-700 pb-2 mb-3"
+                class="kadu-split-head flex justify-between items-center border-b dark:border-slate-700 pb-2 mb-3"
               >
                 <h2
                   class="text-xl font-bold flex items-center gap-2 text-slate-800 dark:text-white"
@@ -2796,7 +2795,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   </svg>
                   專案與分帳中心
                 </h2>
-                <div class="flex flex-wrap items-center gap-2">
+                <div class="kadu-split-head-actions flex flex-wrap items-center gap-2">
                   <button
                     @click="showProjectBudgetModal = true; editingProjectId = null; projectBudgetForm.name = ''; projectBudgetForm.tag = ''; projectBudgetForm.limit = null; projectBudgetForm.startDate = ''; projectBudgetForm.endDate = ''"
                     class="text-[0.6875rem] bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-700 dark:border-slate-600 dark:text-slate-300 px-2 py-1.5 rounded-lg hover:bg-slate-200 font-bold shadow-sm transition"
@@ -2813,7 +2812,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               </div>
 
               <div v-if="showSplitSteps" class="mt-3 bg-indigo-50 dark:bg-indigo-900/30 border border-indigo-100 dark:border-indigo-800 rounded-xl p-3 text-xs text-indigo-900 dark:text-indigo-100 leading-relaxed">
-                <div class="flex items-center justify-between gap-2 mb-1"><div class="font-black text-sm">分帳三步驟</div><button type="button" @click="dismissSplitSteps" class="px-2 py-1 rounded-lg bg-white/70 dark:bg-slate-800/70 font-bold">知道了</button></div>
+                <div class="flex items-center justify-between gap-2 mb-1"><div class="font-black text-sm">分帳三步驟</div><button type="button" @click="dismissSplitSteps" class="kadu-info-dismiss px-2 py-1 rounded-lg bg-white/70 dark:bg-slate-800/70 font-bold">知道了</button></div>
                 <div>1. 建立群組分帳並加入成員。</div>
                 <div>2. 在專案內記代墊，選先付者與每位成員的分攤金額。</div>
                 <div>3. 查看結算結果，依「誰給誰多少」轉帳，也可分享結算明細。</div>
@@ -2838,7 +2837,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 <template v-for="(proj, idx) in visibleSplitProjects" :key="proj && proj.id ? proj.id : idx">
                   <div v-if="isFirstSplitYear(proj, idx)" class="text-xs font-bold text-slate-400 pt-2">{{ splitProjectYear(proj) }} 年</div>
                   <div @scroll.passive="handleSwipeScroll" @touchstart.passive="markSwipeTouched" @pointerdown.passive="markSwipeTouched" class="swipe-container flex overflow-x-auto rounded-xl border dark:border-slate-700 shadow-sm bg-slate-50 dark:bg-slate-900">
-                    <div @click="viewGroupSplitProject(proj && proj.id ? proj.id : '')" class="w-full flex-shrink-0 px-3.5 py-3 bg-white dark:bg-slate-800 cursor-pointer hover:border-indigo-400 transition flex items-center gap-2">
+                    <div @click="viewGroupSplitProject(proj && proj.id ? proj.id : '')" class="kadu-split-project-row w-full flex-shrink-0 px-3 py-2.5 bg-white dark:bg-slate-800 cursor-pointer hover:border-indigo-400 transition flex items-center gap-2">
                       <div class="flex-1 min-w-0">
                         <div class="font-bold text-slate-800 dark:text-white truncate">{{ proj && proj.name ? proj.name : '' }}</div>
                         <div class="text-xs text-slate-500 dark:text-slate-400 truncate">總支出 ${{ displayAmount(splitProjectTotal(proj)) }}・{{ proj && proj.members ? proj.members.length : 0 }} 位成員</div>
@@ -2890,7 +2889,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
 
             <!-- 專案內頁 (Project Detail) -->
             <div v-else>
-              <div class="flex items-center gap-2 mb-4">
+              <div class="kadu-split-detail-head flex items-center gap-2 mb-3">
                 <button
                   @click="backToSplitProjects"
                   class="kadu-icon-btn inline-flex items-center justify-center p-2 bg-slate-200 dark:bg-slate-700 rounded-full text-slate-600 dark:text-slate-300"
@@ -2917,7 +2916,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 </h2>
                 <button
                   @click="openShareOptions"
-                  class="kadu-icon-btn px-3 py-2 bg-indigo-100 text-indigo-700 rounded-full dark:bg-indigo-900/40 dark:text-indigo-300 flex items-center gap-1 text-xs font-bold shrink-0"
+                  class="kadu-split-share kadu-icon-btn px-3 py-2 bg-blue-100 text-blue-700 rounded-full dark:bg-indigo-900/40 dark:text-indigo-300 flex items-center gap-1 text-xs font-bold shrink-0"
                  aria-label="開啟分享選項">
                   <svg
                     class="w-4 h-4"
@@ -2940,13 +2939,13 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               </div>
 
               <div v-if="activeSplitProject && !activeSplitProject.is_settled" class="kadu-split-top-actions flex gap-2 mb-3">
-                <button type="button" @click="initGroupSplitRecordForm" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3 py-2.5 rounded-xl shadow-sm text-sm">+ 記代墊</button>
-                <button type="button" @click="showGroupSettleLedgerModal = true" class="flex-1 border border-indigo-200 text-indigo-600 bg-indigo-50 dark:bg-indigo-900/20 dark:border-indigo-800 font-bold px-3 py-2.5 rounded-xl text-sm">結帳並寫入帳本</button>
+                <button type="button" @click="initGroupSplitRecordForm" class="kadu-split-action flex-1 bg-blue-600 hover:bg-blue-700 text-white font-bold px-3 py-2.5 rounded-xl shadow-sm text-sm">+ 記代墊</button>
+                <button type="button" @click="showGroupSettleLedgerModal = true" class="kadu-split-action flex-1 border border-blue-200 text-blue-600 bg-blue-50 dark:bg-blue-900/20 dark:border-blue-800 font-bold px-3 py-2.5 rounded-xl text-sm">結帳並寫入帳本</button>
               </div>
 
               <!-- 結算報告 (最佳化路徑) -->
               <div
-                class="theme-gradient text-white p-4 rounded-xl shadow-lg mb-4 relative overflow-hidden"
+                class="kadu-split-transfer theme-gradient text-white p-3 rounded-xl shadow-lg mb-3 relative overflow-hidden"
               >
                 <div
                   class="absolute top-0 right-0 w-24 h-24 bg-white opacity-5 rounded-full -mr-5 -mt-5"
@@ -3118,7 +3117,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 </div>
               </div>
 
-              <button v-if="activeSplitProject && !activeSplitProject.is_settled" type="button" @click="initGroupSplitRecordForm" class="kadu-split-sticky-advance sticky bottom-[92px] z-30 w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold p-3 rounded-xl shadow-lg text-sm">+ 記代墊</button>
+              <button v-if="activeSplitProject && !activeSplitProject.is_settled" type="button" @click="initGroupSplitRecordForm" class="kadu-split-sticky-advance sticky bottom-[92px] z-30 w-full bg-blue-600 hover:bg-blue-700 text-white font-bold p-3 rounded-xl shadow-lg text-sm">+ 記代墊</button>
               <button
                 v-if="activeSplitProject && (activeSplitProject.is_settled || hasGroupSettlementTx)"
                 @click="unlockGroupSettlement"
@@ -3150,7 +3149,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
             </div>
           </div>
           <!-- ================= 4. 預算 Tab (Budget) ================= -->
-          <div v-if="activeTab === 'budget'" class="space-y-4">
+          <div v-if="activeTab === 'budget'" class="kadu-budget-page space-y-3">
             <div
               class="flex justify-between items-center border-b dark:border-slate-700 pb-2"
             >
@@ -3175,7 +3174,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
             </div>
 
             <div
-              class="bg-white dark:bg-slate-800 p-4 rounded-xl shadow-sm border dark:border-slate-700"
+              class="kadu-budget-total bg-white dark:bg-slate-800 p-3 rounded-xl shadow-sm border dark:border-slate-700"
             >
               <div
                 class="flex justify-between text-sm mb-1 text-slate-600 dark:text-slate-400"
@@ -3202,12 +3201,9 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   :style="{ width: Math.min(((budgetStats && budgetStats.totalSpent ? budgetStats.totalSpent : 0) / (budgetStats && budgetStats.totalLimit ? budgetStats.totalLimit : 1)) * 100, 100) + '%' }"
                 ></div>
               </div>
+              <div class="kadu-budget-daily flex justify-between text-xs text-slate-500 dark:text-slate-400 mt-2 pt-2 border-t dark:border-slate-700"><span>每日可用</span><span class="font-bold text-slate-700 dark:text-slate-200">${{ displayAmount(budgetStats && budgetStats.dailyRemaining ? budgetStats.dailyRemaining : 0) }}</span></div>
             </div>
 
-            <div class="flex justify-between text-xs text-slate-500 dark:text-slate-400 mt-2 bg-white dark:bg-slate-800 px-4 py-3 rounded-xl border dark:border-slate-700 shadow-sm">
-              <span>每日可用</span>
-              <span class="font-bold text-slate-700 dark:text-slate-200">${{ displayAmount(budgetStats && budgetStats.dailyRemaining ? budgetStats.dailyRemaining : 0) }}</span>
-            </div>
             <!-- 各類別預算進度條 (移至上方) -->
             <div class="space-y-3 mt-4">
               <div
@@ -3231,7 +3227,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     >${{ displayAmount(b && b.spent ? b.spent : 0) }} / ${{
                     displayAmount(b && b.limit ? b.limit : 0) }}</span
                   >
-                  <button type="button" @click="openBudgetCategoryDetail(cat)" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">查看明細</button>
+                  <button type="button" @click="openBudgetCategoryDetail(cat)" class="kadu-budget-detail-btn shrink-0 px-2.5 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">查看明細</button>
                 </div>
                 <div
                   class="w-full bg-slate-200 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden"
@@ -3276,7 +3272,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               >
                 請先建立支出主類別
               </div>
-              <div class="space-y-3">
+              <div class="kadu-budget-settings space-y-2">
                 <div
                   v-for="cat in expenseCategories"
                   :key="cat"
@@ -3359,7 +3355,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   </div>
                   <button
                     @click.stop="openUpdateGoalModal(goal)"
-                    class="text-[0.6875rem] bg-pink-50 dark:bg-pink-900/30 text-pink-600 dark:text-pink-400 px-2 py-1 rounded shadow-sm border border-pink-200 dark:border-pink-800 hover:bg-pink-100 transition whitespace-nowrap shrink-0"
+                    class="kadu-goal-update self-center text-[0.6875rem] bg-pink-50 dark:bg-pink-900/30 text-pink-600 dark:text-pink-400 px-2 py-1 rounded shadow-sm border border-pink-200 dark:border-pink-800 hover:bg-pink-100 transition whitespace-nowrap shrink-0"
                   >
                     更新進度
                   </button>
@@ -3586,10 +3582,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               <p class="text-[0.6875rem] text-slate-500 dark:text-slate-400 mb-2">別人欠你的錢，例如代墊款；收到錢時按「收到款項」沖銷，不是收入。</p>
               <div v-if="!receivableItems.length" class="text-center text-slate-400 text-xs py-3 border border-dashed rounded-lg dark:border-slate-700">目前沒有應收款</div>
               <div class="space-y-2">
-                <div v-for="item in receivableItems" :key="item.id" class="bg-white dark:bg-slate-800 p-3 rounded-xl border dark:border-slate-700 shadow-sm flex items-center gap-2">
+                <div v-for="item in receivableItems" :key="item.id" class="kadu-receivable-row bg-white dark:bg-slate-800 p-2.5 rounded-xl border dark:border-slate-700 shadow-sm flex items-center gap-2">
                   <div class="flex-1 min-w-0"><div class="font-bold text-sm text-slate-800 dark:text-white truncate">{{ item.name }}</div><div class="text-[0.6875rem] text-slate-500">{{ item.date }}｜{{ item.source }}</div></div>
                   <div class="font-mono font-bold text-slate-800 dark:text-white">${{ displayAmount(item.amount) }}</div>
-                  <button type="button" @click="openReimburseModal(item.tx)" class="shrink-0 px-3 py-2 rounded-lg bg-blue-600 text-white text-xs font-bold shadow-sm">收到款項</button>
+                  <button type="button" @click="openReimburseModal(item.tx)" class="kadu-receivable-btn shrink-0 px-3 py-2 rounded-lg bg-blue-600 text-white text-xs font-bold shadow-sm">收到款項</button>
                 </div>
               </div>
             </div>
@@ -3762,7 +3758,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   </h2>
                 </div>
                 <div class="flex flex-col gap-2 mt-3 mb-2">
-                  <div class="flex flex-wrap items-center gap-2 max-w-full">
+                  <div class="kadu-invest-actions flex flex-wrap items-center gap-2 max-w-full">
                     <button
                       @click="updateStockPrices()"
                       class="kadu-invest-action text-xs font-bold px-2.5 py-1.5 rounded-lg border shadow-sm flex items-center gap-1 transition disabled:opacity-50"
@@ -3786,7 +3782,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   </div>
                 </div>
 
-                <div class="text-[0.6875rem] text-slate-500 dark:text-slate-400 mb-2">資料來源：FinMind</div>
+                <div class="kadu-invest-source text-[0.6875rem] text-slate-500 dark:text-slate-400 mb-2 mt-1">資料來源：FinMind</div>
                 <div v-if="!enrichedInvestments || enrichedInvestments.length === 0" class="mb-3 bg-indigo-50 dark:bg-indigo-900/30 border border-indigo-100 dark:border-indigo-800 rounded-xl p-4 text-xs text-indigo-900 dark:text-indigo-100 leading-relaxed">
                   <div class="font-black text-sm mb-1">股票投資紀錄</div>
                   <div>目前尚無持股。已有持股先按「期初建倉」補登股數與均價；之後買賣、配息在記帳頁「投資」模式記錄，資金會連動銀行帳戶。這裡更新現價看市值與損益。</div>
@@ -3901,7 +3897,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     </div>
                   </div>
                   
-                  <div class="flex justify-between items-center text-xs mt-2 pt-2 border-t dark:border-slate-700 pl-2">
+                  <div class="kadu-holding-stats flex justify-between items-stretch text-xs mt-2 pt-2 border-t dark:border-slate-700 pl-2">
                     <div class="flex flex-col">
                       <span class="text-[0.6875rem] text-slate-400">未實現價差</span>
                       <span class="font-mono font-bold" :class="inv.unrealized >= 0 ? 'text-red-600 dark:text-red-400' : 'text-green-700 dark:text-green-400'">
@@ -3976,7 +3972,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
             </div>
 
             <div v-if="showReportsIntro" class="bg-indigo-50 dark:bg-indigo-900/30 border border-indigo-100 dark:border-indigo-800 rounded-xl p-3 text-xs text-indigo-900 dark:text-indigo-100 leading-relaxed">
-              <div class="flex items-center justify-between gap-2 mb-1"><div class="font-black text-sm">財務報表</div><button type="button" @click="dismissReportsIntro" class="px-2 py-1 rounded-lg bg-white/70 dark:bg-slate-800/70 font-bold">知道了</button></div>
+              <div class="flex items-center justify-between gap-2 mb-1"><div class="font-black text-sm">財務報表</div><button type="button" @click="dismissReportsIntro" class="kadu-info-dismiss px-2 py-1 rounded-lg bg-white/70 dark:bg-slate-800/70 font-bold">知道了</button></div>
               <div>資產負債表看淨資產、損益表看期間淨利、現金流量表看現金實際流動，財務摘要用白話整理本期重點；皆由複式記帳自動產生。</div>
             </div>
             <div class="flex bg-slate-200 dark:bg-slate-700 rounded-lg p-1">
@@ -4410,7 +4406,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 <div v-if="financialSummary" class="space-y-4 text-sm leading-relaxed text-slate-700 dark:text-slate-200">
                   <section>
                     <h4 class="font-black text-slate-800 dark:text-white mb-2">本期結餘</h4>
-                    <div class="grid grid-cols-2 gap-1.5 mb-1.5">
+                    <div class="kadu-summary-cards grid grid-cols-2 gap-1.5 mb-1.5">
                       <div class="rounded-lg border border-emerald-100 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-900/20 px-3 py-2">
                         <div class="text-xs font-bold leading-tight text-emerald-700 dark:text-emerald-300">收入</div>
                         <div class="font-mono font-black text-base leading-tight mt-0.5 text-emerald-800 dark:text-emerald-100">${{ displayAmount(financialSummary.income) }}</div>
@@ -4461,7 +4457,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
           </div>
 
           <!-- ================= 全新獨立：週期排程 Tab ================= -->
-          <div v-if="activeTab === 'recurring'" class="space-y-4">
+          <div v-if="activeTab === 'recurring'" class="kadu-recurring-page space-y-3">
             <div
               class="flex justify-between items-center border-b dark:border-slate-700 pb-2 mb-4"
             >
@@ -4575,7 +4571,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 建立排程
               </button>
             </div>
-            <div class="mt-3 space-y-3">
+            <div class="kadu-recurring-groups mt-2 space-y-2">
               <div v-if="!recurringGroups.length" class="text-center text-slate-400 text-xs py-4 border rounded-xl dark:border-slate-700 bg-white dark:bg-slate-800">目前無週期排程</div>
               <div v-for="group in recurringGroups" :key="group.key" class="border rounded-xl p-2 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-sm">
                 <div class="text-xs font-black text-slate-700 dark:text-slate-200 px-1 py-1">{{ group.title }}</div>
@@ -4774,7 +4770,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
           </div>
 
           <!-- ================= 全新獨立：分類與標籤 Tab ================= -->
-          <div v-if="activeTab === 'categories'" class="space-y-4">
+          <div v-if="activeTab === 'categories'" class="kadu-categories-page space-y-3">
             <div
               class="flex justify-between items-center border-b dark:border-slate-700 pb-2 mb-4"
             >
@@ -4853,8 +4849,8 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   </button>
                 </div>
                 <!-- 全新：子類別圖示選擇器 -->
-                <div class="flex items-center gap-2 mt-1">
-                  <span class="text-xs text-slate-500 font-bold ml-1 w-12"
+                <div class="kadu-icon-picker flex items-start gap-2 mt-1">
+                  <span class="kadu-icon-picker-label text-xs text-slate-500 font-bold ml-1 w-12"
                     >圖示:</span
                   >
                   <div class="flex-1 grid grid-cols-6 sm:grid-cols-8 gap-1.5 min-w-0">
@@ -5583,7 +5579,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 <!-- 匯出 JSON -->
                 <button
                   @click="exportData"
-                  class="bg-slate-700 hover:bg-slate-800 text-white p-3 rounded-xl font-bold flex items-center justify-center gap-2 text-sm shadow transition"
+                  class="kadu-data-btn bg-slate-700 hover:bg-slate-800 text-white p-3 rounded-xl font-bold flex items-center justify-center gap-2 text-sm shadow transition"
                 >
                   <svg class="w-4 h-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" x2="12" y1="15" y2="3" /></svg>
                   匯出 JSON
@@ -5591,7 +5587,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 <!-- 匯出 CSV -->
                 <button
                   @click="exportCSV"
-                  class="bg-emerald-600 hover:bg-emerald-700 text-white p-3 rounded-xl font-bold flex items-center justify-center gap-2 text-sm shadow transition"
+                  class="kadu-data-btn bg-emerald-600 hover:bg-emerald-700 text-white p-3 rounded-xl font-bold flex items-center justify-center gap-2 text-sm shadow transition"
                 >
                   <svg class="w-4 h-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" x2="8" y1="13" y2="13" /><line x1="16" x2="8" y1="17" y2="17" /><polyline points="10 9 9 9 8 9" /></svg>
                   匯出 CSV
@@ -5742,7 +5738,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
           <!-- [新增] 系統版本號顯示區塊 -->
             <div class="text-center mt-8 mb-2">
               <div class="text-xs text-slate-400 dark:text-slate-500 font-mono font-bold tracking-widest">App {{ swVersion || '未載入' }}｜資料格式 v{{ data.version }}</div>
-              <button type="button" @click="checkForAppUpdate" :disabled="updateChecking" class="kadu-check-update-btn mt-2 px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold shadow-sm disabled:opacity-50">{{ updateReady ? '新版已準備好，點此更新' : (updateChecking ? '檢查中…' : '檢查更新') }}</button>
+              <button type="button" @click="checkForAppUpdate" :disabled="updateChecking" class="kadu-check-update-btn kadu-btn-sm mt-2 px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold shadow-sm disabled:opacity-50">{{ updateReady ? '新版已準備好，點此更新' : (updateChecking ? '檢查中…' : '檢查更新') }}</button>
               <div v-if="updateCheckStatus" class="text-xs text-slate-500 dark:text-slate-400 mt-1.5">{{ updateCheckStatus }}</div>
             </div>
 
@@ -9172,7 +9168,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
         <div v-if="showDoubleEntrySchool" @click.self="showDoubleEntrySchool = false" class="fixed inset-0 bg-black/80 z-[99999] flex items-center justify-center p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="複式記帳小學堂">
           <div class="bg-white dark:bg-slate-800 w-full max-w-lg rounded-3xl p-6 shadow-2xl relative max-h-[85vh] overflow-y-auto border border-amber-200 dark:border-slate-700 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
             <h3 class="text-xl font-bold mb-4 text-slate-800 dark:text-white">複式記帳小學堂</h3>
-            <button @click="showDoubleEntrySchool = false" class="absolute top-5 right-5 text-slate-400 bg-slate-100 dark:bg-slate-700 p-1.5 rounded-full" aria-label="關閉小學堂">✕</button>
+            <button @click="showDoubleEntrySchool = false" class="kadu-modal-close absolute top-5 right-5 text-slate-400 bg-slate-100 dark:bg-slate-700 p-1.5 rounded-full" aria-label="關閉小學堂">✕</button>
             <div v-if="schoolStage === 'intro'" class="kadu-school-intro space-y-4">
               <div class="text-xs font-bold text-amber-600 dark:text-amber-400">先看懂，再練習</div>
               <div class="bg-amber-50 dark:bg-amber-900/20 border border-amber-100 dark:border-amber-800 rounded-2xl p-4">
@@ -9184,7 +9180,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 </div>
                 <div class="mt-2 text-center font-bold text-slate-700 dark:text-slate-200">總資產不變，所以記「轉帳」，不是收入也不是支出。</div>
               </div>
-              <div class="grid grid-cols-3 gap-2 text-center">
+              <div class="kadu-school-cards grid grid-cols-3 gap-2 text-center">
                 <div class="bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-100 dark:border-emerald-800 rounded-xl p-3"><div class="text-xl">💰</div><div class="font-black text-emerald-700 dark:text-emerald-300">收入</div><div class="text-[0.6875rem]">薪水、配息進來</div></div>
                 <div class="bg-rose-50 dark:bg-rose-900/20 border border-rose-100 dark:border-rose-800 rounded-xl p-3"><div class="text-xl">☕</div><div class="font-black text-rose-700 dark:text-rose-300">支出</div><div class="text-[0.6875rem]">買東西花掉</div></div>
                 <div class="bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-100 dark:border-indigo-800 rounded-xl p-3"><div class="text-xl">⇄</div><div class="font-black text-indigo-700 dark:text-indigo-300">轉帳</div><div class="text-[0.6875rem]">領錢、繳卡費</div></div>
@@ -9194,7 +9190,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 <li>貸款撥款不是收入，還本金不是支出，利息才是支出。</li>
                 <li>代墊是別人欠你的錢；收到報銷只是拿回來，不是收入。</li>
               </ul>
-              <button @click="startSchoolQuiz" class="w-full bg-amber-600 hover:bg-amber-700 text-white p-3.5 rounded-xl font-bold">看懂了，開始練習</button>
+              <button @click="startSchoolQuiz" class="kadu-school-primary w-full bg-amber-600 hover:bg-amber-700 text-white p-3.5 rounded-xl font-bold">看懂了，開始練習</button>
             </div>
             <div v-if="schoolStage === 'quiz' && currentSchoolQuestion" class="space-y-4">
               <div class="text-xs font-bold text-amber-600 dark:text-amber-400">{{ currentSchoolQuestion.title }}（{{ schoolQuizIndex + 1 }} / {{ schoolQuizQuestions.length }}）</div>
@@ -9210,7 +9206,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               <button v-if="schoolQuizAnswer && schoolQuizIndex < schoolQuizQuestions.length - 1" @click="nextSchoolQuestion" class="w-full bg-amber-600 hover:bg-amber-700 text-white p-3.5 rounded-xl font-bold">下一題</button>
               <button v-if="schoolQuizAnswer && schoolQuizIndex === schoolQuizQuestions.length - 1" @click="restartSchoolQuiz" class="w-full bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 p-3.5 rounded-xl font-bold">重新練習</button>
             </div>
-            <button @click="showDoubleEntrySchool = false" class="w-full mt-5 bg-blue-600 text-white p-3.5 rounded-xl font-bold">我懂了</button>
+            <button v-if="schoolStage !== 'intro'" @click="showDoubleEntrySchool = false" class="kadu-school-primary w-full mt-4 bg-blue-600 text-white p-3.5 rounded-xl font-bold">我懂了</button>
           </div>
         </div>
         <!-- 常見 Q&A 與功能教學彈窗 (已修復深色模式與背景點擊關閉) -->
@@ -9344,10 +9340,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.123"></script>
-    <script src="./helpers.js?v=1.1.123"></script>
-    <script src="./reports.js?v=1.1.123"></script>
-    <script src="./charts.js?v=1.1.123"></script>
-    <script src="./app.js?v=1.1.123"></script>
+    <script src="./constants.js?v=1.1.124"></script>
+    <script src="./helpers.js?v=1.1.124"></script>
+    <script src="./reports.js?v=1.1.124"></script>
+    <script src="./charts.js?v=1.1.124"></script>
+    <script src="./app.js?v=1.1.124"></script>
   </body>
 </html>
