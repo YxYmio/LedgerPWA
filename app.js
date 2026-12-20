@@ -1,5 +1,5 @@
-// v1.1.115 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.115";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.116 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.116";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -22,7 +22,7 @@ const app = createApp({
     let suppressQuotaAlert = false; // persistWithFeedback 已有重試對話框時不重複彈
     let lastSettingsSaveAlertAt = 0;
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.115"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.116"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -184,6 +184,14 @@ const showDoubleEntrySchool = ref(false);
       { title: "第 3 課：薪水入帳", question: "薪水 36,000 元進銀行，是哪一種？", options: ["收入", "支出", "轉帳"], answer: "收入", explain: "銀行存款增加，同時認列薪資收入。" },
       { title: "第 4 課：信用卡", question: "刷卡買衣服 1,200 元，當下要怎麼記？", options: ["只記支出", "支出＋信用卡應繳", "繳卡費時才記支出"], answer: "支出＋信用卡應繳", explain: "刷卡當下先記支出與應繳負債；之後繳卡費是還債，不要重複記支出。" },
       { title: "第 5 課：貸款撥款", question: "銀行貸款 100,000 元撥進帳戶，是收入嗎？", options: ["是收入", "不是，是負債增加", "是轉帳"], answer: "不是，是負債增加", explain: "銀行存款增加，但同時欠銀行更多錢，所以不算收入。" },
+      { title: "第 6 課：信用卡繳費", question: "用銀行存款繳信用卡費 1,200 元，要怎麼記？", options: ["再記一次支出", "轉帳還應繳", "收入"], answer: "轉帳還應繳", explain: "刷卡當下已記支出；繳費只是銀行存款減少、信用卡應繳減少，所以記轉帳。" },
+      { title: "第 7 課：貸款還款", question: "每月還貸款 10,000 元，全部都是支出嗎？", options: ["全部支出", "本金減少負債、利息才是支出", "全部轉帳"], answer: "本金減少負債、利息才是支出", explain: "還本金是把欠的錢還掉；利息是使用借款的成本，才計入支出。" },
+      { title: "第 8 課：代墊與報銷", question: "先幫公司墊 500 元，之後收到報銷，怎麼看？", options: ["墊款是支出、報銷是收入", "墊款是應收款、報銷是收回應收款", "都不用記"], answer: "墊款是應收款、報銷是收回應收款", explain: "代墊不是自己的消費；收到報銷也不是賺錢，只是把別人欠你的錢拿回來。" },
+      { title: "第 9 課：退款", question: "買衣服刷卡 1,200 元後全額退款，要怎麼記？", options: ["記收入 1,200 元", "沖銷原支出與信用卡應繳", "記轉帳"], answer: "沖銷原支出與信用卡應繳", explain: "退款是取消原本消費，不是新增收入；用退款功能連回原明細最準。" },
+      { title: "第 10 課：股票買進", question: "用現金買股票 42,000 元，是消費支出嗎？", options: ["是支出", "不是，是現金換成股票資產", "是收入"], answer: "不是，是現金換成股票資產", explain: "錢沒有花掉，只是從現金變成股票；手續費才是成本。" },
+      { title: "第 11 課：股票賣出", question: "賣股票收到 45,000 元，全部都是收入嗎？", options: ["全部收入", "先收回成本，差額才是損益", "全部轉帳"], answer: "先收回成本，差額才是損益", explain: "賣出款包含原本投入的成本；扣除成本、手續費與稅後，差額才是獲利或虧損。" },
+      { title: "第 12 課：股票配息", question: "收到股票現金股利 2,000 元，是哪一種？", options: ["收入", "支出", "轉帳"], answer: "收入", explain: "現金股利是投資帶來的收入；股票股利則是股數增加，不直接增加現金。" },
+      { title: "第 13 課：分帳", question: "聚餐總共 900 元，你先付全部，自己那份 300 元，支出記多少？", options: ["900 元", "300 元，其餘是應收款", "0 元"], answer: "300 元，其餘是應收款", explain: "自己的消費才是支出；朋友那份先記應收款，收到錢時再沖銷。" },
     ];
     const currentSchoolQuestion = computed(() => schoolQuizQuestions[Math.min(schoolQuizIndex.value, schoolQuizQuestions.length - 1)]);
     const answerSchoolQuiz = (option) => { schoolQuizAnswer.value = option; };
@@ -1217,7 +1225,7 @@ data.fixed_assets = data.fixed_assets.filter(
       },
       {
         q: "Q24：複式記帳小學堂與貸款估算是什麼？",
-        a: "小學堂在首次記帳區與設定說明附近，用生活例子說明收入、支出、轉帳、信用卡與借貸；例如從銀行領錢到錢包是轉帳，不是收入或支出。不知道貸款利率時可用剩餘本金、月付與期數估算，修正後從下一期開始計算，不會回溯修改過去明細。",
+        a: "小學堂在首次記帳區與設定說明附近，用生活情境題說明收入、支出、轉帳、信用卡繳費、貸款、代墊報銷、退款、股票買賣配息與分帳；例如從銀行領錢到錢包、繳信用卡費都是轉帳。不知道貸款利率時可用剩餘本金、月付與期數估算，修正後從下一期開始計算，不會回溯修改過去明細。",
       },
       {
         q: "Q23：清除 cookie 或網站資料會怎樣？",
@@ -1596,6 +1604,11 @@ data.fixed_assets = data.fixed_assets.filter(
       if (Number(initLoan.originalPrincipal) > 0) principal = Math.min(principal, Number(initLoan.originalPrincipal));
       return Math.round(principal);
     });
+    const syncLoanRemainingPeriods = () => {
+      const total = Number(initLoan.totalPeriods) || 0;
+      const paid = Number(initLoan.paidPeriods) || 0;
+      if (total > 0) initLoan.remainingPeriods = Math.max(0, total - paid);
+    };
     const activeLoan = ref(null);
     const rateData = reactive({ rate: null });
     const newRecurring = reactive({
@@ -3297,16 +3310,25 @@ trackDeletion(id);
 
     const onStockNameInput = (target) => {
       const raw = String(target === "init" ? initStock.name : newTx.stockName || "").trim();
-      if (!raw) return;
+      const currentSymbol = rawStockSymbol(target === "init" ? initStock.symbol : newTx.symbol);
+      if (!raw) {
+        if (target === "init") initStock.symbol = "";
+        else newTx.symbol = "";
+        return;
+      }
       const entries = Object.keys(stockDirectoryMap.value).map((symbol) => ({ symbol: symbol, name: String(stockDirectoryMap.value[symbol] || "") }));
-      let hit = entries.find((x) => x.name === raw) || entries.find((x) => x.name.indexOf(raw) >= 0 && raw.length >= 2);
+      // 只在完整名稱相符時自動帶代號；部分輸入保留給建議清單，避免刪字時被舊名稱彈回、無法修改。
+      let hit = entries.find((x) => x.name === raw);
       if (!hit) {
         const inv = (data.investments || []).find((i) => i && String(i.name || "").replace(/^\[.*?\]\s*/, "") === raw);
         if (inv) hit = { symbol: rawStockSymbol(inv.symbol), name: raw };
       }
       if (hit) {
-        if (target === "init") { initStock.symbol = hit.symbol; initStock.name = hit.name; }
-        else { newTx.symbol = hit.symbol; newTx.stockName = hit.name; }
+        if (target === "init") initStock.symbol = hit.symbol;
+        else newTx.symbol = hit.symbol;
+      } else if (currentSymbol && stockDirectoryMap.value[currentSymbol] && stockDirectoryMap.value[currentSymbol] !== raw) {
+        if (target === "init") initStock.symbol = "";
+        else newTx.symbol = "";
       }
     };
     const estimateStockFee = () => {
@@ -5241,7 +5263,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.115");
+      reportWorker = new Worker("./worker.js?v=1.1.116");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -5395,6 +5417,11 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
         if (acc && acc.name) finalDesc = acc.name;
       }
       if (!finalDesc) finalDesc = "無摘要";
+      const invoiceDescMatch = String(finalDesc).match(/^發票\s+([A-Za-z]{2}\d{8})$/);
+      if (invoiceDescMatch && entryMode.value === "expense" && newTx.subAccount) {
+        const invoiceCatAcc = (data.accounts || []).find((a) => a && a.id === newTx.subAccount);
+        if (invoiceCatAcc && invoiceCatAcc.name) finalDesc = invoiceCatAcc.name + "-發票 " + invoiceDescMatch[1].toUpperCase();
+      }
 
       // 智慧附註：若是外幣記帳，自動將原幣別金額加入摘要後方
       if (
@@ -7216,6 +7243,7 @@ tx.scope = editingTx.scope;
             if (inferredCategory.subAccount) newTx.subAccount = inferredCategory.subAccount;
           }
         }
+        if (inferredCategory && inferredCategory.categoryName) newTx.desc = inferredCategory.categoryName + "-發票 " + parsed.invNumber;
         if (navigator.vibrate) navigator.vibrate(200);
         stopScanner();
         setTimeout(() => {
@@ -12353,6 +12381,7 @@ getGoalStatus,
       disposalAsset,
       disposalForm,
       initLoan,
+      syncLoanRemainingPeriods,
       estimatedLoanPrincipal,
       activeLoan,
       rateData,

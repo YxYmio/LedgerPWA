@@ -33,11 +33,11 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>html{background:#FAFAF8}[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}html.kadu-update-reload{background:#FAFAF8}html.kadu-update-reload #dashboard-skeleton{display:none!important}html.kadu-update-reload #native-loading{display:none!important}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.115";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
+    <script>window.__KADU_INDEX_VERSION="1.1.116";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
 try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__upd&&Date.now()-__upd<30000){window.__kaduUpdateReload=true;document.documentElement.classList.add("kadu-update-reload");}sessionStorage.removeItem("kadu_update_splash_at");}catch(e){}
     if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;var __kaduReloading=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!__kaduHadController||__kaduReloading)return;try{var __last=Number(sessionStorage.getItem("kadu_sw_reload_at")||0);if(Date.now()-__last<60000)return;sessionStorage.setItem("kadu_sw_reload_at",String(Date.now()));sessionStorage.setItem("kadu_update_splash_at",String(Date.now()));}catch(e){}__kaduReloading=true;location.reload();});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.115" />
+    <link rel="manifest" href="./manifest.json?v=1.1.116" />
 
     <script>
       (function () {
@@ -60,7 +60,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.115" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.116" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -202,7 +202,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     <script src="./lib/tailwindcss.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.115"></script>
+    <script src="./syncService.js?v=1.1.116"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -1451,6 +1451,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     </option>
                   </select>
                 </div>
+                <div class="text-xs text-slate-500 dark:text-slate-400 mt-2 leading-relaxed">小提示：提款領錢到錢包、繳信用卡費都是轉帳；繳卡費不要再記一次支出。貸款撥款不是收入、還本金不是支出。</div>
               </template>
 
               <!-- 貸款模式 -->
@@ -6693,8 +6694,8 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               <div v-if="initLoan.unknownPrincipal" class="space-y-2 bg-amber-50 dark:bg-amber-900/20 border border-amber-100 dark:border-amber-800 rounded-xl p-3">
                 <div class="grid grid-cols-3 gap-2">
                   <input type="number" inputmode="decimal" v-model.number="initLoan.originalPrincipal" placeholder="原始借款" class="border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white" aria-label="原始借款金額" />
-                  <input type="number" inputmode="numeric" v-model.number="initLoan.totalPeriods" placeholder="總期數" class="border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white" aria-label="貸款總期數" />
-                  <input type="number" inputmode="numeric" v-model.number="initLoan.paidPeriods" placeholder="已還期數" class="border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white" aria-label="已還期數" />
+                  <input type="number" inputmode="numeric" v-model.number="initLoan.totalPeriods" @input="syncLoanRemainingPeriods" placeholder="總期數" class="border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white" aria-label="貸款總期數" />
+                  <input type="number" inputmode="numeric" v-model.number="initLoan.paidPeriods" @input="syncLoanRemainingPeriods" placeholder="已還期數" class="border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white" aria-label="已還期數" />
                 </div>
                 <div class="text-xs text-amber-700 dark:text-amber-300">估算剩餘本金：<strong>${{ displayAmount(estimatedLoanPrincipal) }}</strong>（估算）。請同時填每月還款與剩餘期數，或總期數＋已還期數；之後查到正確剩餘本金可修正，從下一期開始計算，不會回溯修改過去明細。</div>
               </div>
@@ -9302,10 +9303,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.115"></script>
-    <script src="./helpers.js?v=1.1.115"></script>
-    <script src="./reports.js?v=1.1.115"></script>
-    <script src="./charts.js?v=1.1.115"></script>
-    <script src="./app.js?v=1.1.115"></script>
+    <script src="./constants.js?v=1.1.116"></script>
+    <script src="./helpers.js?v=1.1.116"></script>
+    <script src="./reports.js?v=1.1.116"></script>
+    <script src="./charts.js?v=1.1.116"></script>
+    <script src="./app.js?v=1.1.116"></script>
   </body>
 </html>
