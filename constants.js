@@ -19,8 +19,10 @@ const DEFAULT_CATEGORIES = {
 const STOCK_DICTIONARY = {
     '2330': '台積電', '0050': '元大台灣50', '0056': '元大高股息', '00878': '國泰永續高股息',
     '00919': '群益台灣精選高息', '00929': '復華台灣科技優息', '2317': '鴻海', '2454': '聯發科',
-    '2603': '長榮', '2881': '富邦金', '2882': '國泰金', '2886': '兆豐金'
+    '2603': '長榮', '2881': '富邦金', '2882': '國泰金', '2886': '兆豐金',
+    'AAPL': 'Apple', 'MSFT': 'Microsoft', 'NVDA': 'NVIDIA', 'AMZN': 'Amazon', 'GOOGL': 'Alphabet', 'META': 'Meta', 'TSLA': 'Tesla', 'VOO': 'Vanguard S&P 500 ETF', 'QQQ': 'Invesco QQQ', 'SPY': 'SPDR S&P 500 ETF', 'BRK.B': 'Berkshire Hathaway B', 'JPM': 'JPMorgan Chase', 'V': 'Visa', 'MA': 'Mastercard', 'UNH': 'UnitedHealth', 'XOM': 'Exxon Mobil', 'WMT': 'Walmart', 'COST': 'Costco', 'AVGO': 'Broadcom', 'LLY': 'Eli Lilly'
 };
+const STOCK_DIRECTORY_UPDATED = '2026-12';
 
 const BANK_BRAND_COLORS = {
     '台新': { color: '#e11d48', abbr: 'TS', icon: '🔴' },
