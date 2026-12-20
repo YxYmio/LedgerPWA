@@ -33,11 +33,11 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>html{background:#FAFAF8}[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}html.kadu-update-reload{background:#FAFAF8}html.kadu-update-reload #dashboard-skeleton{display:none!important}html.kadu-update-reload #native-loading{display:none!important}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.126";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
+    <script>window.__KADU_INDEX_VERSION="1.1.127";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
 try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__upd&&Date.now()-__upd<30000){window.__kaduUpdateReload=true;document.documentElement.classList.add("kadu-update-reload");}sessionStorage.removeItem("kadu_update_splash_at");}catch(e){}
     if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;var __kaduReloading=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!__kaduHadController||__kaduReloading)return;try{var __last=Number(sessionStorage.getItem("kadu_sw_reload_at")||0);if(Date.now()-__last<60000)return;sessionStorage.setItem("kadu_sw_reload_at",String(Date.now()));sessionStorage.setItem("kadu_update_splash_at",String(Date.now()));}catch(e){}__kaduReloading=true;location.reload();});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.126" />
+    <link rel="manifest" href="./manifest.json?v=1.1.127" />
 
     <script>
       (function () {
@@ -60,7 +60,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.126" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.127" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -202,7 +202,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     <script src="./lib/tailwindcss.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.126"></script>
+    <script src="./syncService.js?v=1.1.127"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -1763,9 +1763,6 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                       placeholder="手續費(選填)"
                       class="border p-2 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
                      aria-label="手續費(選填)" />
-                    <select v-model="newTx.investCurrency" class="kadu-invest-currency border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white shrink-0" aria-label="成交幣別">
-                      <option v-for="(rate, cur) in data.currencyRates" :key="cur" :value="cur">{{ cur }}</option>
-                    </select>
                     <input
                       type="number"
                       inputmode="decimal"
@@ -1774,6 +1771,9 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                       class="border p-2 rounded-lg flex-1 min-w-0 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white"
                       v-if="newTx.investAction==='sell'"
                      aria-label="證交稅(選填)" />
+                    <select v-model="newTx.investCurrency" class="kadu-invest-currency border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-slate-50 dark:text-white shrink-0" aria-label="成交幣別">
+                      <option v-for="(rate, cur) in data.currencyRates" :key="cur" :value="cur">{{ cur }}</option>
+                    </select>
                   </div>
                   <div v-if="newTx.investAction !== 'stock_dividend'" class="kadu-fee-estimate space-y-2 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-xl p-3">
                     <div class="text-xs font-bold text-slate-600 dark:text-slate-300">不知道手續費／證交稅？可估算或用交割總額反推</div>
@@ -3627,8 +3627,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 <div
                   v-for="loan in safeLoans"
                   :key="loan && loan.id ? loan.id : ''"
-                  class="bg-white dark:bg-slate-800 p-3 rounded-xl border dark:border-slate-700 shadow-sm relative overflow-hidden"
+                  @scroll.passive="handleSwipeScroll" @touchstart.passive="markSwipeTouched" @pointerdown.passive="markSwipeTouched"
+                  class="swipe-container flex overflow-x-auto rounded-xl border dark:border-slate-700 shadow-sm bg-slate-50 dark:bg-slate-900"
                 >
+                <div class="w-full flex-shrink-0 bg-white dark:bg-slate-800 p-3 relative overflow-hidden">
                   <div
                     class="absolute left-0 top-0 bottom-0 w-1 bg-rose-500"
                   ></div>
@@ -3638,12 +3640,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     >
                       {{ loan && loan.name ? loan.name : '' }}
                     </div>
-                    <span class="flex items-center gap-1.5 shrink-0"><button type="button" @click="openEditLoan(loan)" class="kadu-loan-action h-8 px-2 rounded-lg bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300 text-[0.6875rem] font-bold border border-blue-100 dark:border-blue-800 inline-flex items-center justify-center" aria-label="編輯貸款">編輯</button><button type="button" @click="openLoanRepayment(loan)" class="kadu-loan-action h-8 px-2.5 rounded-lg bg-rose-600 text-white text-[0.6875rem] font-bold shadow-sm inline-flex items-center justify-center" aria-label="貸款還款">還款</button><button
-                      @click="openRateModal(loan)"
-                      class="kadu-loan-action h-8 px-2 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[0.6875rem] font-bold border dark:border-slate-600 hover:bg-slate-200 transition inline-flex items-center justify-center"
-                    >
-                      調利率
-                    </button><button type="button" @click="deleteLoan(loan)" class="kadu-loan-action h-8 px-2 rounded-lg bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-300 text-[0.6875rem] font-bold border border-red-100 dark:border-red-800 inline-flex items-center justify-center" aria-label="刪除或結案貸款">刪除</button></span>
+                    <span class="flex items-center gap-1.5 shrink-0"><button type="button" @click="openLoanRepayment(loan)" class="kadu-loan-action h-8 px-2.5 rounded-lg bg-rose-600 text-white text-[0.6875rem] font-bold shadow-sm inline-flex items-center justify-center" aria-label="貸款還款">還款</button><button type="button" @click.stop="toggleSwipeRow" class="shrink-0 text-slate-400 font-black px-1.5 py-1 rounded active:bg-slate-100 dark:active:bg-slate-700" aria-label="開啟貸款操作選單（或向左滑）">⋮</button></span>
                   </div>
                   <div class="flex justify-between text-xs text-slate-500 pl-2">
                     <span>剩餘本金 <span v-if="loan && (loan.rate_estimated || loan.principal_estimated)" class="text-[0.625rem] bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 px-1.5 py-0.5 kadu-oval-chip rounded-full font-bold">估算</span></span
@@ -3672,6 +3669,12 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                       loan.id : '')) }}</span
                     >
                   </div>
+                </div>
+                <div class="flex-shrink-0 flex items-center px-3 gap-2 bg-slate-50 dark:bg-slate-900">
+                  <button type="button" @click.stop="openEditLoan(loan)" class="flex flex-col items-center justify-center w-12 h-12 text-blue-600 bg-blue-100 dark:bg-blue-900/30 dark:text-blue-400 rounded-xl transition shadow-sm" aria-label="編輯貸款"><span class="text-base leading-none">✎</span><span class="text-[0.625rem] font-bold mt-0.5">編輯</span></button>
+                  <button type="button" @click.stop="openRateModal(loan)" class="flex flex-col items-center justify-center w-[3.25rem] h-12 text-slate-600 bg-slate-200/70 dark:bg-slate-700 dark:text-slate-200 rounded-xl transition shadow-sm" aria-label="調利率"><span class="text-base leading-none">%</span><span class="text-[0.625rem] font-bold mt-0.5">調利率</span></button>
+                  <button type="button" @click.stop="deleteLoan(loan)" class="flex flex-col items-center justify-center w-12 h-12 text-red-600 bg-red-100 dark:bg-red-900/30 dark:text-red-400 rounded-xl transition shadow-sm" aria-label="刪除或結案貸款"><span class="text-base leading-none">🗑</span><span class="text-[0.625rem] font-bold mt-0.5">刪除</span></button>
+                </div>
                 </div>
               </div>
             </div>
@@ -3919,9 +3922,9 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 <div class="flex-shrink-0 flex items-center px-3 gap-2 bg-slate-50 dark:bg-slate-900">
                   <button @click.stop="openStockShortcut(inv, 'dividend')" class="flex flex-col items-center justify-center w-12 h-12 text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition shadow-sm" aria-label="記錄配息"><span class="text-base leading-none">＋</span><span class="text-[0.625rem] font-bold mt-0.5">配息</span></button>
                   <button v-if="inv && inv.shares > 0" @click.stop="openStockShortcut(inv, 'sell')" class="flex flex-col items-center justify-center w-12 h-12 text-white bg-green-600 hover:bg-green-700 rounded-xl transition shadow-sm" aria-label="賣出股票"><span class="text-base leading-none">－</span><span class="text-[0.625rem] font-bold mt-0.5">賣出</span></button>
+                  <button @click.stop="openDividendSyncModal(inv)" class="flex flex-col items-center justify-center w-16 h-12 text-indigo-600 bg-indigo-100 dark:bg-indigo-900/30 dark:text-indigo-400 hover:bg-indigo-200 rounded-xl transition shadow-sm" aria-label="智能追溯"><span class="text-base leading-none">↻</span><span class="text-[0.625rem] font-bold mt-0.5">智能追溯</span></button>
                   <button @click.stop="openEditHolding(inv)" class="flex flex-col items-center justify-center w-12 h-12 text-blue-600 bg-blue-100 dark:bg-blue-900/30 dark:text-blue-400 rounded-xl transition shadow-sm" aria-label="編輯持股"><span class="text-base leading-none">✎</span><span class="text-[0.625rem] font-bold mt-0.5">編輯</span></button>
                   <button @click.stop="deleteHolding(inv)" class="flex flex-col items-center justify-center w-12 h-12 text-red-600 bg-red-100 dark:bg-red-900/30 dark:text-red-400 rounded-xl transition shadow-sm" aria-label="刪除持股"><span class="text-base leading-none">🗑</span><span class="text-[0.625rem] font-bold mt-0.5">刪除</span></button>
-                  <button @click.stop="openDividendSyncModal(inv)" class="flex flex-col items-center justify-center w-16 h-12 text-indigo-600 bg-indigo-100 dark:bg-indigo-900/30 dark:text-indigo-400 hover:bg-indigo-200 rounded-xl transition shadow-sm" aria-label="智能追溯"><span class="text-base leading-none">↻</span><span class="text-[0.625rem] font-bold mt-0.5">智能追溯</span></button>
                 </div>
                 </div>
               </div>
@@ -5463,10 +5466,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               </h2>
 
 <!-- PIN 碼設定與開關 (折疊面板設計) -->
-              <div class="bg-white dark:bg-slate-800 rounded-xl border dark:border-slate-700 shadow-sm mb-4 overflow-hidden">
+              <div class="kadu-security-card bg-white dark:bg-slate-800 rounded-xl border dark:border-slate-700 shadow-sm mb-4 overflow-hidden">
                 <!-- 標題與主要開關 (點擊可展開設定) -->
                 <div 
-                  class="flex items-center justify-between p-3.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition"
+                  class="kadu-pin-head flex items-center justify-between p-3.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition"
                   :class="settings.pinEnabled ? 'bg-blue-50/50 dark:bg-blue-900/10' : ''"
                   @click="isPinSettingOpen = !isPinSettingOpen"
                 >
@@ -5504,7 +5507,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 <!-- 展開的設定內容區 -->
                 <div 
                   v-show="isPinSettingOpen"
-                  class="p-4 border-t dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50"
+                  class="kadu-pin-body p-4 border-t dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50"
                 >
                   <div class="mb-3 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{{ settings.securityMode === 'advanced' ? '忘記 PIN 時需要救援碼。' : '忘記 PIN 可重設，不會刪除帳本。' }}</div>
                   
@@ -5532,7 +5535,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     placeholder="提示會顯示在解鎖畫面，勿填密碼本身"
                     class="kadu-pin-input box-border min-w-0 w-full h-10 border px-2.5 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white"
                    aria-label="如：生日、門牌號碼..." />
-                  <details class="mt-4 border border-dashed border-slate-300 dark:border-slate-600 rounded-xl p-3 bg-white/70 dark:bg-slate-800/70">
+                  <details class="kadu-advanced-box mt-4 border border-dashed border-slate-300 dark:border-slate-600 rounded-xl p-3 bg-white/70 dark:bg-slate-800/70">
                     <summary class="cursor-pointer text-sm font-bold text-slate-700 dark:text-slate-200">進階安全</summary>
                     <div class="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
                       進階加密會加密本機帳本、收據圖片與 Drive 備份，並產生救援碼。建議改用 12 字以上長密碼，4 位 PIN 離線窮舉風險較高；一般模式圖片未加密。
@@ -5555,7 +5558,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
 
                             <!-- 本機推播提醒設定 (Phase 4) -->
               <div
-                class="flex items-center justify-between border p-3 rounded-xl dark:border-slate-700 bg-white dark:bg-slate-800 mb-4 shadow-sm"
+                class="kadu-daily-reminder flex items-center justify-between border p-3 rounded-xl dark:border-slate-700 bg-white dark:bg-slate-800 mb-4 shadow-sm"
                 :class="settings.notificationsEnabled ? 'border-emerald-300' : ''"
               >
                 <div class="flex flex-col gap-1">
@@ -9377,10 +9380,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.126"></script>
-    <script src="./helpers.js?v=1.1.126"></script>
-    <script src="./reports.js?v=1.1.126"></script>
-    <script src="./charts.js?v=1.1.126"></script>
-    <script src="./app.js?v=1.1.126"></script>
+    <script src="./constants.js?v=1.1.127"></script>
+    <script src="./helpers.js?v=1.1.127"></script>
+    <script src="./reports.js?v=1.1.127"></script>
+    <script src="./charts.js?v=1.1.127"></script>
+    <script src="./app.js?v=1.1.127"></script>
   </body>
 </html>
