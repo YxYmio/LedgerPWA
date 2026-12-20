@@ -33,11 +33,11 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>html{background:#FAFAF8}[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}html.kadu-update-reload{background:#FAFAF8}html.kadu-update-reload #dashboard-skeleton{display:none!important}html.kadu-update-reload #native-loading{display:none!important}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.120";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
+    <script>window.__KADU_INDEX_VERSION="1.1.121";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
 try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__upd&&Date.now()-__upd<30000){window.__kaduUpdateReload=true;document.documentElement.classList.add("kadu-update-reload");}sessionStorage.removeItem("kadu_update_splash_at");}catch(e){}
     if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;var __kaduReloading=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!__kaduHadController||__kaduReloading)return;try{var __last=Number(sessionStorage.getItem("kadu_sw_reload_at")||0);if(Date.now()-__last<60000)return;sessionStorage.setItem("kadu_sw_reload_at",String(Date.now()));sessionStorage.setItem("kadu_update_splash_at",String(Date.now()));}catch(e){}__kaduReloading=true;location.reload();});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.120" />
+    <link rel="manifest" href="./manifest.json?v=1.1.121" />
 
     <script>
       (function () {
@@ -60,7 +60,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.120" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.121" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -202,7 +202,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     <script src="./lib/tailwindcss.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.120"></script>
+    <script src="./syncService.js?v=1.1.121"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -2336,7 +2336,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 <button
                   v-if="historyPreviousTab"
                   @click="clearHistoryFilterAndBack"
-                  class="kadu-detail-top-btn bg-slate-100 dark:bg-slate-700 text-slate-500 hover:text-blue-500 rounded-lg shadow-sm border dark:border-slate-600 transition mr-1"
+                  class="kadu-detail-top-btn inline-flex items-center justify-center p-0 bg-slate-100 dark:bg-slate-700 text-slate-500 hover:text-blue-500 rounded-lg shadow-sm border dark:border-slate-600 transition mr-1"
                  aria-label="清除明細篩選">
                   <svg
                     class="w-5 h-5"
@@ -2902,6 +2902,11 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 </button>
               </div>
 
+              <div v-if="activeSplitProject && !activeSplitProject.is_settled" class="kadu-split-top-actions flex gap-2 mb-3">
+                <button type="button" @click="initGroupSplitRecordForm" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3 py-2.5 rounded-xl shadow-sm text-sm">+ 記代墊</button>
+                <button type="button" @click="showGroupSettleLedgerModal = true" class="flex-1 border border-indigo-200 text-indigo-600 bg-indigo-50 dark:bg-indigo-900/20 dark:border-indigo-800 font-bold px-3 py-2.5 rounded-xl text-sm">結帳並寫入帳本</button>
+              </div>
+
               <!-- 結算報告 (最佳化路徑) -->
               <div
                 class="theme-gradient text-white p-4 rounded-xl shadow-lg mb-4 relative overflow-hidden"
@@ -3029,13 +3034,6 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   </svg>
                   代墊紀錄
                 </h3>
-                <button
-                  v-if="activeSplitProject && !activeSplitProject.is_settled"
-                  @click="initGroupSplitRecordForm"
-                  class="text-xs bg-indigo-50 text-indigo-600 border border-indigo-200 dark:bg-indigo-900/30 dark:border-indigo-700 dark:text-indigo-300 px-2.5 py-1.5 rounded-lg font-bold shadow-sm transition"
-                >
-                  + 記代墊
-                </button>
               </div>
 
               <div class="space-y-2 mb-6">
@@ -3083,29 +3081,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 </div>
               </div>
 
-              <!-- 結算寫入按鈕 -->
-              <button
-                v-if="activeSplitProject && !activeSplitProject.is_settled"
-                @click="showGroupSettleLedgerModal = true"
-                class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold p-3.5 rounded-xl shadow-lg flex justify-center items-center gap-2 transition tracking-wider"
-              >
-                <svg
-                  class="w-5 h-5"
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <polyline points="9 11 12 14 22 4" />
-                  <path
-                    d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"
-                  />
-                </svg>
-                結帳並寫入我的個人帳本
-              </button>
+              <button v-if="activeSplitProject && !activeSplitProject.is_settled" type="button" @click="initGroupSplitRecordForm" class="kadu-split-sticky-advance sticky bottom-[92px] z-30 w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold p-3 rounded-xl shadow-lg text-sm">+ 記代墊</button>
               <button
                 v-if="activeSplitProject && (activeSplitProject.is_settled || hasGroupSettlementTx)"
                 @click="unlockGroupSettlement"
@@ -3458,7 +3434,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 >
                   <div class="flex items-center gap-2 flex-1 min-w-0">
                     <div
-                      class="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-700 flex items-center justify-center text-lg"
+                      class="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-700 flex items-center justify-center text-lg self-center shrink-0"
                     >
                       {{ acc && acc.icon ? acc.icon : '' }}
                     </div>
@@ -3529,7 +3505,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 >
                 <div
                   @click="filterByAccount(acc)"
-                  class="w-full flex-shrink-0 bg-white dark:bg-slate-800 p-3 flex justify-between items-center gap-2 cursor-pointer hover:border-rose-300 transition"
+                  class="kadu-credit-card-row w-full flex-shrink-0 bg-white dark:bg-slate-800 p-3 flex justify-between items-start gap-2 cursor-pointer hover:border-rose-300 transition"
                 >
                   <div class="flex items-center gap-2 flex-1 min-w-0">
                     <div
@@ -3539,7 +3515,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     </div>
                     <div>
                       <div
-                        class="font-bold text-sm text-slate-800 dark:text-white"
+                        class="kadu-credit-card-name font-bold text-sm leading-5 text-slate-800 dark:text-white truncate"
                       >
                         {{ acc && acc.name ? acc.name : '' }}
                       </div>
@@ -3553,7 +3529,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     </div>
                   </div>
                   <div class="shrink-0 flex flex-col items-end gap-1">
-                    <div class="font-mono font-bold text-rose-500 whitespace-nowrap">
+                    <div class="kadu-credit-card-amount font-mono font-bold text-rose-500 whitespace-nowrap leading-5">
                       ${{ displayAmount(Math.abs(acc && acc.balance ? acc.balance :
                       0)) }}
                     </div>
@@ -3998,34 +3974,34 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
             </div>
 
             <div
-              class="bg-white dark:bg-slate-800 p-3 rounded-xl shadow-sm border dark:border-slate-700 space-y-2"
+              class="kadu-report-period bg-white dark:bg-slate-800 px-2.5 py-2 rounded-xl shadow-sm border dark:border-slate-700 space-y-1.5"
             >
-              <div class="flex flex-wrap items-center gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
                 <button
                   @click="reportPeriod = 'this_month'"
                   :class="reportPeriod==='this_month'?'bg-indigo-50 text-indigo-700 border-indigo-200 font-bold':'bg-slate-50 text-slate-600 border-slate-200'"
-                  class="flex-1 border text-xs py-1.5 rounded dark:bg-slate-700 dark:border-slate-600 dark:text-slate-200 transition"
+                  class="flex-1 border text-xs h-8 py-1 rounded dark:bg-slate-700 dark:border-slate-600 dark:text-slate-200 transition"
                 >
                   本期
                 </button>
                 <button
                   @click="reportPeriod = 'this_quarter'"
                   :class="reportPeriod==='this_quarter'?'bg-indigo-50 text-indigo-700 border-indigo-200 font-bold':'bg-slate-50 text-slate-600 border-slate-200'"
-                  class="flex-1 border text-xs py-1.5 rounded dark:bg-slate-700 dark:border-slate-600 dark:text-slate-200 transition"
+                  class="flex-1 border text-xs h-8 py-1 rounded dark:bg-slate-700 dark:border-slate-600 dark:text-slate-200 transition"
                 >
                   本季
                 </button>
                 <button
                   @click="reportPeriod = 'this_year'"
                   :class="reportPeriod==='this_year'?'bg-indigo-50 text-indigo-700 border-indigo-200 font-bold':'bg-slate-50 text-slate-600 border-slate-200'"
-                  class="flex-1 border text-xs py-1.5 rounded dark:bg-slate-700 dark:border-slate-600 dark:text-slate-200 transition"
+                  class="flex-1 border text-xs h-8 py-1 rounded dark:bg-slate-700 dark:border-slate-600 dark:text-slate-200 transition"
                 >
                   本年
                 </button>
                 <button
                   @click="reportPeriod = 'custom'"
                   :class="reportPeriod==='custom'?'bg-indigo-50 text-indigo-700 border-indigo-200 font-bold':'bg-slate-50 text-slate-600 border-slate-200'"
-                  class="flex-1 border text-xs py-1.5 rounded dark:bg-slate-700 dark:border-slate-600 dark:text-slate-200 transition"
+                  class="flex-1 border text-xs h-8 py-1 rounded dark:bg-slate-700 dark:border-slate-600 dark:text-slate-200 transition"
                 >
                   自訂
                 </button>
@@ -4037,14 +4013,14 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 <input
                   type="date"
                   v-model="reportStartDate"
-                  class="border p-1.5 rounded flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none font-mono bg-slate-50 dark:text-white"
+                  class="border px-2 py-1 h-8 rounded flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none font-mono bg-slate-50 dark:text-white"
                   :disabled="reportPeriod!=='custom'"
                  aria-label="報表起始日期" />
                 <span class="text-slate-400 font-bold">至</span>
                 <input
                   type="date"
                   v-model="reportEndDate"
-                  class="border p-1.5 rounded flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none font-mono bg-slate-50 dark:text-white"
+                  class="border px-2 py-1 h-8 rounded flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none font-mono bg-slate-50 dark:text-white"
                   :disabled="reportPeriod!=='custom'"
                  aria-label="報表結束日期" />
               </div>
@@ -4055,7 +4031,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 <input
                   type="date"
                   v-model="reportEndDate"
-                  class="border p-1.5 rounded flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none font-mono bg-slate-50 dark:text-white"
+                  class="border px-2 py-1 h-8 rounded flex-1 dark:bg-slate-700 dark:border-slate-600 outline-none font-mono bg-slate-50 dark:text-white"
                   :disabled="reportPeriod!=='custom'"
                  aria-label="報表結束日期" />
               </div>
@@ -4474,12 +4450,12 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               </h2>
             </div>
             <div
-              class="bg-blue-50 dark:bg-blue-900/20 p-4 rounded-xl border border-blue-100 dark:border-blue-800 space-y-3 shadow-inner"
+              class="kadu-recurring-create bg-blue-50 dark:bg-blue-900/20 p-2.5 rounded-xl border border-blue-100 dark:border-blue-800 space-y-2 shadow-inner"
             >
-              <div class="flex flex-wrap items-center gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
                 <select
                   v-model="newRecurring.type"
-                  class="border p-2 rounded-lg w-1/3 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white font-bold text-blue-700"
+                  class="border px-2 py-1.5 h-9 rounded-lg w-1/3 dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white font-bold text-blue-700"
                  aria-label="類型">
                   <option value="expense">支出</option>
                   <option value="income">收入</option>
@@ -4489,16 +4465,16 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   type="text"
                   v-model="newRecurring.desc"
                   placeholder="排程名稱 (如: 房租、Netflix)"
-                  class="flex-1 border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white"
+                  class="flex-1 border px-2 py-1.5 h-9 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white"
                  aria-label="排程名稱 (如: 房租、Netflix)" />
               </div>
-              <div class="flex flex-wrap items-center gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
                 <input
                   type="number"
                   inputmode="decimal"
                   v-model.number="newRecurring.amount"
                   placeholder="金額"
-                  class="flex-1 border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white"
+                  class="flex-1 border px-2 py-1.5 h-9 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white"
                  aria-label="金額" />
                 <input
                   type="number"
@@ -4506,13 +4482,13 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   pattern="[0-9]*"
                   v-model.number="newRecurring.day"
                   placeholder="每月扣款日(1-31)"
-                  class="flex-1 border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white"
+                  class="flex-1 border px-2 py-1.5 h-9 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white"
                  aria-label="每月扣款日(1-31)" />
               </div>
               <select
                 v-if="newRecurring.type !== 'transfer'"
                 v-model="newRecurring.categoryAcc"
-                class="w-full border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white"
+                class="w-full border px-2 py-1.5 h-9 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white"
                aria-label="分類">
                 <option value="">排程分類（未選則自動判斷）</option>
                 <option
@@ -4525,7 +4501,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               </select>
               <select
                 v-model="newRecurring.account"
-                class="w-full border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white"
+                class="w-full border px-2 py-1.5 h-9 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white"
                aria-label="帳戶">
                 <option value="" disabled>{{ newRecurring.type === 'transfer' ? '請選擇轉出帳戶' : '請選擇扣款/入帳帳戶' }}</option>
                 <option
@@ -4537,14 +4513,14 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   acc.name : '' }}
                 </option>
               </select>
-              <select v-if="newRecurring.type === 'transfer'" v-model="newRecurring.toAccount" class="w-full border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white" aria-label="轉入帳戶">
+              <select v-if="newRecurring.type === 'transfer'" v-model="newRecurring.toAccount" class="w-full border px-2 py-1.5 h-9 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm bg-white dark:text-white" aria-label="轉入帳戶">
                 <option value="" disabled>請選擇轉入帳戶</option>
                 <option v-for="acc in assetAccountsWithBalance" :key="acc && acc.id ? acc.id : ''" :value="acc && acc.id ? acc.id : ''">{{ acc && acc.icon ? acc.icon : '🏦' }} {{ acc && acc.name ? acc.name : '' }}</option>
               </select>
-              <p class="text-[0.6875rem] text-slate-500 dark:text-slate-400">週期排程會在每月執行日自動記帳；轉帳只是錢換帳戶放，不是收入或支出。</p>
+              <p class="text-[0.625rem] leading-tight text-slate-500 dark:text-slate-400">每月執行日自動記帳；轉帳只是錢換帳戶放，不是收入或支出。</p>
               <button
                 @click="addRecurring"
-                class="w-full bg-blue-600 hover:bg-blue-700 transition text-white px-3 py-2 rounded-lg font-bold text-sm shadow-md mt-2 flex justify-center items-center gap-1"
+                class="w-full bg-blue-600 hover:bg-blue-700 transition text-white px-3 py-1.5 h-9 rounded-lg font-bold text-sm shadow-md flex justify-center items-center gap-1"
               >
                 <svg
                   class="w-4 h-4"
@@ -5097,16 +5073,16 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 </svg>
                 多帳本與帳務基礎
               </h2>
-              <div class="space-y-3">
+              <div class="space-y-2">
                 <!-- 多帳本管理區塊 -->
                 <div
-                  class="bg-white dark:bg-slate-800 p-3 rounded-xl border dark:border-slate-700 shadow-sm flex flex-col gap-3"
+                  class="kadu-settings-compact-card bg-white dark:bg-slate-800 p-2.5 rounded-xl border dark:border-slate-700 shadow-sm flex flex-col gap-2"
                 >
-                  <div class="flex justify-between items-center mb-1">
+                  <div class="flex justify-between items-center">
 <span></span>
                     <button
                       @click="showNewBookModal = true"
-                      class="text-[0.6875rem] bg-indigo-100 text-indigo-700 hover:bg-indigo-200 px-2.5 py-1.5 rounded-lg font-bold shadow-sm border border-indigo-200 transition flex items-center gap-1"
+                      class="text-[0.6875rem] bg-indigo-100 text-indigo-700 hover:bg-indigo-200 px-2.5 py-1 rounded-lg font-bold shadow-sm border border-indigo-200 transition flex items-center gap-1"
                     >
                       + 建立新帳本
                     </button>
@@ -5118,7 +5094,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                       @scroll.passive="handleSwipeScroll" @touchstart.passive="markSwipeTouched" @pointerdown.passive="markSwipeTouched"
                       class="swipe-container flex overflow-x-auto rounded-lg border dark:border-slate-700 shadow-sm bg-slate-50 dark:bg-slate-900 transition hover:border-indigo-300"
                     >
-                      <div class="w-full flex-shrink-0 flex justify-between items-center bg-slate-50 dark:bg-slate-900 p-2.5">
+                      <div class="w-full flex-shrink-0 flex justify-between items-center bg-slate-50 dark:bg-slate-900 px-2.5 py-2">
                         <div class="font-bold text-sm text-slate-800 dark:text-white flex items-center gap-2 min-w-0">
                           <span v-if="book && book.id === currentBookId" class="w-2 h-2 rounded-full bg-green-500 shadow-[0_0_5px_rgba(34,197,94,0.8)] shrink-0"></span>
                           <span v-else class="w-2 h-2 rounded-full bg-slate-300 dark:bg-slate-600 shrink-0"></span>
@@ -5139,7 +5115,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
 
                 <!-- 結算起算日區塊 -->
                 <div
-                  class="flex items-center justify-between bg-white dark:bg-slate-800 p-3 rounded-xl border dark:border-slate-700 shadow-sm gap-3"
+                  class="flex items-center justify-between bg-white dark:bg-slate-800 px-3 py-2 rounded-xl border dark:border-slate-700 shadow-sm gap-3"
                 >
                   <div class="flex flex-col">
                     <span
@@ -5153,7 +5129,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   <select
                     v-model.number="settings.billingStartDay"
                     @change="saveSettings(false)"
-                    class="border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm font-bold bg-slate-50 dark:text-white w-24 text-center"
+                    class="border px-2 py-1.5 h-9 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none text-sm font-bold bg-slate-50 dark:text-white w-24 text-center"
                    aria-label="帳單起始日">
                     <option v-for="d in 28" :key="d" :value="d">
                       {{ d }} 號
@@ -5186,15 +5162,15 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 外幣參考匯率
               </h2>
               <div
-                class="bg-white dark:bg-slate-800 p-3 rounded-xl border dark:border-slate-700 shadow-sm flex flex-col gap-3"
+                class="kadu-settings-compact-card bg-white dark:bg-slate-800 p-2.5 rounded-xl border dark:border-slate-700 shadow-sm flex flex-col gap-2"
               >
-                <div class="flex justify-between items-center mb-1">
+                <div class="flex justify-between items-center">
                   <span class="text-xs text-slate-500 font-bold"
                     >自訂匯率 (1外幣 = X台幣)</span
                   >
                   <button
                     @click="updateFxRates"
-                    class="text-[0.6875rem] bg-orange-100 text-orange-700 hover:bg-orange-200 px-2.5 py-1.5 rounded-lg font-bold shadow-sm border border-orange-200 transition flex items-center gap-1"
+                    class="text-[0.6875rem] bg-orange-100 text-orange-700 hover:bg-orange-200 px-2.5 py-1 rounded-lg font-bold shadow-sm border border-orange-200 transition flex items-center gap-1"
                   >
                     <svg
                       class="w-3 h-3"
@@ -5231,7 +5207,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     step="0.0001"
                     :value="formatCurrencyRate(rate)"
                     @change="updateCurrencyRate(cur, $event)"
-                    class="flex-1 border p-2 rounded-lg dark:bg-slate-700 outline-none text-sm bg-slate-50 dark:text-white"
+                    class="flex-1 border px-2 py-1.5 h-9 rounded-lg dark:bg-slate-700 outline-none text-sm bg-slate-50 dark:text-white"
                    aria-label="數字欄位" />
                   <button
                     v-if="cur !== 'USD' && cur !== 'JPY'"
@@ -5257,18 +5233,18 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   </button>
                 </div>
                 <div
-                  class="flex gap-2 pt-3 border-t dark:border-slate-700 mt-1"
+                  class="flex gap-2 pt-2 border-t dark:border-slate-700"
                 >
                   <input
                     type="text"
                     v-model="newCurrencyCode"
                     placeholder="新增幣別(如 EUR)"
                     maxlength="3"
-                    class="border p-2 rounded-lg w-1/2 dark:bg-slate-700 outline-none text-sm bg-slate-50 dark:text-white uppercase font-mono"
+                    class="border px-2 py-1.5 h-9 rounded-lg w-1/2 dark:bg-slate-700 outline-none text-sm bg-slate-50 dark:text-white uppercase font-mono"
                    aria-label="新增幣別(如 EUR)" />
                   <button
                     @click="addCustomCurrency"
-                    class="flex-1 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-200 rounded-lg text-sm font-bold shadow-sm transition"
+                    class="flex-1 h-9 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-200 rounded-lg text-sm font-bold shadow-sm transition"
                   >
                     新增幣別
                   </button>
@@ -5631,6 +5607,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 @click="clearAppCache"
                 class="w-full bg-white hover:bg-slate-50 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 p-3 rounded-xl font-bold flex items-center justify-center gap-2 transition border border-slate-200 dark:border-slate-700 shadow-sm mt-2"
               >
+                <svg class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
                 清除快取並重新啟動
               </button>
               <!-- 清空帳本 -->
@@ -6389,7 +6366,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 </div>
                 <select
                   v-model.number="newAssetAcc.billingDay"
-                  class="w-full border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none bg-white dark:text-white text-sm font-bold text-indigo-700"
+                  class="w-full border px-2 py-1.5 h-9 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none bg-white dark:text-white text-sm font-bold text-indigo-700"
                  aria-label="輸入欄位">
                   <option v-for="d in 31" :key="d" :value="d">
                     {{ d }} 號
@@ -6400,7 +6377,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 </div>
                 <select
                   v-model.number="newAssetAcc.paymentDueDay"
-                  class="w-full border p-2 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none bg-white dark:text-white text-sm font-bold text-indigo-700"
+                  class="w-full border px-2 py-1.5 h-9 rounded-lg dark:bg-slate-700 dark:border-slate-600 outline-none bg-white dark:text-white text-sm font-bold text-indigo-700"
                  aria-label="輸入欄位">
                   <option :value="null">尚未設定</option>
                   <option v-for="d in 31" :key="'due_' + d" :value="d">
@@ -9305,10 +9282,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.120"></script>
-    <script src="./helpers.js?v=1.1.120"></script>
-    <script src="./reports.js?v=1.1.120"></script>
-    <script src="./charts.js?v=1.1.120"></script>
-    <script src="./app.js?v=1.1.120"></script>
+    <script src="./constants.js?v=1.1.121"></script>
+    <script src="./helpers.js?v=1.1.121"></script>
+    <script src="./reports.js?v=1.1.121"></script>
+    <script src="./charts.js?v=1.1.121"></script>
+    <script src="./app.js?v=1.1.121"></script>
   </body>
 </html>
