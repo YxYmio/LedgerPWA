@@ -105,6 +105,7 @@ const renderExpenseChart = (
   dashboardMonth,
   billingPeriod,
   masked,
+  onCategoryClick,
 ) => {
   const prepared = prepareChartCanvas(instanceRef, canvasId);
   instanceRef = prepared.instanceRef;
@@ -200,6 +201,19 @@ const renderExpenseChart = (
       indexAxis: "y",
       responsive: true,
       maintainAspectRatio: false,
+      onClick: (event, elements, chart) => {
+        if (typeof onCategoryClick !== "function") return;
+        let index = elements && elements.length ? elements[0].index : -1;
+        if (index < 0 && chart && chart.scales && chart.scales.y && event && typeof event.y === "number") {
+          index = Math.round(chart.scales.y.getValueForPixel(event.y));
+        }
+        const item = top[index];
+        if (item) onCategoryClick(item.cat);
+      },
+      onHover: (event, elements) => {
+        const target = event && event.native && event.native.target;
+        if (target) target.style.cursor = typeof onCategoryClick === "function" ? "pointer" : "";
+      },
       plugins: {
         legend: { display: false },
         tooltip: {

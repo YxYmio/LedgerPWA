@@ -33,11 +33,11 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>html{background:#FAFAF8}[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}html.kadu-update-reload{background:#FAFAF8}html.kadu-update-reload #dashboard-skeleton{display:none!important}html.kadu-update-reload #native-loading{display:none!important}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.124";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
+    <script>window.__KADU_INDEX_VERSION="1.1.125";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
 try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__upd&&Date.now()-__upd<30000){window.__kaduUpdateReload=true;document.documentElement.classList.add("kadu-update-reload");}sessionStorage.removeItem("kadu_update_splash_at");}catch(e){}
     if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;var __kaduReloading=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!__kaduHadController||__kaduReloading)return;try{var __last=Number(sessionStorage.getItem("kadu_sw_reload_at")||0);if(Date.now()-__last<60000)return;sessionStorage.setItem("kadu_sw_reload_at",String(Date.now()));sessionStorage.setItem("kadu_update_splash_at",String(Date.now()));}catch(e){}__kaduReloading=true;location.reload();});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.124" />
+    <link rel="manifest" href="./manifest.json?v=1.1.125" />
 
     <script>
       (function () {
@@ -60,7 +60,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.124" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.125" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -202,7 +202,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     <script src="./lib/tailwindcss.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.124"></script>
+    <script src="./syncService.js?v=1.1.125"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -2107,11 +2107,11 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               <div v-if="entryMode === 'expense' || entryMode === 'income' || entryMode === 'transfer'" class="pt-1">
                 <div class="text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">常用範本</div>
                 <div class="kadu-chip-row flex flex-nowrap gap-2 overflow-x-auto pb-1" style="scrollbar-width:none">
-                  <button v-if="entryMode === 'expense' && lastExpenseTx" @click="applyRecentTx(lastExpenseTx)" class="shrink-0 bg-blue-600 text-white border border-blue-600 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm">重複上一筆</button>
-                  <button v-if="entryMode === 'expense' || entryMode === 'income'" @click="smartPredictEntry" class="shrink-0 bg-slate-50 text-slate-700 border border-slate-200 dark:bg-slate-700 dark:text-slate-200 dark:border-slate-600 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm">快填</button>
-                  <button v-for="qe in currentModeQuickEntries" :key="qe && qe.id ? qe.id : ''" @click="applyQuickEntry(qe)" class="shrink-0 max-w-[220px] truncate bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 border border-indigo-100 dark:border-indigo-800 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm">{{ qe && qe.name ? qe.name : '' }}</button>
-                  <button v-if="entryMode === 'expense'" v-for="rtx in recentCommonExpenses" :key="rtx && rtx.id ? rtx.id : ''" @click="applyRecentTx(rtx)" class="shrink-0 max-w-[220px] truncate bg-slate-50 dark:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-600 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm">{{ getRecentTxLabel(rtx) }} ${{ displayAmount(getDebitAmount(rtx)) }}</button>
-                  <button @click="changeTab('quick_entries')" class="shrink-0 bg-white dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-600 px-3 py-1.5 rounded-full text-xs font-bold shadow-sm">更多範本 ›</button>
+                  <button v-if="entryMode === 'expense' && lastExpenseTx" @click="applyRecentTx(lastExpenseTx)" class="shrink-0 bg-blue-600 text-white border border-blue-600 px-3 py-1.5 kadu-oval-chip rounded-full text-xs font-bold shadow-sm">重複上一筆</button>
+                  <button v-if="entryMode === 'expense' || entryMode === 'income'" @click="smartPredictEntry" class="shrink-0 bg-slate-50 text-slate-700 border border-slate-200 dark:bg-slate-700 dark:text-slate-200 dark:border-slate-600 px-3 py-1.5 kadu-oval-chip rounded-full text-xs font-bold shadow-sm">快填</button>
+                  <button v-for="qe in currentModeQuickEntries" :key="qe && qe.id ? qe.id : ''" @click="applyQuickEntry(qe)" class="shrink-0 max-w-[220px] truncate bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 border border-indigo-100 dark:border-indigo-800 px-3 py-1.5 kadu-oval-chip rounded-full text-xs font-bold shadow-sm">{{ qe && qe.name ? qe.name : '' }}</button>
+                  <button v-if="entryMode === 'expense'" v-for="rtx in recentCommonExpenses" :key="rtx && rtx.id ? rtx.id : ''" @click="applyRecentTx(rtx)" class="shrink-0 max-w-[220px] truncate bg-slate-50 dark:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-600 px-3 py-1.5 kadu-oval-chip rounded-full text-xs font-bold shadow-sm">{{ getRecentTxLabel(rtx) }} ${{ displayAmount(getDebitAmount(rtx)) }}</button>
+                  <button @click="changeTab('quick_entries')" class="shrink-0 bg-white dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-600 px-3 py-1.5 kadu-oval-chip rounded-full text-xs font-bold shadow-sm">更多範本 ›</button>
                 </div>
 
               <template v-if="entryMode === 'expense'">
@@ -2319,7 +2319,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   v-for="tag in (combinedQuickTags && combinedQuickTags.projects ? combinedQuickTags.projects : [])"
                   :key="'p_'+tag"
                   @click="applyQuickTag(tag)"
-                  class="bg-indigo-100 hover:bg-indigo-200 text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300 dark:hover:bg-indigo-900/70 text-xs px-3 py-1.5 rounded-full transition shadow-sm whitespace-nowrap font-bold border border-indigo-200 dark:border-indigo-700 flex items-center gap-1"
+                  class="bg-indigo-100 hover:bg-indigo-200 text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300 dark:hover:bg-indigo-900/70 text-xs px-3 py-1.5 kadu-oval-chip rounded-full transition shadow-sm whitespace-nowrap font-bold border border-indigo-200 dark:border-indigo-700 flex items-center gap-1"
                 >
                   💼 #{{ tag }}
                 </button>
@@ -2328,7 +2328,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   v-for="tag in (combinedQuickTags && combinedQuickTags.presets ? combinedQuickTags.presets : [])"
                   :key="'t_'+tag"
                   @click="applyQuickTag(tag)"
-                  class="bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300 dark:hover:bg-slate-600 text-xs px-3 py-1.5 rounded-full transition shadow-sm whitespace-nowrap font-bold border border-slate-200 dark:border-slate-600"
+                  class="bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300 dark:hover:bg-slate-600 text-xs px-3 py-1.5 kadu-oval-chip rounded-full transition shadow-sm whitespace-nowrap font-bold border border-slate-200 dark:border-slate-600"
                 >
                   #{{ tag }}
                 </button>
@@ -2449,11 +2449,11 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                 <button type="button" @click="showHistoryFilterPanel = !showHistoryFilterPanel" :class="showHistoryFilterPanel ? 'bg-blue-600 text-white border-blue-600' : 'bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-600'" class="kadu-history-filter-btn h-9 px-3 rounded-lg border text-xs font-bold whitespace-nowrap">篩選</button>
               </div>
               <div v-if="historyFilter.scope !== 'all' || historyFilter.dateFrom || historyFilter.dateTo || historyFilter.category || historyFilter.filterAccountId || historyFilter.amountMin || historyFilter.amountMax" class="flex flex-wrap items-center gap-1.5">
-                <span v-if="historyFilter.scope === 'personal'" class="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">僅個人 <button type="button" @click="historyFilter.scope = 'all'" aria-label="移除個人篩選">×</button></span>
-                <span v-if="historyFilter.scope === 'family'" class="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">僅家庭 <button type="button" @click="historyFilter.scope = 'all'" aria-label="移除家庭篩選">×</button></span>
-                <span v-if="historyFilter.category" class="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">{{ historyFilter.category }} <button type="button" @click="historyFilter.category = ''" aria-label="移除分類篩選">×</button></span>
-                <span v-if="historyFilter.dateFrom || historyFilter.dateTo" class="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">{{ historyFilter.dateFrom || '…' }} 至 {{ historyFilter.dateTo || '…' }} <button type="button" @click="historyFilter.dateFrom = ''; historyFilter.dateTo = ''" aria-label="移除日期篩選">×</button></span>
-                <span v-if="historyFilter.amountMin || historyFilter.amountMax" class="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">${{ historyFilter.amountMin || '0' }}–${{ historyFilter.amountMax || '∞' }} <button type="button" @click="historyFilter.amountMin = ''; historyFilter.amountMax = ''" aria-label="移除金額篩選">×</button></span>
+                <span v-if="historyFilter.scope === 'personal'" class="kadu-oval-chip px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">僅個人 <button type="button" @click="historyFilter.scope = 'all'" aria-label="移除個人篩選">×</button></span>
+                <span v-if="historyFilter.scope === 'family'" class="kadu-oval-chip px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">僅家庭 <button type="button" @click="historyFilter.scope = 'all'" aria-label="移除家庭篩選">×</button></span>
+                <span v-if="historyFilter.category" class="kadu-oval-chip px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">{{ historyFilter.category }} <button type="button" @click="historyFilter.category = ''" aria-label="移除分類篩選">×</button></span>
+                <span v-if="historyFilter.dateFrom || historyFilter.dateTo" class="kadu-oval-chip px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">{{ historyFilter.dateFrom || '…' }} 至 {{ historyFilter.dateTo || '…' }} <button type="button" @click="historyFilter.dateFrom = ''; historyFilter.dateTo = ''" aria-label="移除日期篩選">×</button></span>
+                <span v-if="historyFilter.amountMin || historyFilter.amountMax" class="kadu-oval-chip px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold">${{ historyFilter.amountMin || '0' }}–${{ historyFilter.amountMax || '∞' }} <button type="button" @click="historyFilter.amountMin = ''; historyFilter.amountMax = ''" aria-label="移除金額篩選">×</button></span>
                 <button type="button" @click="clearHistoryFilters" class="kadu-filter-chip px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300 text-xs font-bold">清除全部</button>
               </div>
               <div v-if="showHistoryFilterPanel" class="space-y-3 pt-1">
@@ -3651,7 +3651,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     </button></span>
                   </div>
                   <div class="flex justify-between text-xs text-slate-500 pl-2">
-                    <span>剩餘本金 <span v-if="loan && (loan.rate_estimated || loan.principal_estimated)" class="text-[0.625rem] bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 px-1.5 py-0.5 rounded-full font-bold">估算</span></span
+                    <span>剩餘本金 <span v-if="loan && (loan.rate_estimated || loan.principal_estimated)" class="text-[0.625rem] bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 px-1.5 py-0.5 kadu-oval-chip rounded-full font-bold">估算</span></span
                     ><span class="font-mono font-bold text-rose-500"
                       >${{ displayAmount(Math.abs(calculateBalance(loan &&
                       loan.liability_acc_id ? loan.liability_acc_id : '',
@@ -5006,7 +5006,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   <span
                     v-for="(p, idx) in safeQuickTags"
                     :key="idx"
-                    class="kadu-managed-tag bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300 text-xs px-3 py-1.5 rounded-full shadow-sm whitespace-nowrap font-bold border border-slate-200 dark:border-slate-600 flex items-center gap-1"
+                    class="kadu-managed-tag kadu-oval-chip bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300 text-xs px-3 py-1.5 rounded-full shadow-sm whitespace-nowrap font-bold border border-slate-200 dark:border-slate-600 flex items-center gap-1"
                   >
                     #{{ p }}
                     <button
@@ -5054,7 +5054,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
           </div>
 
           <!-- ================= 7. 設定 Tab (Settings) ================= -->
-          <div v-if="activeTab === 'settings'" class="space-y-4 pb-4">
+          <div v-if="activeTab === 'settings'" class="kadu-settings-page space-y-3 pb-4">
             <div
               class="flex justify-between items-center border-b dark:border-slate-700 pb-2 mb-4"
             >
@@ -5689,7 +5689,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               </h2>
               <button
                 @click="showQAModal = true"
-                class="w-full bg-white dark:bg-slate-800 p-3 rounded-xl border dark:border-slate-700 shadow-sm flex items-center justify-between hover:border-blue-300 transition cursor-pointer"
+                class="kadu-settings-help-row w-full bg-white dark:bg-slate-800 p-3 rounded-xl border dark:border-slate-700 shadow-sm flex items-center justify-between hover:border-blue-300 transition cursor-pointer"
               >
                 <div
                   class="flex items-center gap-3 text-slate-700 dark:text-slate-300 font-bold"
@@ -5731,12 +5731,12 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   <path d="m9 18 6-6-6-6" />
                 </svg>
               </button>
-              <button @click="openDoubleEntrySchool" class="w-full mt-3 bg-white dark:bg-slate-800 p-3 rounded-xl border dark:border-slate-700 shadow-sm flex items-center justify-between hover:border-amber-300 transition cursor-pointer">
+              <button @click="openDoubleEntrySchool" class="kadu-settings-help-row w-full mt-3 bg-white dark:bg-slate-800 p-3 rounded-xl border dark:border-slate-700 shadow-sm flex items-center justify-between hover:border-amber-300 transition cursor-pointer">
                 <span class="flex items-center gap-3"><span class="w-8 h-8 rounded-full bg-amber-50 dark:bg-amber-900/30 flex items-center justify-center text-amber-600 dark:text-amber-400"><svg class="w-4 h-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span><span class="font-bold text-slate-700 dark:text-slate-300">複式記帳小學堂</span></span><span class="text-slate-400">›</span>
               </button>
             </section>
           <!-- [新增] 系統版本號顯示區塊 -->
-            <div class="text-center mt-8 mb-2">
+            <div class="kadu-version-box text-center mt-5 mb-2">
               <div class="text-xs text-slate-400 dark:text-slate-500 font-mono font-bold tracking-widest">App {{ swVersion || '未載入' }}｜資料格式 v{{ data.version }}</div>
               <button type="button" @click="checkForAppUpdate" :disabled="updateChecking" class="kadu-check-update-btn kadu-btn-sm mt-2 px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold shadow-sm disabled:opacity-50">{{ updateReady ? '新版已準備好，點此更新' : (updateChecking ? '檢查中…' : '檢查更新') }}</button>
               <div v-if="updateCheckStatus" class="text-xs text-slate-500 dark:text-slate-400 mt-1.5">{{ updateCheckStatus }}</div>
@@ -9340,10 +9340,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.124"></script>
-    <script src="./helpers.js?v=1.1.124"></script>
-    <script src="./reports.js?v=1.1.124"></script>
-    <script src="./charts.js?v=1.1.124"></script>
-    <script src="./app.js?v=1.1.124"></script>
+    <script src="./constants.js?v=1.1.125"></script>
+    <script src="./helpers.js?v=1.1.125"></script>
+    <script src="./reports.js?v=1.1.125"></script>
+    <script src="./charts.js?v=1.1.125"></script>
+    <script src="./app.js?v=1.1.125"></script>
   </body>
 </html>
