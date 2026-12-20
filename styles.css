@@ -682,7 +682,7 @@ div:has(>.kadu-credit-card-amount){min-width:76px;align-items:flex-end}
 .kadu-credit-card-amount{justify-content:flex-end;width:100%}
 .kadu-recurring-groups button{height:var(--kadu-btn-sm)!important;min-height:var(--kadu-btn-sm)!important;padding-top:0!important;padding-bottom:0!important}
 
-/* v1.1.125: chart jump, oval chips, pay button, FAQ rows, settings layout */
+/* v1.1.126: chart jump, oval chips, pay button, FAQ rows, settings layout */
 :root{--kadu-chip-h:28px}
 .kadu-oval-chip,.kadu-filter-chip{height:var(--kadu-chip-h)!important;min-height:var(--kadu-chip-h)!important;max-height:var(--kadu-chip-h);display:inline-flex!important;align-items:center;justify-content:center;gap:4px;padding-top:0!important;padding-bottom:0!important;line-height:1;box-sizing:border-box;vertical-align:middle}
 .kadu-oval-chip button,.kadu-managed-tag-remove{height:20px!important;min-height:20px!important;width:20px;min-width:20px;padding:0!important;display:inline-flex;align-items:center;justify-content:center;line-height:1}

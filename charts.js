@@ -182,6 +182,27 @@ const renderExpenseChart = (
     "其他": "#93A888",
   };
   const barColors = ["#B4552D", "#7D9DB5", "#93A888", "#C2A878", "#B5838D", "#9386A8", "#6D8EA0"];
+  const barLabelPlugin = {
+    id: "kaduBarLabels",
+    afterDatasetsDraw(chart) {
+      const meta = chart.getDatasetMeta(0);
+      if (!meta || !meta.data) return;
+      const ctx = chart.ctx;
+      ctx.save();
+      ctx.font = "bold 11px sans-serif";
+      ctx.fillStyle = "#3A3A36";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      meta.data.forEach((bar, index) => {
+        const item = top[index];
+        if (!item || !bar) return;
+        const percent = tot > 0 ? ((item.amount / tot) * 100).toFixed(1) : "0.0";
+        const text = masked ? percent + "%" : "$" + Math.round(item.amount).toLocaleString() + "（" + percent + "%）";
+        ctx.fillText(text, bar.x + 6, bar.y);
+      });
+      ctx.restore();
+    },
+  };
   if (typeof Chart === "undefined") return instanceRef;
   instanceRef = new Chart(prepared.ctx, {
     type: "bar",
@@ -197,8 +218,10 @@ const renderExpenseChart = (
         },
       ],
     },
+    plugins: [barLabelPlugin],
     options: {
       indexAxis: "y",
+      layout: { padding: { right: masked ? 44 : 96 } },
       responsive: true,
       maintainAspectRatio: false,
       onClick: (event, elements, chart) => {
@@ -230,6 +253,7 @@ const renderExpenseChart = (
       },
       scales: {
         x: {
+          suggestedMax: Math.max.apply(null, top.map((item) => item.amount)) * 1.02,
           ticks: {
             color: "#62625C",
             maxTicksLimit: 4,
