@@ -1167,35 +1167,35 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               class="flex overflow-x-auto bg-white dark:bg-slate-800 rounded-xl p-1.5 gap-1 custom-scrollbar shadow-sm border dark:border-slate-700"
             >
               <button
-                @click="entryMode = 'expense'"
+                @click="switchEntryMode('expense')"
                 :class="entryMode==='expense' ? 'bg-blue-50 dark:bg-slate-700 text-blue-600 dark:text-blue-400 font-bold shadow-sm border border-blue-100 dark:border-slate-600' : 'text-slate-500'"
                 class="flex-1 py-2 px-3 rounded-lg text-sm transition whitespace-nowrap"
               >
                 支出
               </button>
               <button
-                @click="entryMode = 'income'"
+                @click="switchEntryMode('income')"
                 :class="entryMode==='income' ? 'bg-green-50 dark:bg-slate-700 text-green-600 dark:text-green-400 font-bold shadow-sm border border-green-100 dark:border-slate-600' : 'text-slate-500'"
                 class="flex-1 py-2 px-3 rounded-lg text-sm transition whitespace-nowrap"
               >
                 收入
               </button>
               <button
-                @click="entryMode = 'transfer'"
+                @click="switchEntryMode('transfer')"
                 :class="entryMode==='transfer' ? 'bg-purple-50 dark:bg-slate-700 text-purple-600 dark:text-purple-400 font-bold shadow-sm border border-purple-100 dark:border-slate-600' : 'text-slate-500'"
                 class="flex-1 py-2 px-3 rounded-lg text-sm transition whitespace-nowrap"
               >
                 轉帳
               </button>
               <button
-                @click="entryMode = 'loan_repay'"
+                @click="switchEntryMode('loan_repay')"
                 :class="entryMode==='loan_repay' ? 'bg-rose-50 dark:bg-slate-700 text-rose-600 dark:text-rose-400 font-bold shadow-sm border border-rose-100 dark:border-slate-600' : 'text-slate-500'"
                 class="flex-1 py-2 px-3 rounded-lg text-sm transition whitespace-nowrap"
               >
                 貸款
               </button>
               <button
-                @click="entryMode = 'invest'"
+                @click="switchEntryMode('invest')"
                 :class="entryMode==='invest' ? 'bg-orange-50 dark:bg-slate-700 text-orange-600 dark:text-orange-400 font-bold shadow-sm border border-orange-100 dark:border-slate-600' : 'text-slate-500'"
                 class="flex-1 py-2 px-3 rounded-lg text-sm transition whitespace-nowrap"
               >
@@ -3754,7 +3754,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                   <div class="mt-2 font-bold">持有市值 ${{ displayAmount(portfolioStats ? portfolioStats.totalMV : 0) }}・已實現損益 ${{ displayAmount(portfolioStats ? portfolioStats.realizedGain : 0) }}・累計配息 ${{ displayAmount(portfolioStats ? portfolioStats.totalDiv : 0) }}</div>
                   <div class="flex gap-2 mt-3">
                     <button type="button" @click="showInitialStockModal = true" class="flex-1 px-4 py-2.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold shadow">期初建倉</button>
-                    <button type="button" @click="changeTab('entry'); entryMode = 'invest'" class="flex-1 px-4 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold shadow">新增投資</button>
+                    <button type="button" @click="changeTab('entry'); switchEntryMode('invest')" class="flex-1 px-4 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold shadow">新增投資</button>
                   </div>
                 </div>
                 <template v-if="enrichedInvestments && enrichedInvestments.length">
@@ -3810,7 +3810,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
                     <span class="w-14 text-right font-mono">{{ item.pct }}%</span>
                   </div>
                 </div>
-                <div v-else class="text-xs text-slate-400 text-center py-3"><div>尚無持股</div><button type="button" @click="changeTab('entry'); entryMode = 'invest'" class="mt-2 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-bold shadow">新增投資</button></div>
+                <div v-else class="text-xs text-slate-400 text-center py-3"><div>尚無持股</div><button type="button" @click="changeTab('entry'); switchEntryMode('invest')" class="mt-2 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-bold shadow">新增投資</button></div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3 pt-3 border-t dark:border-slate-700 text-xs">
                   <div>
                     <div class="font-bold text-slate-700 dark:text-slate-200 mb-1">幣別與匯率影響</div>

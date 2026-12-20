@@ -177,6 +177,7 @@ maskData.value && Number(value)
 const highlightedTxId = ref("");
 const showDoubleEntrySchool = ref(false);
 const getSignedTxAmountText = (tx) => {
+  if (maskData.value) return "$****";
   const amt = Math.abs(Number(typeof getDebitAmount === "function" ? getDebitAmount(tx) : 0) || 0);
   const debitType = typeof getDebitAccType === "function" ? getDebitAccType(tx) : "";
   const creditType = typeof getCreditAccType === "function" ? getCreditAccType(tx) : "";
@@ -4866,18 +4867,18 @@ return groups;
       const eligible = entryMode.value === "income" ? assetAccounts.value : paymentAccounts.value;
       if (!eligible.some((a) => a && a.id === newTx.paymentAcc)) newTx.paymentAcc = lastUsedEntryAccountId(eligible);
     };
-    watch(entryMode, (mode, oldMode) => {
-      if (oldMode && mode !== oldMode) {
-        // 切換模式清除上一模式專屬狀態，避免分類／股票／貸款殘留串到新明細。
-        newTx.subAccount = "";
-        newTx.mainCategory = "";
+    const switchEntryMode = (mode) => {
+      if (mode !== entryMode.value) {
+        newTx.subAccount = ""; newTx.mainCategory = "";
         newTx.symbol = ""; newTx.stockName = ""; newTx.shares = null; newTx.price = null; newTx.fee = null; newTx.tax = null;
         newTx.manualSymbol = ""; newTx.manualName = ""; newTx.investDividendSymbol = ""; newTx.investSelectedSymbol = "";
         newTx.loanId = ""; newTx.isReimbursement = false; newTx.isInst = false; newTx.isFA = false;
         if (mode === "transfer") newTx.desc = "";
       }
+      entryMode.value = mode;
       ensureEntryAccountPreselect();
-    });
+    };
+    watch(entryMode, () => { ensureEntryAccountPreselect(); });
     watch(activeTab, (tab) => { if (tab === "entry") ensureEntryAccountPreselect(); });
     watch(dataLoaded, (loaded) => { if (loaded) ensureEntryAccountPreselect(); });
 
@@ -12034,6 +12035,7 @@ tx.scope = editingTx.scope;
       isReportCalculating,
       isDrawerOpen,
       entryMode,
+      switchEntryMode,
       dashboardScope,
       isUnlocked,
       encryptedBackupLocked,
