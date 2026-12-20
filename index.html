@@ -33,11 +33,11 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>html{background:#FAFAF8}[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}html.kadu-update-reload{background:#FAFAF8}html.kadu-update-reload #dashboard-skeleton{display:none!important}html.kadu-update-reload #native-loading{display:none!important}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.129";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
+    <script>window.__KADU_INDEX_VERSION="1.1.130";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
 try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__upd&&Date.now()-__upd<30000){window.__kaduUpdateReload=true;document.documentElement.classList.add("kadu-update-reload");}sessionStorage.removeItem("kadu_update_splash_at");}catch(e){}
     if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;var __kaduReloading=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!__kaduHadController||__kaduReloading)return;try{var __last=Number(sessionStorage.getItem("kadu_sw_reload_at")||0);if(Date.now()-__last<60000)return;sessionStorage.setItem("kadu_sw_reload_at",String(Date.now()));sessionStorage.setItem("kadu_update_splash_at",String(Date.now()));}catch(e){}__kaduReloading=true;location.reload();});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.129" />
+    <link rel="manifest" href="./manifest.json?v=1.1.130" />
 
     <script>
       (function () {
@@ -60,7 +60,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.129" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.130" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -202,7 +202,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     <script src="./lib/tailwindcss.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.129"></script>
+    <script src="./syncService.js?v=1.1.130"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -924,6 +924,16 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
           <button type="button" @click="dismissUndo" class="px-2 py-2 text-white/80" aria-label="關閉復原提示">✕</button>
         </div>
         <div v-if="saveToast" class="fixed bottom-24 left-1/2 -translate-x-1/2 bg-slate-800/95 dark:bg-slate-100 text-white dark:text-slate-800 px-5 py-2.5 rounded-full shadow-lg z-[10000] text-sm font-bold" role="status">{{ saveToast }}</div>
+        <div v-if="appDialog" class="fixed inset-0 z-[100002] bg-black/50 flex items-center justify-center p-4" role="alertdialog" aria-modal="true" aria-label="卡度記帳">
+          <div class="w-full max-w-md bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border dark:border-slate-700 p-5">
+            <div class="text-lg font-black text-slate-800 dark:text-white mb-3">{{ appDialog.title }}</div>
+            <div class="text-sm leading-relaxed text-slate-700 dark:text-slate-200 whitespace-pre-line">{{ appDialog.message }}</div>
+            <div class="flex justify-end gap-2 mt-5">
+              <button v-if="appDialog.showCancel" type="button" @click="closeAppDialog(false)" class="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-600 font-bold text-slate-600 dark:text-slate-200">{{ appDialog.cancelText }}</button>
+              <button type="button" @click="closeAppDialog(true)" class="px-4 py-2 rounded-xl bg-blue-600 text-white font-bold">{{ appDialog.confirmText }}</button>
+            </div>
+          </div>
+        </div>
         <!-- [新增] 背景資料加密/處理中提示 (防呆遮罩) -->
         <div
           v-if="isProcessingLocal"
@@ -9380,10 +9390,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.129"></script>
-    <script src="./helpers.js?v=1.1.129"></script>
-    <script src="./reports.js?v=1.1.129"></script>
-    <script src="./charts.js?v=1.1.129"></script>
-    <script src="./app.js?v=1.1.129"></script>
+    <script src="./constants.js?v=1.1.130"></script>
+    <script src="./helpers.js?v=1.1.130"></script>
+    <script src="./reports.js?v=1.1.130"></script>
+    <script src="./charts.js?v=1.1.130"></script>
+    <script src="./app.js?v=1.1.130"></script>
   </body>
 </html>

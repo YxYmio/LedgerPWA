@@ -1,5 +1,5 @@
-// v1.1.129 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.129";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.130 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.130";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -22,7 +22,7 @@ const app = createApp({
     let suppressQuotaAlert = false; // persistWithFeedback 已有重試對話框時不重複彈
     let lastSettingsSaveAlertAt = 0;
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.129"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.130"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const updateReady = ref(!!window.__kaduUpdateReady);
     const updateChecking = ref(false);
     const updateCheckStatus = ref("");
@@ -179,6 +179,25 @@ const app = createApp({
       if (saveToastTimer) clearTimeout(saveToastTimer);
       saveToastTimer = setTimeout(() => { saveToast.value = ""; }, 2200);
       try { if (navigator.vibrate) navigator.vibrate(15); } catch (e) {}
+    };
+    const appDialog = ref(null);
+    let appDialogResolver = null;
+    const showAppDialog = (message, options) => {
+      const opts = options || {};
+      if (appDialogResolver) appDialogResolver(false);
+      appDialog.value = {
+        title: opts.title || "卡度記帳",
+        message: String(message || ""),
+        confirmText: opts.confirmText || "確定",
+        cancelText: opts.cancelText || "取消",
+        showCancel: !!opts.showCancel,
+      };
+      return new Promise((resolve) => { appDialogResolver = resolve; });
+    };
+    const closeAppDialog = (result) => {
+      appDialog.value = null;
+      if (appDialogResolver) appDialogResolver(!!result);
+      appDialogResolver = null;
     };
     const stockQuoteFailures = ref((() => {
       try {
@@ -1273,7 +1292,7 @@ data.fixed_assets = data.fixed_assets.filter(
       },
       {
         q: "Q16：台股股價來源與更新方式？",
-        a: "台股股價資料來源為 FinMind。系統會逐檔查詢上市／上櫃持股最近交易日的收盤價，不需要輸入 token；查詢會去重、快取並依序進行。遇到免費額度限流（HTTP 402／429）會停止後續查詢並冷卻，查不到的標的才使用 TWSE／TPEx 備援；仍失敗時保留原股價，並可手動更新或貼上匯入。美股維持原有手動更新與配息查詢方式。",
+        a: "台股股價資料來源為 FinMind。系統會逐檔查詢上市／上櫃持股最近交易日的收盤價，不需要輸入 token；查詢會去重、快取並依序進行。遇到免費額度限流（HTTP 402／429）會停止後續查詢並冷卻，查不到的標的依序使用 Yahoo Finance 與 TWSE／TPEx 備援；仍失敗時保留原股價，並可手動更新或貼上匯入。美股維持原有手動更新與配息查詢方式。",
       },
       {
         q: "Q17：Google Drive 備份檔名是什麼？需要設定 Client ID 嗎？",
@@ -1616,7 +1635,8 @@ data.fixed_assets = data.fixed_assets.filter(
         newTx.receiptImageId = imgId;
         newTx.receiptImage = base64Str; // 僅保留一份供畫面上即時預覽使用
       } catch (err) {
-        alert("⚠️ 圖片處理失敗，請嘗試其他照片。");
+        const quota = err && (err.name === "QuotaExceededError" || /quota|空間已滿/i.test(String(err.message || err)));
+        showAppDialog(quota ? "⚠️ 本機儲存空間已滿，收據照片尚未儲存。請先匯出 JSON 備份，再刪除不需要的照片或釋放裝置空間後重試。" : "⚠️ 圖片處理失敗，請嘗試其他照片。");
       } finally {
         isUploadingImage.value = false;
       }
@@ -1638,7 +1658,8 @@ data.fixed_assets = data.fixed_assets.filter(
         editingTx.receiptImageId = imgId;
         editingTx.receiptRemoved = false;
       } catch (err) {
-        alert("⚠️ 圖片處理失敗，請嘗試其他照片。");
+        const quota = err && (err.name === "QuotaExceededError" || /quota|空間已滿/i.test(String(err.message || err)));
+        showAppDialog(quota ? "⚠️ 本機儲存空間已滿，收據照片尚未儲存。請先匯出 JSON 備份，再刪除不需要的照片或釋放裝置空間後重試。" : "⚠️ 圖片處理失敗，請嘗試其他照片。");
       } finally {
         isUploadingImage.value = false;
       }
@@ -5698,75 +5719,72 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
     const isReportCalculating = ref(false);
     let reportWorker = null;
     let reportReqId = 0;
-
-    // 初始化 Worker
-    if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.129");
-      reportWorker.onmessage = (e) => {
-        const { type, reqType, data: result } = e.data;
-        if (type === "SUCCESS") {
-          if (reqType === "CALC_BALANCE_SHEET") bsData.value = result;
-          else if (reqType === "CALC_INCOME_STATEMENT") isData.value = result;
-          else if (reqType === "CALC_CASH_FLOW") cfData.value = result;
+    let lastReportRequest = null;
+    const computeReportLocally = (request) => {
+      if (!request) return;
+      const payload = request.payload || {};
+      try {
+        if (request.type === "CALC_BALANCE_SHEET") {
+          bsData.value = calculateBalanceSheet(payload.accounts, payload.transactions, payload.investments, payload.currencyRates, payload.endDate);
+        } else if (request.type === "CALC_INCOME_STATEMENT") {
+          isData.value = calculateIncomeStatement(payload.accounts, payload.transactions, payload.startDate, payload.endDate);
+        } else if (request.type === "CALC_CASH_FLOW") {
+          cfData.value = calculateCashFlow(payload.accounts, payload.transactions, payload.startDate, payload.endDate, payload.currencyRates);
         }
+      } catch (e) {
+        console.warn("報表本機計算失敗", e);
+      } finally {
         isReportCalculating.value = false;
-      };
-      reportWorker.onerror = () => {
-        isReportCalculating.value = false;
-      };
+      }
+    };
+    try {
+      if (window.Worker) {
+        reportWorker = new Worker("./worker.js?v=1.1.130");
+        reportWorker.onmessage = (e) => {
+          const msg = e.data || {};
+          if (Number(msg.reqId) !== reportReqId) return;
+          if (msg.type === "SUCCESS") {
+            if (msg.reqType === "CALC_BALANCE_SHEET") bsData.value = msg.data;
+            else if (msg.reqType === "CALC_INCOME_STATEMENT") isData.value = msg.data;
+            else if (msg.reqType === "CALC_CASH_FLOW") cfData.value = msg.data;
+            isReportCalculating.value = false;
+          } else {
+            computeReportLocally(lastReportRequest);
+          }
+        };
+        reportWorker.onerror = () => {
+          reportWorker = null;
+          computeReportLocally(lastReportRequest);
+        };
+      }
+    } catch (e) {
+      reportWorker = null;
     }
 
-    // 觸發報表更新邏輯 (防抖處理)
     const updateReportsBg = () => {
-      // 財務摘要是本機 computed，不走 Worker；切到摘要時必須清掉載入燈，
-      // 否則先設 true 又沒有 Worker 回應，標題旁會一直轉圈圈。
-      if (reportView.value === "summary" || !reportWorker) {
+      if (reportView.value === "summary") {
         isReportCalculating.value = false;
         return;
       }
       isReportCalculating.value = true;
       reportReqId++;
-
-      // 【修復核心】：使用 JSON.parse(JSON.stringify()) 徹底剝離 Vue Proxy 響應式外殼
-      // 確保 Web Worker 的 Structured Clone 演算法能 100% 順利複製深層陣列物件
-      let basePayload = {
+      const basePayload = {
         accounts: JSON.parse(JSON.stringify(data.accounts || [])),
         transactions: JSON.parse(JSON.stringify(data.transactions || [])),
       };
-
+      let request = null;
       if (reportView.value === "balance") {
-        reportWorker.postMessage({
-          type: "CALC_BALANCE_SHEET",
-          reqId: reportReqId,
-          payload: {
-            ...basePayload,
-            investments: JSON.parse(JSON.stringify(data.investments || [])),
-            currencyRates: JSON.parse(JSON.stringify(data.currencyRates || {})),
-            endDate: reportEndDate.value,
-          },
-        });
+        request = { type: "CALC_BALANCE_SHEET", reqId: reportReqId, payload: { ...basePayload, investments: JSON.parse(JSON.stringify(data.investments || [])), currencyRates: JSON.parse(JSON.stringify(data.currencyRates || {})), endDate: reportEndDate.value } };
       } else if (reportView.value === "income") {
-        reportWorker.postMessage({
-          type: "CALC_INCOME_STATEMENT",
-          reqId: reportReqId,
-          payload: {
-            ...basePayload,
-            startDate: reportStartDate.value,
-            endDate: reportEndDate.value,
-          },
-        });
+        request = { type: "CALC_INCOME_STATEMENT", reqId: reportReqId, payload: { ...basePayload, startDate: reportStartDate.value, endDate: reportEndDate.value } };
       } else if (reportView.value === "cashflow") {
-        reportWorker.postMessage({
-          type: "CALC_CASH_FLOW",
-          reqId: reportReqId,
-          payload: {
-            ...basePayload,
-            startDate: reportStartDate.value,
-            endDate: reportEndDate.value,
-            currencyRates: JSON.parse(JSON.stringify(data.currencyRates || {})),
-          },
-        });
+        request = { type: "CALC_CASH_FLOW", reqId: reportReqId, payload: { ...basePayload, startDate: reportStartDate.value, endDate: reportEndDate.value, currencyRates: JSON.parse(JSON.stringify(data.currencyRates || {})) } };
       }
+      if (!request) { isReportCalculating.value = false; return; }
+      lastReportRequest = request;
+      if (!reportWorker) { computeReportLocally(request); return; }
+      try { reportWorker.postMessage(request); }
+      catch (e) { reportWorker = null; computeReportLocally(request); }
     };
 
     // 智慧依賴監聽：只在報表頁面，且資料變更時才觸發背景精算
@@ -10323,7 +10341,13 @@ tx.scope = editingTx.scope;
       delete clean._kaduBookId; delete clean._kaduBookName; delete clean.receipt_images; delete clean._kaduHeartbeat; delete clean._kaduRemoteHeartbeat;
       let serialized = JSON.stringify(clean, (k, v) => (v === null ? undefined : v));
       if (isAdvancedEncryption()) serialized = await encryptBookData(serialized);
-      await StorageDB.set("ledger_backup_" + bookId, serialized);
+      try {
+        await StorageDB.set("ledger_backup_" + bookId, serialized);
+      } catch (e) {
+        const quota = e && (e.name === "QuotaExceededError" || /quota|空間已滿/i.test(String(e.message || e)));
+        showAppDialog(quota ? "⚠️ 本機儲存空間已滿，同步後的帳本尚未寫入本機。請先匯出 JSON 備份並釋放空間。" : "⚠️ 同步後的帳本寫入本機失敗，請先匯出 JSON 備份後再試。");
+        throw e;
+      }
     };
     // 同步全部帳本：目前帳本以外的本機帳本（含測試帳本、範本）也上傳，
     // 並探索雲端 ledger_data_*.json，把其他裝置建立的帳本加入索引後下載。
@@ -10491,14 +10515,14 @@ tx.scope = editingTx.scope;
       if (twdInvestments.length === 0) {
         let hasHoldings = (data.investments || []).some((i) => i && Number(i.shares) > 0);
         if (!isSilent && hasHoldings) openManualStockModal();
-        else if (!isSilent) alert("目前無持股需要更新");
+        else if (!isSilent) showAppDialog("目前無持股需要更新");
         return;
       }
       const lastUpdate = localStorage.getItem("ledger_stock_last_update");
       if (lastUpdate && Date.now() - Number(lastUpdate) < 30 * 60 * 1000) {
         if (isSilent) return;
         let mins = Math.max(1, Math.ceil((30 * 60 * 1000 - (Date.now() - Number(lastUpdate))) / 60000));
-        if (!confirm(`⏱️ FinMind 報價 30 分鐘內已更新，使用快取即可。\n距離下次自動更新還需約 ${mins} 分鐘。\n\n要跳過自動連線，直接進入「手動更新模式」嗎？`)) return;
+        if (!(await showAppDialog(`⏱️ FinMind 報價 30 分鐘內已更新，使用快取即可。\n距離下次自動更新還需約 ${mins} 分鐘。\n\n要跳過自動連線，直接進入「手動更新模式」嗎？`, { showCancel: true }))) return;
         openManualStockModal();
         return;
       }
@@ -10529,6 +10553,8 @@ tx.scope = editingTx.scope;
             scope: scope,
             ttlMs: 30 * 60 * 1000,
             timeout: 15000,
+            negativeTtlMs: 0,
+            cooldownOnUnavailable: false,
             // 官方來源未提供可靠瀏覽器 CORS；只嘗試兩條有限代理路線，不直連硬打或無限換路線。
             routes: StockApiUtils.proxyRoutes(url).slice(0, 2),
             transform: (rows) => {
@@ -10571,6 +10597,12 @@ tx.scope = editingTx.scope;
         const quoteStartDate = getLocalISODate(quoteStart);
         let finmindRateLimited = false;
         const finmindResults = {};
+        const yahooResults = {};
+        if (StockApiUtils.clearNegativeCache) {
+          StockApiUtils.clearNegativeCache("TaiwanStockPrice");
+          StockApiUtils.clearNegativeCache("tpex.org.tw");
+          StockApiUtils.clearNegativeCache("finance.yahoo.com");
+        }
         for (const symbol of finmindSymbols) {
           const finmindUrl = "https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice" +
             "&data_id=" + encodeURIComponent(symbol) +
@@ -10616,6 +10648,49 @@ tx.scope = editingTx.scope;
           return market.indexOf("tpex") >= 0 || market.indexOf("otc") >= 0 ? "tpex" : (market.indexOf("twse") >= 0 ? "twse" : "");
         };
         const officialResults = [];
+        if (missingSymbols.length && !finmindRateLimited) {
+          for (const symbol of missingSymbols.slice()) {
+            const market = marketOf(symbol);
+            const suffixes = market === "tpex" ? ["TWO"] : market === "twse" ? ["TW"] : ["TWO", "TW"];
+            for (const suffix of suffixes) {
+              const yahooSymbol = symbol + "." + suffix;
+              const yahooUrl = "https://query2.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(yahooSymbol) + "?interval=1d&range=14d";
+              const result = await StockApiUtils.fetchJson(yahooUrl, {
+                scope: "yahoo-price-" + yahooSymbol,
+                ttlMs: 30 * 60 * 1000,
+                timeout: 12000,
+                routes: [yahooUrl].concat(StockApiUtils.proxyRoutes(yahooUrl).slice(0, 2)),
+                rateLimitStatuses: [429],
+                negativeTtlMs: 0,
+                cooldownOnUnavailable: false,
+                transform: (payload) => {
+                  const chart = payload && payload.chart ? payload.chart : null;
+                  const first = chart && Array.isArray(chart.result) ? chart.result[0] : null;
+                  if (!first) return null;
+                  const meta = first.meta || {};
+                  let price = Number(meta.regularMarketPrice);
+                  let ts = Number(meta.regularMarketTime);
+                  const stamps = Array.isArray(first.timestamp) ? first.timestamp : [];
+                  const closes = first.indicators && Array.isArray(first.indicators.quote) && first.indicators.quote[0] && Array.isArray(first.indicators.quote[0].close) ? first.indicators.quote[0].close : [];
+                  for (let i = closes.length - 1; i >= 0; i--) {
+                    if (Number(closes[i]) > 0) { price = Number(closes[i]); ts = Number(stamps[i]) || ts; break; }
+                  }
+                  if (!(price > 0) || !(ts > 0)) return null;
+                  const d = new Date(ts * 1000);
+                  const date = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+                  if (date > quoteEndDate) return null;
+                  return { price: price, date: date, source: "Yahoo Finance" };
+                },
+                validate: (quote) => !!(quote && Number(quote.price) > 0 && quote.date),
+              });
+              sourceResults.push(result);
+              yahooResults[symbol] = result;
+              if (result.data && Number(result.data.price) > 0) { priceMap[symbol] = result.data; break; }
+              if (result.error === "rate_limited") break;
+            }
+          }
+          missingSymbols = holdingSymbols.filter((symbol) => !priceMap[symbol]);
+        }
         if (missingSymbols.length && !finmindRateLimited) {
           const needTwse = missingSymbols.some((s) => marketOf(s) !== "tpex");
           const twseResult = needTwse ? await fetchPriceSource(
@@ -10674,16 +10749,16 @@ tx.scope = editingTx.scope;
         const rateLimitedResult = sourceResults.find((r) => r && r.error === "rate_limited");
         const usedStale = sourceResults.some((r) => r && r.stale && r.data);
         const quoteDateText = quoteDates.size ? "報價日期：" + Array.from(quoteDates).sort().join("、") + "。" : "來源未提供報價日期，已以今日標示。";
-        const usedFinMind = twdInvestments.some((inv) => inv && inv.last_price_source === "FinMind" && seenSymbols.has(rawStockSymbol(inv.symbol)));
-        const attributionText = usedFinMind ? "資料來源：FinMind。" : "";
+        const usedSources = Array.from(new Set(twdInvestments.filter((inv) => inv && seenSymbols.has(rawStockSymbol(inv.symbol))).map((inv) => inv.last_price_source).filter(Boolean)));
+        const attributionText = usedSources.length ? "資料來源：" + usedSources.join("／") + "。" : "";
         const missingSymbolsAfterUpdate = holdingSymbols.filter((symbol) => !seenSymbols.has(symbol));
         const quoteFailureReason = (symbol) => {
           if (rateLimitedResult) return "資料來源限流 HTTP " + (rateLimitedResult.status || 429);
           const fm = finmindResults[symbol];
-          const all = [fm].concat(officialResults).filter(Boolean);
-          if (all.some((r) => r.error === "timeout")) return "連線逾時（FinMind／官方備援回應太慢），稍後再更新";
-          if (all.length && all.every((r) => r.error === "not_found" || r.negative || Number(r.status) === 200)) return "來源無此標的報價資料";
-          return "連線失敗（FinMind／官方備援暫時無法連線），稍後再更新";
+          const all = [fm, yahooResults[symbol]].concat(officialResults).filter(Boolean);
+          if (all.some((r) => r.error === "timeout")) return "連線逾時（FinMind／Yahoo／官方備援回應太慢），稍後再更新";
+          if (fm && fm.error === "not_found" && yahooResults[symbol] && yahooResults[symbol].error === "not_found") return "FinMind 與 Yahoo 均無此標的報價資料";
+          return "連線失敗（FinMind／Yahoo／官方備援暫時無法連線），稍後再更新";
         };
         saveStockQuoteFailures(missingSymbolsAfterUpdate.map((symbol) => ({
           symbol: symbol,
@@ -10706,9 +10781,9 @@ tx.scope = editingTx.scope;
           updateCharts();
           if (!isSilent) {
             if (updatedCount === uniqueHoldingCount && !rateLimitedResult) {
-              alert(`✅ 股價自動更新完成！(成功 ${updatedCount}/${uniqueHoldingCount} 檔)\n${quoteDateText}${attributionText}`);
+              showAppDialog(`✅ 股價自動更新完成！(成功 ${updatedCount}/${uniqueHoldingCount} 檔)\n${quoteDateText}${attributionText}`);
             } else {
-              alert(
+              showAppDialog(
                 `⚠️ 股價部分更新完成（成功 ${updatedCount}/${uniqueHoldingCount} 檔）。${quoteDateText}${attributionText}` +
                 (missingText ? "\n未更新：" + missingText + "。" : "") +
                 (missingSymbolsAfterUpdate.length ? "原因：" + missingSymbolsAfterUpdate.map((symbol) => symbol + " " + quoteFailureReason(symbol)).join("；") + "。已保留原股價。" : "") +
@@ -10721,11 +10796,11 @@ tx.scope = editingTx.scope;
           const message = rateLimitedResult
             ? "⚠️ 股價資料來源已限流（HTTP " + (rateLimitedResult.status || 429) + "），系統已停止後續查詢並進入冷卻，請" + stockCooldownText(rateLimitedResult) + "。\n要先進入手動更新模式嗎？"
             : "⚠️ 目前無法取得報價（" + (missingSymbolsAfterUpdate.map(quoteFailureReason)[0] || "連線失敗") + "）；系統已保留原股價。\n要先進入手動更新／貼上匯入模式嗎？";
-          if (confirm(message)) openManualStockModal();
+          if (await showAppDialog(message, { showCancel: true })) openManualStockModal();
         }
       } catch (e) {
         console.warn("股價更新失敗", e);
-        if (!isSilent && confirm("⚠️ 股價資料格式異常或連線失敗，已保留原股價。\n要先進入手動更新／貼上匯入模式嗎？")) openManualStockModal();
+        if (!isSilent && await showAppDialog("⚠️ 股價資料格式異常或連線失敗，已保留原股價。\n要先進入手動更新／貼上匯入模式嗎？", { showCancel: true })) openManualStockModal();
       } finally {
         if (!isSilent && loadingScreen) {
           const title = document.getElementById("native-loading-title");
@@ -12895,6 +12970,9 @@ tx.scope = editingTx.scope;
       isOnline,
       saveToast,
       showSaveToast,
+      appDialog,
+      showAppDialog,
+      closeAppDialog,
       setEntryDateOffset,
       isEntryDateOffset,
       clearHistoryFilters,
