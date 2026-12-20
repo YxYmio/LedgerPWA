@@ -1,5 +1,5 @@
-const CACHE_NAME = "ledger-pwa-v1.1.122";
-const VERSION = "1.1.122";
+const CACHE_NAME = "ledger-pwa-v1.1.123";
+const VERSION = "1.1.123";
 // 原子 precache：全部成功才安裝接管，任一失敗舊版繼續供應，避免 index/app 混版。
 const urlsToCache = [
   "./index.html",
@@ -23,7 +23,7 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
       .then((cache) => cache.addAll(urlsToCache.map((u) => new Request(u, { cache: "reload" }))))
-      .then(() => self.skipWaiting()),
+      // 不自動 skipWaiting：新版下載完成後由頁面顯示「新版已準備好」，使用者點更新才接管。
   );
 });
 self.addEventListener("message", (event) => {

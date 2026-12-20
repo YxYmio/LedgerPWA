@@ -581,7 +581,7 @@ svg { flex-shrink: 0; }
 .kadu-recurring-create select,.kadu-recurring-create input,.kadu-recurring-create>button{height:2.25rem;min-height:2.25rem;box-sizing:border-box}
 .kadu-settings-compact-card select,.kadu-settings-compact-card input{box-sizing:border-box}
 
-/* v1.1.122: 信用卡/貸款置中對齊、設定按鈕與 PIN 輸入精簡 */
+/* v1.1.123: 信用卡/貸款置中對齊、設定按鈕與 PIN 輸入精簡 */
 .kadu-credit-card-row{align-items:center}
 .kadu-credit-card-small{line-height:1rem}
 .kadu-credit-card-pay{height:2rem;min-height:2rem;box-sizing:border-box}
@@ -591,3 +591,9 @@ svg { flex-shrink: 0; }
 .kadu-pin-input{height:2.5rem;min-height:2.5rem;box-sizing:border-box}
 .kadu-pin-input::placeholder{color:#94a3b8;font-size:.875rem;font-weight:400}
 .dark .kadu-pin-input::placeholder{color:#94a3b8}
+
+/* v1.1.123: 總覽金額同字級、提醒 X 置中、估算區塊底色、固定資產精簡、設定按鈕同高 */
+.kadu-dashboard-amount{font-size:1rem;line-height:1.5rem}
+.kadu-reminder-close{display:inline-flex;align-items:center;justify-content:center;line-height:1}
+.kadu-settings-btn{height:2.25rem !important;min-height:2.25rem !important;box-sizing:border-box}
+.kadu-book-switch-btn{height:2.25rem;min-height:2.25rem;box-sizing:border-box}
