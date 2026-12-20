@@ -3614,6 +3614,44 @@ trackDeletion(id);
       isDrawerOpen.value = false;
     };
 
+    // 底部四個主要分頁：只接受螢幕左右邊緣起手的水平滑動，
+    // 避免和明細左滑操作、橫向捲動 chip／圖表及一般垂直捲動衝突。
+    const EDGE_SWIPE_TABS = ["dashboard", "entry", "history", "budget"];
+    let edgeSwipeStart = null;
+    const handleEdgeSwipeStart = (event) => {
+      edgeSwipeStart = null;
+      if (!event || !event.touches || event.touches.length !== 1) return;
+      if (!EDGE_SWIPE_TABS.includes(activeTab.value)) return;
+      if (!isUnlocked.value || encryptedBackupLocked.value || isDrawerOpen.value) return;
+      if (previewImageUrl.value || showOnboardingModal.value || showNotificationCenter.value) return;
+      const touch = event.touches[0];
+      const width = window.innerWidth || document.documentElement.clientWidth || 0;
+      const edge = touch.clientX <= 28 ? "left" : (width && touch.clientX >= width - 28 ? "right" : "");
+      if (!edge) return;
+      const target = event.target;
+      if (target && target.closest && target.closest("input, textarea, select, canvas, nav, header, aside, .swipe-container, .overflow-x-auto, .fixed.inset-0, [role='dialog']")) return;
+      edgeSwipeStart = { edge, x: touch.clientX, y: touch.clientY, time: Date.now(), tab: activeTab.value };
+    };
+    const handleEdgeSwipeEnd = (event) => {
+      const start = edgeSwipeStart;
+      edgeSwipeStart = null;
+      if (!start || !event || !event.changedTouches || event.changedTouches.length !== 1) return;
+      if (activeTab.value !== start.tab || Date.now() - start.time > 900) return;
+      const touch = event.changedTouches[0];
+      const dx = touch.clientX - start.x;
+      const dy = touch.clientY - start.y;
+      if (Math.abs(dx) < 64 || Math.abs(dy) > 56 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+      const index = EDGE_SWIPE_TABS.indexOf(start.tab);
+      let nextIndex = index;
+      if (start.edge === "right" && dx < 0) nextIndex = index + 1;
+      else if (start.edge === "left" && dx > 0) nextIndex = index - 1;
+      else return;
+      if (nextIndex < 0 || nextIndex >= EDGE_SWIPE_TABS.length) return;
+      changeTab(EDGE_SWIPE_TABS[nextIndex]);
+      window.scrollTo({ top: 0, behavior: "auto" });
+    };
+    const handleEdgeSwipeCancel = () => { edgeSwipeStart = null; };
+
     // --- 1. 明細頁面返回鍵邏輯 ---
     const historyPreviousTab = ref(null);
     const clearHistoryFilterAndBack = () => {
@@ -12706,6 +12744,9 @@ tx.scope = editingTx.scope;
         if (tab && tab !== activeTab.value) { activeTab.value = tab; isDrawerOpen.value = false; }
         else if (activeTab.value !== "dashboard") { activeTab.value = "dashboard"; try { window.history.pushState({ kaduTab: "dashboard" }, "", window.location.pathname + window.location.search); } catch (e) {} }
       });
+      window.addEventListener("touchstart", handleEdgeSwipeStart, { passive: true });
+      window.addEventListener("touchend", handleEdgeSwipeEnd, { passive: true });
+      window.addEventListener("touchcancel", handleEdgeSwipeCancel, { passive: true });
       isOnline.value = navigator.onLine !== false;
       window.addEventListener("offline", () => { isOnline.value = false; });
       window.addEventListener("online", () => {
@@ -13078,6 +13119,9 @@ getGoalStatus,
       projectChartHasData,
       viewProjectDetails,
       changeTab,
+      handleEdgeSwipeStart,
+      handleEdgeSwipeEnd,
+      handleEdgeSwipeCancel,
       unlockApp,
       unlockWithRecoveryCode,
       startPinRecoverySetup,
