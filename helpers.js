@@ -248,6 +248,7 @@ const StockApiUtils = (() => {
       const routes = Array.isArray(opts.routes) && opts.routes.length
         ? opts.routes : proxyRoutes(url);
       let sawNotFound = false;
+      let sawTimeout = false;
       let lastStatus = 0;
       for (let i = 0; i < routes.length; i++) {
         if (i > 0) await sleep(Math.min(2000, 500 * Math.pow(2, i - 1)));
@@ -291,6 +292,7 @@ const StockApiUtils = (() => {
           return { ok: !isEmptyData, error: isEmptyData ? "unavailable" : undefined, negative: isEmptyData, data: data, cached: false, stale: false, status: lastStatus || 200 };
         } catch (e) {
           // 網路/CORS/JSON 失敗只換下一條有限路線，並在迴圈開頭退避。
+          if (e && (e.name === "AbortError" || e.name === "TimeoutError")) sawTimeout = true;
         }
       }
       const cooldownOnUnavailable = opts.cooldownOnUnavailable !== false;
@@ -300,7 +302,7 @@ const StockApiUtils = (() => {
         writeJson(storage, cooldownKey, cooldowns);
       }
       return {
-        ok: false, error: sawNotFound ? "not_found" : "unavailable", negative: !!(cache[url] && cache[url].negative),
+        ok: false, error: sawTimeout ? "timeout" : (sawNotFound ? "not_found" : "unavailable"), negative: !!(cache[url] && cache[url].negative),
         status: lastStatus || 0, retryAfterMs: cooldownOnUnavailable ? 60 * 1000 : 0,
         data: cached ? cached.data : null, cached: !!cached, stale: !!cached,
       };

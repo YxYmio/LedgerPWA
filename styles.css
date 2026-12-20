@@ -635,7 +635,8 @@ div:has(>div>.kadu-info-dismiss){padding:10px 12px!important}
 .kadu-credit-card-pay{width:100%;height:var(--kadu-btn-sm)!important;min-height:var(--kadu-btn-sm)!important}
 .kadu-receivable-row{align-items:center!important}
 .kadu-fixed-asset-card{padding-top:6px!important;padding-bottom:6px!important}
-.kadu-invest-actions{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}
+.kadu-invest-actions{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));width:100%;gap:.375rem!important}
+.kadu-invest-actions button.kadu-invest-action{font-size:.625rem!important;padding-left:.25rem!important;padding-right:.25rem!important;white-space:nowrap;justify-content:center;min-width:0}
 button.kadu-invest-action{height:var(--kadu-btn-sm)!important;min-height:var(--kadu-btn-sm)!important;width:100%;color:rgb(var(--primary-700-rgb))!important;background:rgb(var(--primary-50-rgb))!important;border-color:rgb(var(--primary-200-rgb))!important}
 .dark button.kadu-invest-action{color:rgb(var(--primary-200-rgb))!important;background:rgba(var(--primary-900-rgb),.45)!important;border-color:rgb(var(--primary-700-rgb))!important}
 .kadu-holding-stats>div{flex:1 1 0;min-width:0;justify-content:flex-start;text-align:center;align-items:center!important}
@@ -699,7 +700,7 @@ div:has(>.kadu-credit-card-amount){min-width:76px;align-items:flex-end}
 .kadu-check-update-btn{height:32px!important;min-height:32px!important;padding-top:0!important;padding-bottom:0!important}
 #expenseChart{cursor:pointer}
 
-/* v1.1.127: security compact */
+/* v1.1.128: security compact */
 .kadu-security-card{margin-bottom:10px!important}
 .kadu-pin-head{padding:10px 12px!important}
 .kadu-pin-body{padding:12px!important}

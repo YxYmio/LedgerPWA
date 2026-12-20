@@ -33,11 +33,11 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>html{background:#FAFAF8}[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}html.kadu-update-reload{background:#FAFAF8}html.kadu-update-reload #dashboard-skeleton{display:none!important}html.kadu-update-reload #native-loading{display:none!important}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.127";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
+    <script>window.__KADU_INDEX_VERSION="1.1.128";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
 try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__upd&&Date.now()-__upd<30000){window.__kaduUpdateReload=true;document.documentElement.classList.add("kadu-update-reload");}sessionStorage.removeItem("kadu_update_splash_at");}catch(e){}
     if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;var __kaduReloading=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!__kaduHadController||__kaduReloading)return;try{var __last=Number(sessionStorage.getItem("kadu_sw_reload_at")||0);if(Date.now()-__last<60000)return;sessionStorage.setItem("kadu_sw_reload_at",String(Date.now()));sessionStorage.setItem("kadu_update_splash_at",String(Date.now()));}catch(e){}__kaduReloading=true;location.reload();});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.127" />
+    <link rel="manifest" href="./manifest.json?v=1.1.128" />
 
     <script>
       (function () {
@@ -60,7 +60,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.127" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.128" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -202,7 +202,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     <script src="./lib/tailwindcss.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.127"></script>
+    <script src="./syncService.js?v=1.1.128"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -2854,6 +2854,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
               </div>
               <button v-if="filteredSplitProjects.length > visibleSplitProjects.length" type="button" @click="splitVisibleCount += 50" class="w-full mt-2 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-sm font-bold text-slate-600 dark:text-slate-300">載入更多分帳專案（{{ visibleSplitProjects.length }}／{{ filteredSplitProjects.length }}）</button>
 
+              <div v-if="projectChartHasData" class="bg-white dark:bg-slate-800 border dark:border-slate-700 rounded-xl p-3 mt-4 shadow-sm">
+                <h3 class="text-sm font-bold mb-2 text-slate-800 dark:text-white">個人專案支出占比</h3>
+                <div class="relative h-[150px]"><canvas id="projectChart" role="img" aria-label="個人專案支出占比圖表，詳細金額見下方專案清單"></canvas></div>
+              </div>
               <h3 class="text-sm font-bold mb-2 mt-6 text-slate-800 dark:text-white">個人專案預算追蹤</h3>
               <div class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mb-2 px-1">備註加上專案標籤，這筆會自動計入個人專案預算和進度。</div>
               <div class="space-y-2 mb-6">
@@ -9380,10 +9384,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.127"></script>
-    <script src="./helpers.js?v=1.1.127"></script>
-    <script src="./reports.js?v=1.1.127"></script>
-    <script src="./charts.js?v=1.1.127"></script>
-    <script src="./app.js?v=1.1.127"></script>
+    <script src="./constants.js?v=1.1.128"></script>
+    <script src="./helpers.js?v=1.1.128"></script>
+    <script src="./reports.js?v=1.1.128"></script>
+    <script src="./charts.js?v=1.1.128"></script>
+    <script src="./app.js?v=1.1.128"></script>
   </body>
 </html>
