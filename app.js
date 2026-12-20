@@ -1,5 +1,5 @@
-// v1.1.132 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.132";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.133 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.133";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -22,7 +22,7 @@ const app = createApp({
     let suppressQuotaAlert = false; // persistWithFeedback 已有重試對話框時不重複彈
     let lastSettingsSaveAlertAt = 0;
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.132"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.133"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const updateReady = ref(!!window.__kaduUpdateReady);
     const updateChecking = ref(false);
     const updateCheckStatus = ref("");
@@ -617,7 +617,7 @@ data.fixed_assets = data.fixed_assets.filter(
         .map((inv) => ({
           id: inv.id, symbol: inv.symbol, name: inv.name || inv.symbol,
           price: Number(inv.last_price) || null,
-          quoteDate: inv.last_price_date || (inv.last_price_at ? getLocalISODate(new Date(inv.last_price_at)) : ""),
+          quoteDate: inv.last_price_date || "",
           source: inv.last_price_source || "",
         }));
       showManualStockModal.value = true;
@@ -5772,7 +5772,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
     };
     try {
       if (window.Worker) {
-        reportWorker = new Worker("./worker.js?v=1.1.132");
+        reportWorker = new Worker("./worker.js?v=1.1.133");
         reportWorker.onmessage = (e) => {
           const msg = e.data || {};
           if (Number(msg.reqId) !== reportReqId) return;
@@ -10561,17 +10561,21 @@ tx.scope = editingTx.scope;
       // 失敗或尚無報價日期的標的（如 4979）不被整體時間戳擋住，可立即重試。
       const allHoldingSymbols = Array.from(new Set(twdInvestments.map((inv) => rawStockSymbol(inv.symbol)).filter(Boolean)));
       let stockSuccessAt = {};
-      try { stockSuccessAt = JSON.parse(localStorage.getItem("ledger_stock_success_at") || "{}") || {}; } catch (e) { stockSuccessAt = {}; }
+      const rawStockSuccessAt = localStorage.getItem("ledger_stock_success_at");
+      try { stockSuccessAt = JSON.parse(rawStockSuccessAt || "{}") || {}; } catch (e) { stockSuccessAt = {}; }
       const failedSymbolSet = new Set((stockQuoteFailures.value || []).map((item) => String(item && item.symbol || "").trim().toUpperCase()).filter(Boolean));
       const legacyLastUpdate = Number(localStorage.getItem("ledger_stock_last_update") || 0);
-      if (legacyLastUpdate && Date.now() - legacyLastUpdate < 30 * 60 * 1000) {
+      if (rawStockSuccessAt === null && legacyLastUpdate && Date.now() - legacyLastUpdate < 30 * 60 * 1000) {
         // 舊版整體時間戳遷移：只把已有報價日期且不在失敗清單的標的視為成功快取。
         allHoldingSymbols.forEach((symbol) => {
           const inv = twdInvestments.find((item) => rawStockSymbol(item.symbol) === symbol);
           if (!stockSuccessAt[symbol] && inv && inv.last_price_date && !failedSymbolSet.has(symbol)) stockSuccessAt[symbol] = legacyLastUpdate;
         });
       }
-      const freshSymbols = allHoldingSymbols.filter((symbol) => Number(stockSuccessAt[symbol] || 0) && Date.now() - Number(stockSuccessAt[symbol]) < 30 * 60 * 1000 && !failedSymbolSet.has(symbol));
+      const freshSymbols = allHoldingSymbols.filter((symbol) => {
+        const inv = twdInvestments.find((item) => rawStockSymbol(item.symbol) === symbol);
+        return Number(stockSuccessAt[symbol] || 0) && Date.now() - Number(stockSuccessAt[symbol]) < 30 * 60 * 1000 && !failedSymbolSet.has(symbol) && !!(inv && inv.last_price_date);
+      });
       const targetSymbols = allHoldingSymbols.filter((symbol) => freshSymbols.indexOf(symbol) < 0);
       if (targetSymbols.length === 0 && allHoldingSymbols.length > 0) {
         if (isSilent) return;
@@ -10783,16 +10787,20 @@ tx.scope = editingTx.scope;
 
         const seenSymbols = new Set(freshSymbols);
         const alreadyNewerSymbols = new Set();
+        const alreadyNewerDates = {};
         const quoteDates = new Set();
         for (let inv of twdInvestments) {
           let rawSym = rawStockSymbol(inv.symbol);
           const quote = rawSym ? priceMap[rawSym] : null;
           if (!quote) continue;
-          const existingDate = inv.last_price_date || (inv.last_price_at ? getLocalISODate(new Date(inv.last_price_at)) : "");
+          // existingDate 只認真正的報價日期；last_price_at 可能是買進／建倉交易時間，
+          // 不可拿交易日擋下較早的收盤報價（4979 週末買進、週五收盤的形狀）。
+          const existingDate = inv.last_price_date || "";
           if (quote.date && existingDate && quote.date < existingDate) {
-            // 已抓到報價，但本機已有較新日期（例如手動更新）：保留原價並視為已是最新，不可誤報連線失敗。
+            // 已抓到報價，但本機已有較新報價日期（例如手動更新）：保留原價、不誤報失敗；
+            // 但這不是本次成功套用，不寫入 30 分鐘成功快取，下次仍可重試。
             alreadyNewerSymbols.add(rawSym);
-            seenSymbols.add(rawSym);
+            alreadyNewerDates[rawSym] = existingDate;
             continue;
           }
           inv.last_price = quote.price;
@@ -10806,16 +10814,17 @@ tx.scope = editingTx.scope;
             updatedCount++;
           }
         }
-        updatedCount = seenSymbols.size;
+        updatedCount = new Set(Array.from(seenSymbols).concat(Array.from(alreadyNewerSymbols))).size;
         const uniqueHoldingCount = allHoldingSymbols.length;
         const rateLimitedResult = sourceResults.find((r) => r && r.error === "rate_limited");
         const usedStale = sourceResults.some((r) => r && r.stale && r.data);
-        const quoteDateText = quoteDates.size ? "報價日期：" + Array.from(quoteDates).sort().join("、") + "。" : (alreadyNewerSymbols.size ? "本機已有較新報價日期，保留原股價。" : "來源未提供報價日期，已以今日標示。");
-        const usedSources = Array.from(new Set(twdInvestments.filter((inv) => inv && seenSymbols.has(rawStockSymbol(inv.symbol))).map((inv) => inv.last_price_source).filter(Boolean)));
+        const alreadyNewerText = alreadyNewerSymbols.size ? Array.from(alreadyNewerSymbols).map((symbol) => symbol + " 本機已有較新報價日期（" + alreadyNewerDates[symbol] + "），保留原股價。").join("") : "";
+        const quoteDateText = (quoteDates.size ? "報價日期：" + Array.from(quoteDates).sort().join("、") + "。" : "") + alreadyNewerText + (!quoteDates.size && !alreadyNewerSymbols.size ? "來源未提供報價日期，已以今日標示。" : "");
+        const usedSources = Array.from(new Set(twdInvestments.filter((inv) => inv && (seenSymbols.has(rawStockSymbol(inv.symbol)) || alreadyNewerSymbols.has(rawStockSymbol(inv.symbol)))).map((inv) => inv.last_price_source).filter(Boolean)));
         const attributionText = usedSources.length ? "資料來源：" + usedSources.join("／") + "。" : "";
-        const missingSymbolsAfterUpdate = allHoldingSymbols.filter((symbol) => !seenSymbols.has(symbol));
+        const missingSymbolsAfterUpdate = allHoldingSymbols.filter((symbol) => !seenSymbols.has(symbol) && !alreadyNewerSymbols.has(symbol));
         const quoteFailureReason = (symbol) => {
-          if (alreadyNewerSymbols.has(symbol)) return "本機已有較新報價日期，保留原股價";
+          if (alreadyNewerSymbols.has(symbol)) return "本機已有較新報價日期（" + alreadyNewerDates[symbol] + "），保留原股價";
           if (rateLimitedResult) return "資料來源限流 HTTP " + (rateLimitedResult.status || 429);
           const fm = finmindResults[symbol];
           const yh = yahooResults[symbol];
@@ -10834,7 +10843,7 @@ tx.scope = editingTx.scope;
           return "連線失敗（" + detail + "），稍後再更新";
         };
         holdingSymbols.forEach((symbol) => {
-          if (seenSymbols.has(symbol)) stockSuccessAt[symbol] = Date.now();
+          if (seenSymbols.has(symbol) && !alreadyNewerSymbols.has(symbol)) stockSuccessAt[symbol] = Date.now();
           else delete stockSuccessAt[symbol];
         });
         try { localStorage.setItem("ledger_stock_success_at", JSON.stringify(stockSuccessAt)); } catch (e) {}
@@ -10846,7 +10855,7 @@ tx.scope = editingTx.scope;
         const missingText = missingSymbolsAfterUpdate.join("、");
 
         if (updatedCount > 0) {
-          if (updatedCount === uniqueHoldingCount && !rateLimitedResult) {
+          if (updatedCount === uniqueHoldingCount && !rateLimitedResult && alreadyNewerSymbols.size === 0) {
             localStorage.setItem("ledger_stock_last_update", Date.now().toString());
             let d = new Date();
             let period = d.getHours() >= 14 ? "after_close" : "before_close";
