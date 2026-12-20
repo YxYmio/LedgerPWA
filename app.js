@@ -1,5 +1,5 @@
-// v1.1.127 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.127";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.128 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.128";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -22,7 +22,7 @@ const app = createApp({
     let suppressQuotaAlert = false; // persistWithFeedback 已有重試對話框時不重複彈
     let lastSettingsSaveAlertAt = 0;
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.127"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.128"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const updateReady = ref(!!window.__kaduUpdateReady);
     const updateChecking = ref(false);
     const updateCheckStatus = ref("");
@@ -5702,7 +5702,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.127");
+      reportWorker = new Worker("./worker.js?v=1.1.128");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -10532,7 +10532,7 @@ tx.scope = editingTx.scope;
           const result = await StockApiUtils.fetchJson(url, {
             scope: scope,
             ttlMs: 30 * 60 * 1000,
-            timeout: 8000,
+            timeout: 15000,
             // 官方來源未提供可靠瀏覽器 CORS；只嘗試兩條有限代理路線，不直連硬打或無限換路線。
             routes: StockApiUtils.proxyRoutes(url).slice(0, 2),
             transform: (rows) => {
@@ -10574,6 +10574,7 @@ tx.scope = editingTx.scope;
         quoteStart.setDate(quoteStart.getDate() - 14);
         const quoteStartDate = getLocalISODate(quoteStart);
         let finmindRateLimited = false;
+        const finmindResults = {};
         for (const symbol of finmindSymbols) {
           const finmindUrl = "https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice" +
             "&data_id=" + encodeURIComponent(symbol) +
@@ -10582,8 +10583,9 @@ tx.scope = editingTx.scope;
           const result = await StockApiUtils.fetchJson(finmindUrl, {
             scope: "finmind-price",
             ttlMs: 30 * 60 * 1000,
-            timeout: 8000,
-            routes: [finmindUrl],
+            timeout: 15000,
+            // 逾時只重試一次（第二條同網址路線）；402/429 在第一條即停止，不重試。
+            routes: [finmindUrl, finmindUrl],
             rateLimitStatuses: [402, 429],
             cooldownOnUnavailable: false,
             transform: (payload) => {
@@ -10601,6 +10603,7 @@ tx.scope = editingTx.scope;
             validate: (quote) => !!(quote && Number(quote.price) > 0 && quote.date),
           });
           sourceResults.push(result);
+          finmindResults[symbol] = result;
           if (result.data && Number(result.data.price) > 0) priceMap[symbol] = result.data;
           if (result.error === "rate_limited") {
             finmindRateLimited = true;
@@ -10609,17 +10612,27 @@ tx.scope = editingTx.scope;
         }
 
         let missingSymbols = holdingSymbols.filter((symbol) => !priceMap[symbol]);
+        // 上市／上櫃分流：已知上櫃（如 4979）不打 TWSE、已知上市不打 TPEx；未知市場兩邊都查。
+        const marketOf = (symbol) => {
+          const item = (stockDirectory.value.items || []).find((x) => x && String(x.symbol).trim().toUpperCase() === symbol);
+          const market = item ? String(item.market || "").toLowerCase() : "";
+          return market.indexOf("tpex") >= 0 || market.indexOf("otc") >= 0 ? "tpex" : (market.indexOf("twse") >= 0 ? "twse" : "");
+        };
+        const officialResults = [];
         if (missingSymbols.length && !finmindRateLimited) {
-          const twseResult = await fetchPriceSource(
+          const needTwse = missingSymbols.some((s) => marketOf(s) !== "tpex");
+          const twseResult = needTwse ? await fetchPriceSource(
             "twse-price",
             "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL",
             "Code",
             "ClosingPrice",
             "TWSE",
-          );
+          ) : { ok: false, error: "skipped", data: null };
+          if (needTwse) officialResults.push(twseResult);
           missingSymbols = holdingSymbols.filter((symbol) => !priceMap[symbol]);
           let tpexResult = null;
-          if (missingSymbols.length && twseResult.error !== "rate_limited") {
+          const needTpex = missingSymbols.some((s) => marketOf(s) !== "twse");
+          if (missingSymbols.length && needTpex && twseResult.error !== "rate_limited") {
             tpexResult = await fetchPriceSource(
               "tpex-price",
               "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
@@ -10627,15 +10640,16 @@ tx.scope = editingTx.scope;
               "Close",
               "TPEx",
             );
+            officialResults.push(tpexResult);
             missingSymbols = holdingSymbols.filter((symbol) => !priceMap[symbol]);
             if (missingSymbols.length && tpexResult && !tpexResult.ok && tpexResult.error !== "rate_limited" && !tpexResult.data) {
-              await fetchPriceSource(
+              officialResults.push(await fetchPriceSource(
                 "tpex-price-legacy",
                 "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes",
                 "SecuritiesCompanyCode",
                 "Close",
                 "TPEx",
-              );
+              ));
             }
           }
         }
@@ -10666,9 +10680,17 @@ tx.scope = editingTx.scope;
         const usedFinMind = twdInvestments.some((inv) => inv && inv.last_price_source === "FinMind" && seenSymbols.has(rawStockSymbol(inv.symbol)));
         const attributionText = usedFinMind ? "資料來源：FinMind。" : "";
         const missingSymbolsAfterUpdate = holdingSymbols.filter((symbol) => !seenSymbols.has(symbol));
+        const quoteFailureReason = (symbol) => {
+          if (rateLimitedResult) return "資料來源限流 HTTP " + (rateLimitedResult.status || 429);
+          const fm = finmindResults[symbol];
+          const all = [fm].concat(officialResults).filter(Boolean);
+          if (all.some((r) => r.error === "timeout")) return "連線逾時（FinMind／官方備援回應太慢），稍後再更新";
+          if (all.length && all.every((r) => r.error === "not_found" || r.negative || Number(r.status) === 200)) return "來源無此標的報價資料";
+          return "連線失敗（FinMind／官方備援暫時無法連線），稍後再更新";
+        };
         saveStockQuoteFailures(missingSymbolsAfterUpdate.map((symbol) => ({
           symbol: symbol,
-          reason: rateLimitedResult ? "資料來源限流 HTTP " + (rateLimitedResult.status || 429) : "FinMind／官方備援暫無可用報價",
+          reason: quoteFailureReason(symbol),
           at: Date.now(),
         })));
         const missingText = missingSymbolsAfterUpdate.join("、");
@@ -10701,7 +10723,7 @@ tx.scope = editingTx.scope;
         } else if (!isSilent) {
           const message = rateLimitedResult
             ? "⚠️ 股價資料來源已限流（HTTP " + (rateLimitedResult.status || 429) + "），系統已停止後續查詢並進入冷卻，請" + stockCooldownText(rateLimitedResult) + "。\n要先進入手動更新模式嗎？"
-            : "⚠️ 目前無法取得報價。FinMind 與官方備援來源都暫時沒有可用資料；系統已保留原股價。\n要先進入手動更新／貼上匯入模式嗎？";
+            : "⚠️ 目前無法取得報價（" + (missingSymbolsAfterUpdate.map(quoteFailureReason)[0] || "連線失敗") + "）；系統已保留原股價。\n要先進入手動更新／貼上匯入模式嗎？";
           if (confirm(message)) openManualStockModal();
         }
       } catch (e) {
