@@ -1,5 +1,5 @@
-// v1.1.126 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.126";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.127 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.127";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -22,7 +22,7 @@ const app = createApp({
     let suppressQuotaAlert = false; // persistWithFeedback 已有重試對話框時不重複彈
     let lastSettingsSaveAlertAt = 0;
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.126"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.127"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const updateReady = ref(!!window.__kaduUpdateReady);
     const updateChecking = ref(false);
     const updateCheckStatus = ref("");
@@ -3618,6 +3618,13 @@ trackDeletion(id);
     // 避免和明細左滑操作、橫向捲動 chip／圖表及一般垂直捲動衝突。
     const EDGE_SWIPE_TABS = ["dashboard", "entry", "history", "budget"];
     let edgeSwipeStart = null;
+    const clearEdgeSwipeVisual = () => {
+      const main = document.querySelector("main");
+      if (!main) return;
+      main.style.transition = "transform .18s ease-out";
+      main.style.transform = "";
+      setTimeout(() => { main.style.transition = ""; }, 200);
+    };
     const handleEdgeSwipeStart = (event) => {
       edgeSwipeStart = null;
       if (!event || !event.touches || event.touches.length !== 1) return;
@@ -3626,21 +3633,41 @@ trackDeletion(id);
       if (previewImageUrl.value || showOnboardingModal.value || showNotificationCenter.value) return;
       const touch = event.touches[0];
       const width = window.innerWidth || document.documentElement.clientWidth || 0;
-      const edge = touch.clientX <= 28 ? "left" : (width && touch.clientX >= width - 28 ? "right" : "");
+      const edge = touch.clientX <= 36 ? "left" : (width && touch.clientX >= width - 36 ? "right" : "");
       if (!edge) return;
       const target = event.target;
       if (target && target.closest && target.closest("input, textarea, select, canvas, nav, header, aside, .swipe-container, .overflow-x-auto, .fixed.inset-0, [role='dialog']")) return;
-      edgeSwipeStart = { edge, x: touch.clientX, y: touch.clientY, time: Date.now(), tab: activeTab.value };
+      edgeSwipeStart = { edge, x: touch.clientX, y: touch.clientY, time: Date.now(), tab: activeTab.value, locked: false };
+    };
+    const handleEdgeSwipeMove = (event) => {
+      const start = edgeSwipeStart;
+      if (!start || !event || !event.touches || event.touches.length !== 1) return;
+      const touch = event.touches[0];
+      const dx = touch.clientX - start.x;
+      const dy = touch.clientY - start.y;
+      if (!start.locked) {
+        if (Math.abs(dy) > 24 && Math.abs(dy) >= Math.abs(dx)) { edgeSwipeStart = null; return; }
+        if (Math.abs(dx) <= 12 || Math.abs(dx) <= Math.abs(dy) * 1.2) return;
+        if ((start.edge === "right" && dx > 0) || (start.edge === "left" && dx < 0)) { edgeSwipeStart = null; return; }
+        start.locked = true;
+      }
+      const main = document.querySelector("main");
+      if (main) {
+        const damped = Math.sign(dx) * Math.min(56, Math.abs(dx) * 0.35);
+        main.style.transition = "none";
+        main.style.transform = "translateX(" + damped + "px)";
+      }
     };
     const handleEdgeSwipeEnd = (event) => {
       const start = edgeSwipeStart;
       edgeSwipeStart = null;
+      clearEdgeSwipeVisual();
       if (!start || !event || !event.changedTouches || event.changedTouches.length !== 1) return;
-      if (activeTab.value !== start.tab || Date.now() - start.time > 900) return;
+      if (activeTab.value !== start.tab || Date.now() - start.time > 1400) return;
       const touch = event.changedTouches[0];
       const dx = touch.clientX - start.x;
       const dy = touch.clientY - start.y;
-      if (Math.abs(dx) < 64 || Math.abs(dy) > 56 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+      if (Math.abs(dx) < 48 || Math.abs(dy) > 72 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
       const index = EDGE_SWIPE_TABS.indexOf(start.tab);
       let nextIndex = index;
       if (start.edge === "right" && dx < 0) nextIndex = index + 1;
@@ -3650,7 +3677,7 @@ trackDeletion(id);
       changeTab(EDGE_SWIPE_TABS[nextIndex]);
       window.scrollTo({ top: 0, behavior: "auto" });
     };
-    const handleEdgeSwipeCancel = () => { edgeSwipeStart = null; };
+    const handleEdgeSwipeCancel = () => { edgeSwipeStart = null; clearEdgeSwipeVisual(); };
 
     // --- 1. 明細頁面返回鍵邏輯 ---
     const historyPreviousTab = ref(null);
@@ -5675,7 +5702,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.126");
+      reportWorker = new Worker("./worker.js?v=1.1.127");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -12745,6 +12772,7 @@ tx.scope = editingTx.scope;
         else if (activeTab.value !== "dashboard") { activeTab.value = "dashboard"; try { window.history.pushState({ kaduTab: "dashboard" }, "", window.location.pathname + window.location.search); } catch (e) {} }
       });
       window.addEventListener("touchstart", handleEdgeSwipeStart, { passive: true });
+      window.addEventListener("touchmove", handleEdgeSwipeMove, { passive: true });
       window.addEventListener("touchend", handleEdgeSwipeEnd, { passive: true });
       window.addEventListener("touchcancel", handleEdgeSwipeCancel, { passive: true });
       isOnline.value = navigator.onLine !== false;
@@ -13120,6 +13148,7 @@ getGoalStatus,
       viewProjectDetails,
       changeTab,
       handleEdgeSwipeStart,
+      handleEdgeSwipeMove,
       handleEdgeSwipeEnd,
       handleEdgeSwipeCancel,
       unlockApp,

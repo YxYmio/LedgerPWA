@@ -698,3 +698,15 @@ div:has(>.kadu-credit-card-amount){min-width:76px;align-items:flex-end}
 .dark .kadu-version-box{background:rgba(30,41,59,.65)}
 .kadu-check-update-btn{height:32px!important;min-height:32px!important;padding-top:0!important;padding-bottom:0!important}
 #expenseChart{cursor:pointer}
+
+/* v1.1.127: security compact */
+.kadu-security-card{margin-bottom:10px!important}
+.kadu-pin-head{padding:10px 12px!important}
+.kadu-pin-body{padding:12px!important}
+.kadu-pin-body>div:first-child{margin-bottom:8px!important}
+.kadu-pin-body input{margin-bottom:8px!important}
+.kadu-advanced-box{margin-top:10px!important;padding:10px!important}
+.kadu-advanced-box button{height:40px!important;min-height:40px!important;padding-top:0!important;padding-bottom:0!important;margin-top:8px!important}
+.kadu-advanced-box details{margin-top:8px!important;padding:10px!important}
+.kadu-daily-reminder{padding:10px 12px!important;margin-bottom:10px!important;gap:10px}
+.kadu-daily-reminder>div{gap:4px!important}
