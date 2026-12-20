@@ -1,5 +1,5 @@
-// v1.1.122 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.122";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.123 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.123";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -22,7 +22,32 @@ const app = createApp({
     let suppressQuotaAlert = false; // persistWithFeedback 已有重試對話框時不重複彈
     let lastSettingsSaveAlertAt = 0;
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.122"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.123"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const updateReady = ref(!!window.__kaduUpdateReady);
+    const updateChecking = ref(false);
+    const updateCheckStatus = ref("");
+    window.addEventListener("kadu-update-ready", () => { updateReady.value = true; updateCheckStatus.value = "新版已準備好，點上方按鈕更新。"; });
+    const applyAppUpdate = async () => {
+      updateCheckStatus.value = "正在更新…";
+      try {
+        if (typeof window.__kaduApplyUpdate === "function") await window.__kaduApplyUpdate();
+        else location.reload();
+      } catch (e) { location.reload(); }
+    };
+    const checkForAppUpdate = async () => {
+      if (updateReady.value) { applyAppUpdate(); return; }
+      if (updateChecking.value) return;
+      updateChecking.value = true;
+      updateCheckStatus.value = "";
+      try {
+        const result = typeof window.__kaduCheckForUpdate === "function" ? await window.__kaduCheckForUpdate() : "unsupported";
+        if (result === "ready") { updateReady.value = true; updateCheckStatus.value = "新版已準備好，點上方按鈕更新。"; }
+        else if (result === "latest") updateCheckStatus.value = "目前已是最新版（" + swVersion.value + "）。";
+        else if (result === "unsupported") updateCheckStatus.value = "此瀏覽器不支援自動檢查，請重新整理頁面。";
+        else updateCheckStatus.value = "檢查失敗，請確認網路後再試。";
+      } catch (e) { updateCheckStatus.value = "檢查失敗，請確認網路後再試。"; }
+      updateChecking.value = false;
+    };
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -4892,6 +4917,7 @@ trackDeletion(id);
       const today = getLocalISODate();
       const txCount = (data.transactions || []).length;
       const hasEntry = txCount > 0;
+      if (updateReady.value) items.push({ id: "app-update-ready", title: "新版已準備好", body: "點此更新，帳本資料不會被清除。", action: "app-update", actionLabel: "立即更新", dashboard: false });
       if (hasEntry && showInstallBanner.value) items.push({ id: "install", title: "安裝卡度記帳", body: "將卡度記帳安裝至桌面，享受秒開速度與全螢幕。", action: "install", dashboard: false });
       if (syncRemindersReady.value && !settings.googleLinked) items.push({ id: "local-bookkeeping", title: "同步備份提醒", body: "建議一週登入 Google 同步備份一次，或換裝置前同步。", action: "sync", actionLabel: "立即同步", dashboard: false });
       if (syncRemindersReady.value && backupReminder.value) items.push({ id: "json-backup", title: "JSON 備份提醒", body: backupReminderText.value, action: "settings", actionLabel: "去備份", dashboard: false });
@@ -4934,6 +4960,7 @@ trackDeletion(id);
     const openNotificationItem = (item) => {
       if (!item) return;
       showNotificationCenter.value = false;
+      if (item.action === "app-update") { applyAppUpdate(); return; }
       if (item.action === "install") { installPWA(); return; }
       if (item.action === "archive") { changeTab("settings"); openRolloverModal(); return; }
       if (item.action === "credit-card") { openCreditCardPayment(item.accountId); return; }
@@ -5104,7 +5131,7 @@ return groups;
       entryMode.value = mode;
       ensureEntryAccountPreselect();
     };
-    // v1.1.122 快捷動作：提醒／卡片直接帶到下一步並預填，避免新手自己找功能或記錯方向。
+    // v1.1.123 快捷動作：提醒／卡片直接帶到下一步並預填，避免新手自己找功能或記錯方向。
     const openCreditCardPayment = (accOrId) => {
       const acc = typeof accOrId === "string" ? (data.accounts || []).find((a) => a && a.id === accOrId) : accOrId;
       if (!acc || !acc.id) { changeTab("assets"); return; }
@@ -5476,7 +5503,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.122");
+      reportWorker = new Worker("./worker.js?v=1.1.123");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -5578,7 +5605,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
         return (txError.value = "固定資產折舊月數必須是大於 0 的整數");
       let baseAmt = newTxBaseAmount.value;
       {
-        // v1.1.122：可能記錯時只跳一次彙整確認，避免連續彈窗造成疲勞。
+        // v1.1.123：可能記錯時只跳一次彙整確認，避免連續彈窗造成疲勞。
         const warnings = [];
         const today = getLocalISODate();
         const yr = Number(String(newTx.date || "").substring(0,4));
@@ -12428,6 +12455,11 @@ tx.scope = editingTx.scope;
     return {
       isAppReady,
       swVersion,
+      updateReady,
+      updateChecking,
+      updateCheckStatus,
+      checkForAppUpdate,
+      applyAppUpdate,
       activeTab,
       isReportCalculating,
       isDrawerOpen,
