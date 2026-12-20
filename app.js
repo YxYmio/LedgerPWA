@@ -1,5 +1,5 @@
-// v1.1.124 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.124";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.125 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.125";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -22,7 +22,7 @@ const app = createApp({
     let suppressQuotaAlert = false; // persistWithFeedback 已有重試對話框時不重複彈
     let lastSettingsSaveAlertAt = 0;
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.124"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.125"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const updateReady = ref(!!window.__kaduUpdateReady);
     const updateChecking = ref(false);
     const updateCheckStatus = ref("");
@@ -3516,6 +3516,26 @@ trackDeletion(id);
     };
 
     // (修改原本的 filterByAccount，加入記錄前一頁的功能)
+    const openExpenseCategory = (category) => {
+      if (!category) return;
+      clearHistoryFilters();
+      historyPreviousTab.value = activeTab.value;
+      historyFilter.category = category;
+      historyFilter.scope = dashboardScope.value || "all";
+      const period = activeBillingPeriod.value;
+      if (period && period.startDate && period.endDate) {
+        historyFilter.dateFrom = period.startDate;
+        historyFilter.dateTo = period.endDate;
+      } else if (dashboardMonth.value) {
+        const parts = String(dashboardMonth.value).split("-");
+        const lastDay = new Date(Number(parts[0]), Number(parts[1]), 0).getDate();
+        historyFilter.dateFrom = dashboardMonth.value + "-01";
+        historyFilter.dateTo = dashboardMonth.value + "-" + String(lastDay).padStart(2, "0");
+      }
+      activeTab.value = "history";
+      setTimeout(() => { window.scrollTo({ top: 0, behavior: "smooth" }); }, 50);
+    };
+
     const filterByAccount = (acc, fromDate = "", toDate = "") => {
       if (!acc) return;
       historyPreviousTab.value = activeTab.value; // 紀錄是從哪個 Tab 過來的
@@ -5503,7 +5523,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.124");
+      reportWorker = new Worker("./worker.js?v=1.1.125");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -12082,6 +12102,7 @@ tx.scope = editingTx.scope;
               dashboardMonth.value,
               p,
               maskData.value,
+              openExpenseCategory,
             );
           }
           let scope = dashboardScope.value;
@@ -12813,6 +12834,7 @@ getGoalStatus,
       totalLiquidAssets,
       assetAllocationHasData,
       expenseChartHasData,
+      openExpenseCategory,
       portfolioStats,
       upcomingBillsTotal,
       upcomingBillItems,

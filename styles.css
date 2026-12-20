@@ -681,3 +681,20 @@ main button[class*=" p-3 "],main label[class*=" p-3 "]{height:var(--kadu-btn-md)
 div:has(>.kadu-credit-card-amount){min-width:76px;align-items:flex-end}
 .kadu-credit-card-amount{justify-content:flex-end;width:100%}
 .kadu-recurring-groups button{height:var(--kadu-btn-sm)!important;min-height:var(--kadu-btn-sm)!important;padding-top:0!important;padding-bottom:0!important}
+
+/* v1.1.125: chart jump, oval chips, pay button, FAQ rows, settings layout */
+:root{--kadu-chip-h:28px}
+.kadu-oval-chip,.kadu-filter-chip{height:var(--kadu-chip-h)!important;min-height:var(--kadu-chip-h)!important;max-height:var(--kadu-chip-h);display:inline-flex!important;align-items:center;justify-content:center;gap:4px;padding-top:0!important;padding-bottom:0!important;line-height:1;box-sizing:border-box;vertical-align:middle}
+.kadu-oval-chip button,.kadu-managed-tag-remove{height:20px!important;min-height:20px!important;width:20px;min-width:20px;padding:0!important;display:inline-flex;align-items:center;justify-content:center;line-height:1}
+.kadu-chip-row button.kadu-oval-chip,.kadu-entry-form button.kadu-oval-chip{height:var(--kadu-chip-h)!important;min-height:var(--kadu-chip-h)!important}
+.kadu-credit-card-pay{width:auto!important;min-width:64px;height:28px!important;min-height:28px!important;padding:0 14px!important;align-self:flex-end;margin-top:4px}
+.kadu-settings-help-row{min-height:56px!important;padding:10px 14px!important;align-items:center}
+.kadu-settings-page h2{margin-top:4px}
+.kadu-settings-page .kadu-settings-compact-card{padding:10px!important;gap:8px!important}
+.kadu-settings-page select,.kadu-settings-page input:not([type="checkbox"]){height:36px!important;min-height:36px!important;max-height:36px;padding-top:0!important;padding-bottom:0!important}
+.kadu-settings-page input[type="checkbox"]{width:20px!important;height:20px!important;flex:0 0 20px;align-self:center;margin:0}
+.kadu-settings-page .kadu-data-btn,.kadu-settings-page label.kadu-data-btn{height:40px!important;min-height:40px!important}
+.kadu-version-box{background:rgba(255,255,255,.65);border:1px solid rgba(148,163,184,.35);border-radius:14px;padding:12px}
+.dark .kadu-version-box{background:rgba(30,41,59,.65)}
+.kadu-check-update-btn{height:32px!important;min-height:32px!important;padding-top:0!important;padding-bottom:0!important}
+#expenseChart{cursor:pointer}
