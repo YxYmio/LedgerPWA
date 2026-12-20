@@ -1,5 +1,5 @@
-// v1.1.121 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.121";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.122 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.122";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -22,7 +22,7 @@ const app = createApp({
     let suppressQuotaAlert = false; // persistWithFeedback 已有重試對話框時不重複彈
     let lastSettingsSaveAlertAt = 0;
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.121"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.122"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -176,6 +176,7 @@ maskData.value && Number(value)
 : String(value || 0);
 const highlightedTxId = ref("");
 const showDoubleEntrySchool = ref(false);
+    const schoolStage = ref("intro");
     const schoolQuizIndex = ref(0);
     const schoolQuizAnswer = ref("");
     const schoolQuizQuestions = [
@@ -196,7 +197,9 @@ const showDoubleEntrySchool = ref(false);
     const currentSchoolQuestion = computed(() => schoolQuizQuestions[Math.min(schoolQuizIndex.value, schoolQuizQuestions.length - 1)]);
     const answerSchoolQuiz = (option) => { schoolQuizAnswer.value = option; };
     const nextSchoolQuestion = () => { if (schoolQuizIndex.value < schoolQuizQuestions.length - 1) { schoolQuizIndex.value += 1; schoolQuizAnswer.value = ""; } };
-    const restartSchoolQuiz = () => { schoolQuizIndex.value = 0; schoolQuizAnswer.value = ""; };
+    const restartSchoolQuiz = () => { schoolStage.value = "quiz"; schoolQuizIndex.value = 0; schoolQuizAnswer.value = ""; };
+    const openDoubleEntrySchool = () => { schoolStage.value = "intro"; schoolQuizIndex.value = 0; schoolQuizAnswer.value = ""; showDoubleEntrySchool.value = true; };
+    const startSchoolQuiz = () => { schoolStage.value = "quiz"; schoolQuizIndex.value = 0; schoolQuizAnswer.value = ""; };
 const getSignedTxAmountText = (tx) => {
   if (maskData.value) return "$****";
   const amt = Math.abs(Number(typeof getDebitAmount === "function" ? getDebitAmount(tx) : 0) || 0);
@@ -1225,7 +1228,7 @@ data.fixed_assets = data.fixed_assets.filter(
       },
       {
         q: "Q24：複式記帳小學堂與貸款估算是什麼？",
-        a: "小學堂在首次記帳區與設定說明附近，用生活情境題說明收入、支出、轉帳、信用卡繳費、貸款、代墊報銷、退款、股票買賣配息與分帳；例如從銀行領錢到錢包、繳信用卡費都是轉帳。不知道貸款利率時可用剩餘本金、月付與期數估算，修正後從下一期開始計算，不會回溯修改過去明細。",
+        a: "小學堂在首次記帳區與設定說明附近，先圖文教學再用生活情境題練習，說明收入、支出、轉帳、信用卡繳費、貸款、代墊報銷、退款、股票買賣配息與分帳；例如從銀行領錢到錢包、繳信用卡費都是轉帳。不知道貸款利率時可用剩餘本金、月付與期數估算，修正後從下一期開始計算，不會回溯修改過去明細。",
       },
       {
         q: "Q23：清除 cookie 或網站資料會怎樣？",
@@ -5101,7 +5104,7 @@ return groups;
       entryMode.value = mode;
       ensureEntryAccountPreselect();
     };
-    // v1.1.121 快捷動作：提醒／卡片直接帶到下一步並預填，避免新手自己找功能或記錯方向。
+    // v1.1.122 快捷動作：提醒／卡片直接帶到下一步並預填，避免新手自己找功能或記錯方向。
     const openCreditCardPayment = (accOrId) => {
       const acc = typeof accOrId === "string" ? (data.accounts || []).find((a) => a && a.id === accOrId) : accOrId;
       if (!acc || !acc.id) { changeTab("assets"); return; }
@@ -5473,7 +5476,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.121");
+      reportWorker = new Worker("./worker.js?v=1.1.122");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -5575,7 +5578,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
         return (txError.value = "固定資產折舊月數必須是大於 0 的整數");
       let baseAmt = newTxBaseAmount.value;
       {
-        // v1.1.121：可能記錯時只跳一次彙整確認，避免連續彈窗造成疲勞。
+        // v1.1.122：可能記錯時只跳一次彙整確認，避免連續彈窗造成疲勞。
         const warnings = [];
         const today = getLocalISODate();
         const yr = Number(String(newTx.date || "").substring(0,4));
@@ -12468,6 +12471,9 @@ tx.scope = editingTx.scope;
 displayAmount,
       highlightedTxId,
       showDoubleEntrySchool,
+      schoolStage,
+      openDoubleEntrySchool,
+      startSchoolQuiz,
       schoolQuizIndex,
       schoolQuizAnswer,
       schoolQuizQuestions,

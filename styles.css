@@ -580,3 +580,14 @@ svg { flex-shrink: 0; }
 .kadu-report-period button,.kadu-report-period input{height:2rem;min-height:2rem;box-sizing:border-box}
 .kadu-recurring-create select,.kadu-recurring-create input,.kadu-recurring-create>button{height:2.25rem;min-height:2.25rem;box-sizing:border-box}
 .kadu-settings-compact-card select,.kadu-settings-compact-card input{box-sizing:border-box}
+
+/* v1.1.122: 信用卡/貸款置中對齊、設定按鈕與 PIN 輸入精簡 */
+.kadu-credit-card-row{align-items:center}
+.kadu-credit-card-small{line-height:1rem}
+.kadu-credit-card-pay{height:2rem;min-height:2rem;box-sizing:border-box}
+.kadu-loan-head{align-items:center}
+.kadu-loan-action{height:2rem;min-height:2rem;box-sizing:border-box}
+.kadu-settings-btn{height:2rem;min-height:2rem;box-sizing:border-box}
+.kadu-pin-input{height:2.5rem;min-height:2.5rem;box-sizing:border-box}
+.kadu-pin-input::placeholder{color:#94a3b8;font-size:.875rem;font-weight:400}
+.dark .kadu-pin-input::placeholder{color:#94a3b8}
