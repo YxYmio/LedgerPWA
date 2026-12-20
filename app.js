@@ -1,5 +1,5 @@
-// v1.1.119 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.119";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.120 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.120";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -22,7 +22,7 @@ const app = createApp({
     let suppressQuotaAlert = false; // persistWithFeedback 已有重試對話框時不重複彈
     let lastSettingsSaveAlertAt = 0;
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.119"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.120"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const DEFAULT_GOOGLE_CLIENT_ID =
       "664581806293-63mbsgdv9oqs4b742349rlvf59a5kopv.apps.googleusercontent.com";
     const deferredPrompt = ref(null);
@@ -3357,10 +3357,21 @@ trackDeletion(id);
       if (!rate) return null;
       return Math.max(1, Math.round(base * rate * Math.min(10, Math.max(0, discount)) / 10));
     };
+    const estimateStockTax = () => {
+      if (newTx.investAction !== "sell") return null;
+      const base = (Number(newTx.shares) || 0) * (Number(newTx.price) || 0);
+      if (!(base > 0)) return null;
+      if (String(newTx.investCurrency || "TWD").toUpperCase() !== "TWD") return null;
+      const sym = rawStockSymbol(newTx.symbol || newTx.investSelectedSymbol || "");
+      const isEtf = /^00\d{2,4}[A-Z]?$/.test(sym);
+      return Math.round(base * (isEtf ? 0.001 : 0.003));
+    };
     const applyEstimatedStockFee = () => {
       const fee = estimateStockFee();
-      if (fee === null) return alert("請先填成交股數與單價；目前只自動估算台股手續費。");
+      if (fee === null) return alert("請先填成交股數與單價；目前只自動估算台股手續費與證交稅。");
       newTx.fee = fee;
+      const tax = estimateStockTax();
+      if (tax !== null) newTx.tax = tax;
       if (newTx.feeDiscount) { settings.stockFeeDiscount = Number(newTx.feeDiscount); saveSettings(false); }
     };
     const applySettlementTotal = () => {
@@ -3371,6 +3382,7 @@ trackDeletion(id);
         if (total < base) return alert("買進交割總額小於成交金額，請確認股數、單價或總額。");
         newTx.fee = Math.round((total - base) * 100) / 100;
       } else if (newTx.investAction === "sell") {
+        if (!Number(newTx.tax)) { const estTax = estimateStockTax(); if (estTax !== null) newTx.tax = estTax; }
         const tax = Number(newTx.tax) || 0;
         const fee = base - tax - total;
         if (fee < 0) return alert("賣出交割總額大於成交金額扣稅後金額，請確認資料。");
@@ -3397,7 +3409,19 @@ trackDeletion(id);
       }
     };
 
+    const latestDividendInfo = (inv) => {
+      if (!inv) return null;
+      const schedule = (inv.dividend_schedule || []).filter((e) => e && Number(e.amount) > 0).slice().sort((a, b) => String(b.paymentDate || b.date || "").localeCompare(String(a.paymentDate || a.date || "")));
+      if (schedule.length) return { perShare: Number(schedule[0].amount), date: schedule[0].paymentDate || schedule[0].date || "", source: schedule[0].source || inv.dividend_schedule_source || "" };
+      const past = (data.transactions || []).filter((tx) => tx && tx.invest_action === "dividend" && rawStockSymbol(tx.invest_symbol || "") === rawStockSymbol(inv.symbol || "")).sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+      if (past.length) {
+        const total = (past[0].debits || []).reduce((s, d) => s + (Number(d && d.amount) || 0), 0);
+        if (total > 0) return { total: total, date: past[0].date || "", source: "上次配息紀錄" };
+      }
+      return null;
+    };
     const onDividendSymbolChange = () => {
+      newTx.dividendHint = "";
       if (
         newTx.investDividendSymbol === "manual" ||
         !newTx.investDividendSymbol
@@ -3407,7 +3431,18 @@ trackDeletion(id);
         let inv = (data.investments || []).find(
           (i) => i && i.symbol === newTx.investDividendSymbol,
         );
-        if (inv) newTx.stockName = (inv.name || "").replace(/^\[.*?\]\s*/, "");
+        if (inv) {
+          newTx.stockName = (inv.name || "").replace(/^\[.*?\]\s*/, "");
+          const info = latestDividendInfo(inv);
+          const shares = Number(inv.shares) || 0;
+          if (info && info.perShare > 0 && shares > 0) {
+            newTx.amount = Math.round(info.perShare * shares);
+            newTx.dividendHint = "已依最近配息帶入：每股 $" + info.perShare + " × " + shares + " 股" + (info.date ? "（" + info.date + "）" : "") + "，可再修改。";
+          } else if (info && info.total > 0) {
+            newTx.amount = Math.round(info.total);
+            newTx.dividendHint = "已依上次配息帶入 $" + Math.round(info.total) + (info.date ? "（" + info.date + "）" : "") + "，可再修改。";
+          }
+        }
       }
     };
 
@@ -3724,6 +3759,20 @@ trackDeletion(id);
       data.split_records = [];
     };
 
+    const quickEntryContentKey = (q) => JSON.stringify([String((q && q.type) || "expense"), String((q && q.name) || "").trim().toLowerCase(), Number(q && q.amount) || 0, String((q && q.desc) || "").trim(), (q && q.subAccount) || "", (q && q.paymentAcc) || "", (q && q.fromAcc) || "", (q && q.toAcc) || "", String((q && q.currency) || "TWD")]);
+    const dedupeQuickEntries = (list) => {
+      const seen = new Map(); const out = [];
+      (list || []).forEach((q) => {
+        if (!q || typeof q !== "object") return;
+        const key = quickEntryContentKey(q);
+        if (!seen.has(key)) { seen.set(key, q); out.push(q); return; }
+        const first = seen.get(key);
+        if ((Number(q.updated_at) || 0) > (Number(first.updated_at) || 0)) {
+          const at = out.indexOf(first); if (at >= 0) out[at] = q; seen.set(key, q);
+        }
+      });
+      return out;
+    };
     const migrateLegacyData = () => {
       if (!data.installments) data.installments = [];
       if (!data.savings_goals) data.savings_goals = [];
@@ -3731,6 +3780,7 @@ trackDeletion(id);
       if (!data.custom_tags) data.custom_tags = [];
       if (!data.split_projects) data.split_projects = [];
       if (!data.split_records) data.split_records = [];
+      if (Array.isArray(data.quick_entries)) data.quick_entries = dedupeQuickEntries(data.quick_entries);
       if (settings.billingStartDay === undefined) settings.billingStartDay = 1;
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(settings.notificationTime || "")) settings.notificationTime = "20:00";
       if (typeof patchAccountIcons === "function") {
@@ -3936,12 +3986,14 @@ trackDeletion(id);
     const safeLoans = computed(() => data.loans || []);
     const safeRecurring = computed(() => data.recurring || []);
     const safeSavingsGoals = computed(() => data.savings_goals || []);
+    const receivableOriginalAmount = (tx) => (tx && tx.debits ? tx.debits : []).filter((d) => d && d.account_id === "1104").reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
+    const receivableRemainingAmount = (tx) => Math.max(0, receivableOriginalAmount(tx) - (Number(tx && tx.reimbursed_amount) || 0));
     const receivableItems = computed(() =>
       (data.transactions || [])
         .filter((tx) => tx && !tx.is_reimbursed && (tx.debits || []).some((d) => d && d.account_id === "1104"))
         .map((tx) => {
           const original = (tx.debits || []).filter((d) => d && d.account_id === "1104").reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
-          const remaining = Math.max(0, original - (Number(tx.reimbursed_amount) || 0));
+          const remaining = receivableRemainingAmount(tx);
           return { tx: tx, id: tx.id, name: stripTxTags(tx) || "代墊款", date: tx.date || "", amount: remaining, source: tx.split_project_id ? "分帳代墊" : "公款／朋友代墊" };
         })
         .filter((item) => item.amount > 0.005)
@@ -3950,9 +4002,24 @@ trackDeletion(id);
     const receivableTotal = computed(() =>
       Math.round(receivableItems.value.reduce((sum, item) => sum + item.amount, 0) * 100) / 100,
     );
+    const scrollToSection = (id) => {
+      let tries = 0;
+      const attempt = () => {
+        const el = document.getElementById(id);
+        if (el && el.scrollIntoView) { el.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
+        if (++tries < 12) setTimeout(attempt, 80);
+      };
+      setTimeout(attempt, 60);
+      setTimeout(attempt, 420);
+    };
     const openReceivables = () => {
       changeTab("assets");
-      setTimeout(() => { const el = document.getElementById("receivables-section"); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 80);
+      scrollToSection("receivables-section");
+    };
+    const openUpcomingBills = () => {
+      changeTab("dashboard");
+      showUpcomingBills.value = true;
+      scrollToSection("upcoming-bills-section");
     };
     const recurringGroups = computed(() => {
       const groups = [
@@ -4835,7 +4902,7 @@ trackDeletion(id);
         const fingerprint = creditCardReminders.value.map((cycle) => cycle.accountId + ":" + cycle.dueDate + ":" + cycle.remainingAmount).join("|");
         items.push({ id: "credit-card:" + fingerprint, title: "信用卡繳費提醒", body: lines.join("；"), action: "credit-card", actionLabel: "去繳款", accountId: creditCardReminders.value.slice().sort((a,b)=>String(a.dueDate||"9999").localeCompare(String(b.dueDate||"9999")))[0].accountId, dashboard: true });
       }
-      if (upcomingBillsTotal.value > 0) items.push({ id: "payable-30:" + today + ":" + upcomingBillsTotal.value, title: "30 天內應繳", body: "未來 30 天應繳 $" + displayAmount(upcomingBillsTotal.value) + "，活存 $" + displayAmount(totalLiquidAssets.value) + (noAssetsYet.value ? "，尚未設定資產。" : (cashflowWarning.value ? "，請留意現金流風險。" : "，現金充足。")), action: "dashboard", dashboard: true });
+      if (upcomingBillsTotal.value > 0) items.push({ id: "payable-30:" + today + ":" + upcomingBillsTotal.value, title: "30 天內應繳", body: "未來 30 天應繳 $" + displayAmount(upcomingBillsTotal.value) + "，活存 $" + displayAmount(totalLiquidAssets.value) + (noAssetsYet.value ? "，尚未設定資產。" : (cashflowWarning.value ? "，請留意現金流風險。" : "，現金充足。")), action: "upcoming-bills", actionLabel: "看應繳項目", dashboard: true });
       if (hasEntry && showDailyReminder.value) items.push({ id: "no-entry:" + today, title: "今天還沒記帳", body: "點此快速記一筆。", action: "entry", actionLabel: "立即記帳", dashboard: true });
       if (!isOnline.value) items.push({ id: "offline:" + today, title: "目前離線", body: "連上網路後自動同步。", action: "dashboard", dashboard: true });
       if (isOnline.value && (syncStatus.value === "warning" || syncStatus.value === "error")) items.push({ id: "sync-warning:" + today + ":" + syncStatus.value, title: "同步需要處理", body: syncStatusText.value + "，點此前往設定檢查同步。", action: "sync", actionLabel: "立即同步", dashboard: true });
@@ -4869,6 +4936,7 @@ trackDeletion(id);
       if (item.action === "credit-card") { openCreditCardPayment(item.accountId); return; }
       if (item.action === "loan-repay") { const loan = (data.loans || []).find((l) => l && l.id === item.loanId); if (loan) openLoanRepayment(loan); else changeTab("assets"); return; }
       if (item.action === "budget-detail") { openBudgetCategoryDetail(item.category); return; }
+      if (item.action === "upcoming-bills") { openUpcomingBills(); return; }
       if (item.action === "sync") { openImmediateSync(); return; }
       if (item.action === "entry" || item.action === "settings" || item.action === "dashboard") changeTab(item.action);
     };
@@ -5033,7 +5101,7 @@ return groups;
       entryMode.value = mode;
       ensureEntryAccountPreselect();
     };
-    // v1.1.119 快捷動作：提醒／卡片直接帶到下一步並預填，避免新手自己找功能或記錯方向。
+    // v1.1.120 快捷動作：提醒／卡片直接帶到下一步並預填，避免新手自己找功能或記錯方向。
     const openCreditCardPayment = (accOrId) => {
       const acc = typeof accOrId === "string" ? (data.accounts || []).find((a) => a && a.id === accOrId) : accOrId;
       if (!acc || !acc.id) { changeTab("assets"); return; }
@@ -5405,7 +5473,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
 
     // 初始化 Worker
     if (window.Worker) {
-      reportWorker = new Worker("./worker.js?v=1.1.119");
+      reportWorker = new Worker("./worker.js?v=1.1.120");
       reportWorker.onmessage = (e) => {
         const { type, reqType, data: result } = e.data;
         if (type === "SUCCESS") {
@@ -5507,7 +5575,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
         return (txError.value = "固定資產折舊月數必須是大於 0 的整數");
       let baseAmt = newTxBaseAmount.value;
       {
-        // v1.1.119：可能記錯時只跳一次彙整確認，避免連續彈窗造成疲勞。
+        // v1.1.120：可能記錯時只跳一次彙整確認，避免連續彈窗造成疲勞。
         const warnings = [];
         const today = getLocalISODate();
         const yr = Number(String(newTx.date || "").substring(0,4));
@@ -6876,9 +6944,8 @@ tx.scope = editingTx.scope;
       resetSwipeRows(null);
       activeReimburseTx.value = tx;
       reimburseData.account = "";
-      let origAmt = getDebitAmount(tx);
-      let reimbAmt = Number(tx.reimbursed_amount) || 0;
-      reimburseData.maxAmount = origAmt - reimbAmt;
+      reimburseData.originalAmount = receivableOriginalAmount(tx) || getDebitAmount(tx);
+      reimburseData.maxAmount = receivableRemainingAmount(tx) || Math.max(0, getDebitAmount(tx) - (Number(tx.reimbursed_amount) || 0));
       reimburseData.amount = reimburseData.maxAmount;
       showReimburseModal.value = true;
     };
@@ -6913,7 +6980,7 @@ tx.scope = editingTx.scope;
         ref_tx_id: tx.id,
       });
       tx.reimbursed_amount = (Number(tx.reimbursed_amount) || 0) + amount;
-      if (tx.reimbursed_amount >= getDebitAmount(tx)) {
+      if (tx.reimbursed_amount >= (receivableOriginalAmount(tx) || getDebitAmount(tx))) {
         tx.is_reimbursed = true;
       }
       autoBackup(true, true);
@@ -11431,6 +11498,7 @@ tx.scope = editingTx.scope;
             mergeArray(data.savings_goals, p.savings_goals);
             mergeArray(data.recurring, p.recurring);
             mergeArray(data.quick_entries, p.quick_entries);
+            data.quick_entries = dedupeQuickEntries(data.quick_entries);
             mergeArray(data.project_budgets, p.project_budgets);
             mergeArray(data.split_projects, p.split_projects);
 
@@ -12658,6 +12726,9 @@ getGoalStatus,
       onStockNameInput,
       estimateStockFee,
       applyEstimatedStockFee,
+      estimateStockTax,
+      latestDividendInfo,
+      onDividendSymbolChange,
       applySettlementTotal,
       onInvestSelectedSymbolChange,
       filterByAccount,
@@ -12712,6 +12783,10 @@ getGoalStatus,
       receivableItems,
       receivableTotal,
       openReceivables,
+      openUpcomingBills,
+      receivableOriginalAmount,
+      receivableRemainingAmount,
+      dedupeQuickEntries,
       recurringGroups,
       depreciationPresets,
       applyDepreciationPreset,
