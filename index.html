@@ -15,7 +15,7 @@
     default-src 'self'; 
     script-src 'self' 'unsafe-inline' 'unsafe-eval' https://accounts.google.com https://apis.google.com; 
     style-src 'self' 'unsafe-inline'; 
-    connect-src 'self' https://www.googleapis.com https://accounts.google.com https://api.exchangerate-api.com https://api.allorigins.win https://corsproxy.io https://api.codetabs.com https://api.finmindtrade.com https://query1.finance.yahoo.com https://query2.finance.yahoo.com https://openapi.twse.com.tw https://www.tpex.org.tw; 
+    connect-src 'self' https://www.googleapis.com https://accounts.google.com https://api.exchangerate-api.com https://api.allorigins.win https://corsproxy.io https://api.codetabs.com https://api.finmindtrade.com https://query1.finance.yahoo.com https://query2.finance.yahoo.com https://openapi.twse.com.tw; 
     img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'; worker-src 'self'; 
     frame-src https://accounts.google.com; manifest-src 'self'; font-src 'self' data:; media-src 'self' blob:;
   "
@@ -33,11 +33,11 @@
 
     <!-- PWA Manifest 實體綁定 -->
     <style>html{background:#FAFAF8}[v-cloak]{display:none!important}#app{visibility:hidden}#app.kadu-ready{visibility:visible}html.kadu-update-reload{background:#FAFAF8}html.kadu-update-reload #dashboard-skeleton{display:none!important}html.kadu-update-reload #native-loading{display:none!important}</style>
-    <script>window.__KADU_INDEX_VERSION="1.1.133";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
+    <script>window.__KADU_INDEX_VERSION="1.1.134";try{window.__kaduFirstVisit=!localStorage.getItem("ledger_settings")&&!localStorage.getItem("kadu_seen_welcome");var __sp=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("s")||new URLSearchParams(location.search).get("s");if(__sp)sessionStorage.setItem("kadu_shared_param_pending",__sp);}catch(e){window.__kaduFirstVisit=false;}
 try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__upd&&Date.now()-__upd<30000){window.__kaduUpdateReload=true;document.documentElement.classList.add("kadu-update-reload");}sessionStorage.removeItem("kadu_update_splash_at");}catch(e){}
     if("serviceWorker" in navigator){var __kaduHadController=!!navigator.serviceWorker.controller;var __kaduReloading=false;navigator.serviceWorker.addEventListener("controllerchange",function(){if(!__kaduHadController||__kaduReloading)return;try{var __last=Number(sessionStorage.getItem("kadu_sw_reload_at")||0);if(Date.now()-__last<60000)return;sessionStorage.setItem("kadu_sw_reload_at",String(Date.now()));sessionStorage.setItem("kadu_update_splash_at",String(Date.now()));}catch(e){}__kaduReloading=true;location.reload();});}
     </script>
-    <link rel="manifest" href="./manifest.json?v=1.1.133" />
+    <link rel="manifest" href="./manifest.json?v=1.1.134" />
 
     <script>
       (function () {
@@ -60,7 +60,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       })();
     </script>
     <!-- 外部樣式表 -->
-    <link rel="stylesheet" href="./styles.css?v=1.1.133" />
+    <link rel="stylesheet" href="./styles.css?v=1.1.134" />
 
     <!-- 渲染錯誤攔截器 -->
     <script>
@@ -257,7 +257,7 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
     <script src="./lib/tailwindcss.min.js"></script>
     <script src="./lib/vue.global.prod.min.js"></script>
     <!-- 模組化引入 (加入 syncService) -->
-    <script src="./syncService.js?v=1.1.133"></script>
+    <script src="./syncService.js?v=1.1.134"></script>
 
 
 <!-- 系統初始化設定 (支援新版本自動提示與無縫更新) -->
@@ -454,6 +454,17 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
 
     <!-- Vue App 掛載點 -->
     <div id="app">
+        <div v-if="appDialog && !isAppReady" class="fixed inset-0 z-[100002] bg-black/50 flex items-center justify-center p-4" role="alertdialog" aria-modal="true" aria-label="卡度記帳">
+          <div class="w-full max-w-md max-h-[85dvh] overflow-y-auto bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border dark:border-slate-700 p-5" @keyup.esc="closeAppDialog(false)">
+            <div class="text-lg font-black text-slate-800 dark:text-white mb-3">{{ appDialog.title }}</div>
+            <div class="text-sm leading-relaxed text-slate-700 dark:text-slate-200 whitespace-pre-line">{{ appDialog.message }}</div>
+            <input v-if="appDialog.showInput" v-model="appDialog.inputValue" :type="appDialog.inputType" class="mt-4 w-full rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2.5 text-slate-800 dark:text-white" @keyup.enter="closeAppDialog(true)" />
+            <div class="flex justify-end gap-2 mt-5">
+              <button v-if="appDialog.showCancel" type="button" @click="closeAppDialog(false)" class="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-600 font-bold text-slate-600 dark:text-slate-200">{{ appDialog.cancelText }}</button>
+              <button type="button" @click="closeAppDialog(true)" class="px-4 py-2 rounded-xl bg-blue-600 text-white font-bold">{{ appDialog.confirmText }}</button>
+            </div>
+          </div>
+        </div>
       <!-- [修改] 加入 md 與 lg 的最大寬度，解鎖平板與寬螢幕佈局 -->
       <div
         v-if="isAppReady"
@@ -9446,10 +9457,10 @@ try{var __upd=Number(sessionStorage.getItem("kadu_update_splash_at")||0);if(__up
       </div>
     </template>
     <!-- 引入外部邏輯 JS -->
-    <script src="./constants.js?v=1.1.133"></script>
-    <script src="./helpers.js?v=1.1.133"></script>
-    <script src="./reports.js?v=1.1.133"></script>
-    <script src="./charts.js?v=1.1.133"></script>
-    <script src="./app.js?v=1.1.133"></script>
+    <script src="./constants.js?v=1.1.134"></script>
+    <script src="./helpers.js?v=1.1.134"></script>
+    <script src="./reports.js?v=1.1.134"></script>
+    <script src="./charts.js?v=1.1.134"></script>
+    <script src="./app.js?v=1.1.134"></script>
   </body>
 </html>

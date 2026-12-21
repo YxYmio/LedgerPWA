@@ -253,7 +253,12 @@ const StockApiUtils = (() => {
         ? opts.routes : proxyRoutes(url);
       let sawNotFound = false;
       let sawTimeout = false;
+      let sawProxyRateLimit = false;
       let lastStatus = 0;
+      // 只有呼叫端標示的直連路線可判定來源限流；代理回 402/429
+      // 可能是代理本身額度/封鎖，不能觸發 FinMind 冷卻或跳過備援。
+      const authoritativeRouteCount = opts.authoritativeRouteCount === undefined
+        ? routes.length : Math.max(0, Math.min(routes.length, Number(opts.authoritativeRouteCount) || 0));
       for (let i = 0; i < routes.length; i++) {
         if (i > 0) await sleep(Math.min(2000, 500 * Math.pow(2, i - 1)));
         try {
@@ -261,6 +266,10 @@ const StockApiUtils = (() => {
           lastStatus = Number(response && response.status) || 0;
           const rateLimitStatuses = Array.isArray(opts.rateLimitStatuses) && opts.rateLimitStatuses.length
             ? opts.rateLimitStatuses.map(Number) : [429];
+          if (rateLimitStatuses.indexOf(lastStatus) >= 0 && i >= authoritativeRouteCount) {
+            sawProxyRateLimit = true;
+            continue;
+          }
           if (rateLimitStatuses.indexOf(lastStatus) >= 0) {
             const failures = (Number(cooldown.failures) || 0) + 1;
             const fallback = Math.min(60 * 60 * 1000, 5 * 60 * 1000 * Math.pow(3, failures - 1));
@@ -280,6 +289,10 @@ const StockApiUtils = (() => {
           // FinMind 可能以 HTTP 200 包裝 status:402/429；必須視為限流，
           // 不能當成空資料負快取，否則會立即失敗且訊息誤導。
           const payloadStatus = data && typeof data === "object" && !Array.isArray(data) ? Number(data.status) || 0 : 0;
+          if (rateLimitStatuses.indexOf(payloadStatus) >= 0 && i >= authoritativeRouteCount) {
+            sawProxyRateLimit = true;
+            continue;
+          }
           if (rateLimitStatuses.indexOf(payloadStatus) >= 0) {
             const failures = (Number(cooldown.failures) || 0) + 1;
             const fallback = Math.min(60 * 60 * 1000, 5 * 60 * 1000 * Math.pow(3, failures - 1));
@@ -325,7 +338,7 @@ const StockApiUtils = (() => {
       }
       return {
         ok: false, error: sawTimeout ? "timeout" : (sawNotFound ? "not_found" : "unavailable"), negative: negativeTtlMs > 0 && !!(cache[url] && cache[url].negative),
-        status: lastStatus || 0, retryAfterMs: cooldownOnUnavailable ? 60 * 1000 : 0,
+        status: lastStatus || 0, proxyRateLimited: sawProxyRateLimit, retryAfterMs: cooldownOnUnavailable ? 60 * 1000 : 0,
         data: cached ? cached.data : null, cached: !!cached, stale: !!cached,
       };
     })();
