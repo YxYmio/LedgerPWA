@@ -1,5 +1,5 @@
-// v1.1.133 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
-(function(){var v="1.1.133";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
+// v1.1.134 版本握手：index 與 app.js 混版時不掛載（避免原始模板/modal 全露），清快取重載一次。
+(function(){var v="1.1.134";if(window.__KADU_INDEX_VERSION&&window.__KADU_INDEX_VERSION!==v){var k="kadu_mixed_reload_"+v;if(!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,"1");sessionStorage.setItem("kadu_update_splash_at",String(Date.now()))}catch(e){}Promise.allSettled([("caches" in window?caches.keys().then(function(ks){return Promise.all(ks.map(function(x){return caches.delete(x)}))}):Promise.resolve()),(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations?navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}):Promise.resolve())]).then(function(){location.reload();});}throw new Error("Kadu 版本不一致，正在重新載入");}})();
 const {
   createApp,
   ref,
@@ -22,7 +22,7 @@ const app = createApp({
     let suppressQuotaAlert = false; // persistWithFeedback 已有重試對話框時不重複彈
     let lastSettingsSaveAlertAt = 0;
     const isAppReady = ref(false);
-    const swVersion = ref("v1.1.133"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
+    const swVersion = ref("v1.1.134"); // 此處與 sw.js 中的 CACHE_NAME 保持一致
     const updateReady = ref(!!window.__kaduUpdateReady);
     const updateChecking = ref(false);
     const updateCheckStatus = ref("");
@@ -206,7 +206,19 @@ const app = createApp({
       });
       openNextAppDialog();
     };
-    const showAppDialog = (message, options) => new Promise((resolve) => enqueueAppDialog(message, options, resolve));
+    const pendingAppDialogs = new Map();
+    const showAppDialog = (message, options) => {
+      const opts = options || {};
+      // 破壞性 confirm/prompt 連點或重入時共用同一個待答彈窗，避免排隊執行兩次。
+      const dedupeKey = (opts.showCancel || opts.showInput) ? String(message || "") + "|" + JSON.stringify(opts) : "";
+      if (dedupeKey && pendingAppDialogs.has(dedupeKey)) return pendingAppDialogs.get(dedupeKey);
+      const promise = new Promise((resolve) => enqueueAppDialog(message, options, resolve));
+      if (dedupeKey) {
+        pendingAppDialogs.set(dedupeKey, promise);
+        promise.then(() => pendingAppDialogs.delete(dedupeKey), () => pendingAppDialogs.delete(dedupeKey));
+      }
+      return promise;
+    };
     const showAppAlert = (message) => { enqueueAppDialog(message, {}, null); };
     const showAppConfirm = (message) => showAppDialog(message, { showCancel: true });
     const showAppPrompt = (message, defaultValue, options) => showAppDialog(message, Object.assign({
@@ -1325,7 +1337,7 @@ data.fixed_assets = data.fixed_assets.filter(
       },
       {
         q: "Q16：台股股價來源與更新方式？",
-        a: "台股股價資料來源為 FinMind。系統會逐檔查詢上市／上櫃持股最近交易日的收盤價，不需要輸入 token；查詢會去重、快取並依序進行。遇到免費額度限流（HTTP 402／429）會停止後續查詢並冷卻，查不到的標的依序使用 Yahoo Finance 與 TWSE／TPEx 備援；仍失敗時保留原股價，並可手動更新或貼上匯入。美股維持原有手動更新與配息查詢方式。",
+        a: "台股股價資料來源為 FinMind。系統會逐檔查詢上市／上櫃持股最近交易日的收盤價，不需要輸入 token；查詢會去重、快取並依序進行。遇到免費額度限流（HTTP 402／429）會停止後續查詢並冷卻，查不到的標的依序使用 Yahoo Finance 備援，上市標的再使用 TWSE 備援；仍失敗時保留原股價，並可手動更新或貼上匯入。美股維持原有手動更新與配息查詢方式。",
       },
       {
         q: "Q17：Google Drive 備份檔名是什麼？需要設定 Client ID 嗎？",
@@ -4091,7 +4103,9 @@ trackDeletion(id);
           if (inv.dividend_start_date && (!existing.dividend_start_date || inv.dividend_start_date < existing.dividend_start_date)) existing.dividend_start_date = inv.dividend_start_date;
           existing.base_realized_gain = (Number(existing.base_realized_gain) || 0) + (Number(inv.base_realized_gain) || 0);
           existing.base_sold_cost = (Number(existing.base_sold_cost) || 0) + (Number(inv.base_sold_cost) || 0);
-          if ((Number(inv.last_price_at) || 0) >= (Number(existing.last_price_at) || 0) && Number(inv.last_price) > 0) {
+          const invQuoteDate = String(inv.last_price_date || "");
+          const existingQuoteDate = String(existing.last_price_date || "");
+          if (Number(inv.last_price) > 0 && (invQuoteDate > existingQuoteDate || (invQuoteDate === existingQuoteDate && (Number(inv.last_price_at) || 0) >= (Number(existing.last_price_at) || 0)))) {
             existing.last_price = inv.last_price;
             existing.last_price_at = inv.last_price_at;
             existing.last_price_date = inv.last_price_date;
@@ -5772,7 +5786,7 @@ newTx.desc = newTx.desc? newTx.desc + " #" + cleanTag: "#" + cleanTag;
     };
     try {
       if (window.Worker) {
-        reportWorker = new Worker("./worker.js?v=1.1.133");
+        reportWorker = new Worker("./worker.js?v=1.1.134");
         reportWorker.onmessage = (e) => {
           const msg = e.data || {};
           if (Number(msg.reqId) !== reportReqId) return;
@@ -10616,6 +10630,7 @@ tx.scope = editingTx.scope;
             cooldownOnUnavailable: false,
             // 官方來源未提供可靠瀏覽器 CORS；只嘗試兩條有限代理路線，不直連硬打或無限換路線。
             routes: StockApiUtils.proxyRoutes(url).slice(0, 3),
+            authoritativeRouteCount: 0,
             transform: (rows) => {
               if (!Array.isArray(rows)) return null;
               const map = {};
@@ -10673,6 +10688,7 @@ tx.scope = editingTx.scope;
             timeout: 15000,
             // 直連失敗（瀏覽器 CORS／連線）才走有限代理備援；402/429 在任一條即停止，不再換路線。
             routes: [finmindUrl].concat(StockApiUtils.proxyRoutes(finmindUrl).slice(0, 2)),
+            authoritativeRouteCount: 1,
             rateLimitStatuses: [402, 429],
             negativeTtlMs: 0,
             cooldownOnUnavailable: false,
@@ -10719,6 +10735,7 @@ tx.scope = editingTx.scope;
                 ttlMs: 30 * 60 * 1000,
                 timeout: 12000,
                 routes: StockApiUtils.proxyRoutes(yahooUrl).slice(0, 3), // Yahoo 無 CORS header，直連必失敗，只走代理
+                authoritativeRouteCount: 0,
                 rateLimitStatuses: [429],
                 negativeTtlMs: 0,
                 cooldownOnUnavailable: false,
@@ -10761,30 +10778,9 @@ tx.scope = editingTx.scope;
           ) : { ok: false, error: "skipped", data: null };
           if (needTwse) officialResults.push(twseResult);
           missingSymbols = holdingSymbols.filter((symbol) => !priceMap[symbol]);
-          let tpexResult = null;
-          const needTpex = missingSymbols.some((s) => marketOf(s) !== "twse");
-          if (missingSymbols.length && needTpex && twseResult.error !== "rate_limited") {
-            tpexResult = await fetchPriceSource(
-              "tpex-price",
-              "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
-              "SecuritiesCompanyCode",
-              "Close",
-              "TPEx",
-            );
-            officialResults.push(tpexResult);
-            missingSymbols = holdingSymbols.filter((symbol) => !priceMap[symbol]);
-            if (missingSymbols.length && tpexResult && !tpexResult.ok && tpexResult.error !== "rate_limited" && !tpexResult.data) {
-              officialResults.push(await fetchPriceSource(
-                "tpex-price-legacy",
-                "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes",
-                "SecuritiesCompanyCode",
-                "Close",
-                "TPEx",
-              ));
-            }
-          }
+          // TPEx 全市場檔約 5.3MB 且代理不穩定，不再作為手機備援；
+          // 上櫃標的由 FinMind/Yahoo .TWO 處理，避免逾時污染其他標的分類。
         }
-
         const seenSymbols = new Set(freshSymbols);
         const alreadyNewerSymbols = new Set();
         const alreadyNewerDates = {};
@@ -10820,7 +10816,7 @@ tx.scope = editingTx.scope;
         const usedStale = sourceResults.some((r) => r && r.stale && r.data);
         const alreadyNewerText = alreadyNewerSymbols.size ? Array.from(alreadyNewerSymbols).map((symbol) => symbol + " 本機已有較新報價日期（" + alreadyNewerDates[symbol] + "），保留原股價。").join("") : "";
         const quoteDateText = (quoteDates.size ? "報價日期：" + Array.from(quoteDates).sort().join("、") + "。" : "") + alreadyNewerText + (!quoteDates.size && !alreadyNewerSymbols.size ? "來源未提供報價日期，已以今日標示。" : "");
-        const usedSources = Array.from(new Set(twdInvestments.filter((inv) => inv && (seenSymbols.has(rawStockSymbol(inv.symbol)) || alreadyNewerSymbols.has(rawStockSymbol(inv.symbol)))).map((inv) => inv.last_price_source).filter(Boolean)));
+        const usedSources = Array.from(new Set(twdInvestments.filter((inv) => inv && seenSymbols.has(rawStockSymbol(inv.symbol)) && !alreadyNewerSymbols.has(rawStockSymbol(inv.symbol))).map((inv) => inv.last_price_source).filter(Boolean)));
         const attributionText = usedSources.length ? "資料來源：" + usedSources.join("／") + "。" : "";
         const missingSymbolsAfterUpdate = allHoldingSymbols.filter((symbol) => !seenSymbols.has(symbol) && !alreadyNewerSymbols.has(symbol));
         const quoteFailureReason = (symbol) => {
